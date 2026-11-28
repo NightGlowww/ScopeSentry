@@ -43,6 +43,36 @@ func modulePairs(p *models.TaskProgressDetail) []modulePair {
 	}
 }
 
+// derivedSpanMinutes 在「全部」列缺失时，用目标内模块的最早开始/最晚结束推跨度。
+// 同一目标的模块是并行的，所以跨度≈最长的那条链，而不是各模块相加。
+func derivedSpanMinutes(p *models.TaskProgressDetail) (float64, bool) {
+	var earliest, latest time.Time
+	for _, m := range modulePairs(p) {
+		if len(m.pair) != 2 {
+			continue
+		}
+		start, err1 := time.ParseInLocation(progressTimeLayout, m.pair[0], time.Local)
+		end, err2 := time.ParseInLocation(progressTimeLayout, m.pair[1], time.Local)
+		if err1 != nil || err2 != nil || !end.After(start) {
+			continue
+		}
+		if earliest.IsZero() || start.Before(earliest) {
+			earliest = start
+		}
+		if latest.IsZero() || end.After(latest) {
+			latest = end
+		}
+	}
+	if earliest.IsZero() || !latest.After(earliest) {
+		return 0, false
+	}
+	d := latest.Sub(earliest).Minutes()
+	if d > maxModuleSpanMinutes {
+		return 0, false
+	}
+	return d, true
+}
+
 // AggregateModuleMinutes 汇总「时间花在哪」：模块名 → 累计分钟 + 占比，另附目标级跨度。
 //
 // 纯函数，不碰 Redis/Mongo，方便单测；调用方决定传哪一页的目标。
@@ -53,6 +83,11 @@ func AggregateModuleMinutes(rows []models.TaskProgressDetail) models.TaskTimeSpe
 
 	for i := range rows {
 		if d, ok := pairMinutes(rows[i].All); ok {
+			span += d
+		} else if d, ok := derivedSpanMinutes(&rows[i]); ok {
+			// 「全部」列不是每个节点版本都会写（2026-11-29 实测：All 为空，
+			// span 全是 0，于是「墙钟 vs 扫描」把整段时间都算成空档）。
+			// 退回用目标内模块的最早开始/最晚结束推跨度。
 			span += d
 		}
 		for _, m := range modulePairs(&rows[i]) {
