@@ -189,11 +189,21 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 						entries = append(entries, models.TaskQueueEntry{Pos: int(i) + 1})
 					}
 				}
-				weights := make([]bool, 0, len(entries))
+				heavyN, lightN := 0, 0
 				for _, e := range entries {
-					weights = append(weights, e.Nuclei || e.DirScan)
+					if e.Nuclei || e.DirScan {
+						heavyN++
+						continue
+					}
+					lightN++
 				}
-				if m := eta.QueueMinutes(weights, samples.heavy, samples.light, samples.unknown, 1, 1440); m > 0 {
+				// queueLen 是 LLEN（实时），条目来自 30 秒快照：刚入队那几条快照里可能还没出现。
+				// 差出来的按 unknown 计（走兜底中位），别让 ETA 少算一条。
+				unknownN := int(q) - heavyN - lightN
+				if unknownN < 0 {
+					unknownN = 0
+				}
+				if m := eta.QueueMinutes(heavyN, lightN, unknownN, samples.heavy, samples.light, samples.unknown, 1, 1440); m > 0 {
 					nodeData.QueueEtaMinutes = m
 				}
 				nodeData.QueueHeavyAvgMin = int(math.Round(estTaskMinutes(samples.heavy, 1, 1440)))

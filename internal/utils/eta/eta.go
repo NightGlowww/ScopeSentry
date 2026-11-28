@@ -53,26 +53,23 @@ func EstimateMinutes(samples []float64, minMin, maxMin float64) float64 {
 //
 // 某一类没有样本就用 fallback 的中位数顶上（退而求其次好过不给数）；
 // 全都没有则返回 0，调用方显示「未知」而不是猜一个。
-func QueueMinutes(weights []bool, heavy, light, fallback []float64, minMin, maxMin float64) int {
-	if len(weights) == 0 {
+// 计数式签名：节点页的 queueLen 来自 LLEN（实时），而构成来自 30 秒快照，
+// 两者短暂相差一条是常态。用计数传进来，调用方可以把「快照里没看到的那几条」
+// 明确算成 unknown（按兜底中位计），而不是让 ETA 少算一条。
+func QueueMinutes(heavyCount, lightCount, unknownCount int, heavy, light, fallback []float64, minMin, maxMin float64) int {
+	if heavyCount+lightCount+unknownCount <= 0 {
 		return 0
 	}
 	heavyMin := EstimateMinutes(heavy, minMin, maxMin)
 	lightMin := EstimateMinutes(light, minMin, maxMin)
+	fallbackMin := EstimateMinutes(fallback, minMin, maxMin)
 	if heavyMin == 0 {
-		heavyMin = EstimateMinutes(fallback, minMin, maxMin)
+		heavyMin = fallbackMin
 	}
 	if lightMin == 0 {
-		lightMin = EstimateMinutes(fallback, minMin, maxMin)
+		lightMin = fallbackMin
 	}
-	total := 0.0
-	for _, h := range weights {
-		if h {
-			total += heavyMin
-			continue
-		}
-		total += lightMin
-	}
+	total := float64(heavyCount)*heavyMin + float64(lightCount)*lightMin + float64(unknownCount)*fallbackMin
 	if total <= 0 {
 		return 0
 	}

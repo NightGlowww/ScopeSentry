@@ -248,8 +248,8 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 				// 与节点页同一个估算函数 eta.QueueMinutes，两个页面对同一时刻不能互相矛盾。
 				// 语义是「等到它开始」，不是「等到它跑完」：位次 1 的等待就是 0。
 				if snap.Pos > 0 {
-					ahead := queueWeightsAhead(queueSnapshots, snap.Node, snap.Pos)
-					if m := eta.QueueMinutes(ahead, stored.heavy, stored.light, stored.unknown, 1, 1440); m > 0 {
+					heavyAhead, lightAhead := queueWeightsAhead(queueSnapshots, snap.Node, snap.Pos)
+					if m := eta.QueueMinutes(heavyAhead, lightAhead, 0, stored.heavy, stored.light, stored.unknown, 1, 1440); m > 0 {
 						tasks[i].QueueEtaMin = m
 					}
 				}
@@ -295,17 +295,23 @@ func (s *service) taskDurationSamples() durationSamples {
 	return s.avgSeen
 }
 
-// queueWeightsAhead 同一节点队列里位次在自己的前面那些任务的轻重标记。
+// queueWeightsAhead 同一节点队列里位次在自己的前面那些任务，按轻重分别计数。
 // 用全量快照算，避免为每个排队任务再扫一次 Redis。
-func queueWeightsAhead(snap map[string]models.TaskQueueEntry, node string, pos int) []bool {
-	weights := make([]bool, 0, pos)
+//
+// 这里不补 unknown：位次来自同一份快照，快照没认出来的条目本来也没有位次，
+// 补进来只会把「几条重任务在前」算错。
+func queueWeightsAhead(snap map[string]models.TaskQueueEntry, node string, pos int) (heavy, light int) {
 	for _, e := range snap {
 		if e.Node != node || e.Pos >= pos {
 			continue
 		}
-		weights = append(weights, e.Nuclei || e.DirScan)
+		if e.Nuclei || e.DirScan {
+			heavy++
+			continue
+		}
+		light++
 	}
-	return weights
+	return heavy, light
 }
 
 // taskSort 把 "<字段>:<asc|desc>" 解析成 Mongo 排序。
