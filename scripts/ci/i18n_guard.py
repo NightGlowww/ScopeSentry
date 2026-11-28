@@ -30,6 +30,13 @@ QUOTE_CHARS = "'" + '"' + BT
 ALLOW = {
     ("views/Task/Task.vue", u'排队超过'): u'老任务没有 failCode，回落匹配中文前缀',
     ("views/Plugins/plugin.vue", u'内置'): u'后端 tag 值就是「内置」，属于数据不是文案',
+    # 语言名一律用自己的语言写（简体中文 / English / 한국어），这是语言切换器的惯例，
+    # 跟着界面语言翻译反而让人找不到自己的语言。
+    ("store/modules/locale.ts", u'简体中文'): u'语言名按自身语言书写，不随界面语言翻译',
+    # tr(key, fallback) 的第二参数只在 key 不存在时生效；key 是否存在由 i18n_keys 门禁保证。
+    ("utils/confirm.ts", u'提示'): u'tr() 的兜底值，key 缺失才会用到（i18n_keys 门禁保证 key 存在）',
+    ("utils/confirm.ts", u'确定'): u'tr() 的兜底值',
+    ("utils/confirm.ts", u'取消'): u'tr() 的兜底值',
 }
 DEBUG_CALL = re.compile(r'\bconsole\.(log|warn|error|debug|info)\s*\(')
 ATTR_CJK = re.compile(r'(aria-label|title|placeholder|content|label)\s*=\s*"([^"]*)"')
@@ -68,6 +75,30 @@ def blank_comments(text):
     return HTML_COMMENT.sub(repl, text)
 
 
+def scan_script_text(src, rel, line_offset=0):
+    """扫一段「纯脚本」文本（.ts/.tsx 整个文件，或 .vue 的 <script> 块）。
+
+    规则与 .vue 的 script 块完全一致：跳过注释行与 console.*，
+    只认引号内的 CJK。TSX 里的 h('div', ...) 文案与 vue 的模板文本一样是界面文案，
+    2026-11-29 之前这里漏扫 .ts/.tsx，带文案的工具函数与 TSX 组件全靠人工看。
+    """
+    hits = []
+    for i, line in enumerate(src.splitlines(), 1):
+        st = line.strip()
+        if st.startswith('//') or st.startswith('*') or st.startswith('/*'):
+            continue
+        if DEBUG_CALL.search(line):
+            continue
+        code = strip_line_comment(line)
+        if not CJK.search(code):
+            continue
+        found = [q.group(2) for q in QUOTED.finditer(code) if CJK.search(q.group(2))]
+        keep = [s for s in found if (rel, s) not in ALLOW]
+        if keep:
+            hits.append((line_offset + i, 'string ' + ' | '.join(x[:40] for x in keep), line.strip()[:100]))
+    return hits
+
+
 def scan_file(path, rel):
     hits = []
     src = path.read_text(encoding='utf-8', errors='replace')
@@ -90,19 +121,7 @@ def scan_file(path, rel):
 
     for sm in re.finditer(r'<script[^>]*>(.*?)</script>', src, re.S):
         base = src[:sm.start(1)].count('\n')
-        for i, line in enumerate(sm.group(1).splitlines(), 1):
-            st = line.strip()
-            if st.startswith('//') or st.startswith('*') or st.startswith('/*'):
-                continue
-            if DEBUG_CALL.search(line):
-                continue
-            code = strip_line_comment(line)
-            if not CJK.search(code):
-                continue
-            found = [q.group(2) for q in QUOTED.finditer(code) if CJK.search(q.group(2))]
-            keep = [s for s in found if (rel, s) not in ALLOW]
-            if keep:
-                hits.append((base + i, 'string ' + ' | '.join(x[:40] for x in keep), line.strip()[:100]))
+        hits.extend(scan_script_text(sm.group(1), rel, base))
     return hits
 
 
@@ -119,12 +138,30 @@ def main():
 
     bad = 0
     scanned = 0
+    targets = []
     for p in sorted(root.rglob('*.vue')):
         rel = str(p.relative_to(root))
         if not a.demo and rel.startswith('views/Components/'):
             continue
+        targets.append((p, rel, 'vue'))
+    # .ts/.tsx 也承载界面文案：工具函数里拼的提示、TSX 组件、列定义里的 label。
+    # 之前只扫 .vue，这类文案只有在英文界面走查时才会被发现。
+    for ext in ('*.ts', '*.tsx'):
+        for p in sorted(root.rglob(ext)):
+            rel = str(p.relative_to(root))
+            if rel.startswith('locales/') or rel.endswith('.spec.ts') or rel.endswith('.d.ts'):
+                continue
+            if not a.demo and rel.startswith('views/Components/'):
+                continue
+            targets.append((p, rel, 'script'))
+
+    for p, rel, kind in targets:
         scanned += 1
-        hits = scan_file(p, rel)
+        if kind == 'vue':
+            hits = scan_file(p, rel)
+        else:
+            src = p.read_text(encoding='utf-8', errors='replace')
+            hits = scan_script_text(src, rel)
         if hits:
             bad += len(hits)
             print('== %s' % rel)
@@ -132,7 +169,7 @@ def main():
                 print('   %s:%d  %s' % (rel, no, what))
                 print('      ' + ctx)
     print('')
-    print(u'扫描 %d 个 .vue，命中 %d 处硬编码中文' % (scanned, bad))
+    print(u'扫描 %d 个文件（.vue + .ts/.tsx），命中 %d 处硬编码中文' % (scanned, bad))
     if bad:
         print('I18N_GUARD=FAIL')
         return 1

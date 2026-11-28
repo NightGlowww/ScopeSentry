@@ -156,6 +156,17 @@ export default {
     copy: 'Copy',
     copySuccess: 'Copy Success',
     copyFailed: 'Copy Failed',
+    mobileLayoutUnsupported: 'Layout switching is unavailable in mobile mode',
+    weekdayPrefix: '',
+    weekday: {
+      sun: 'Sun',
+      mon: 'Mon',
+      tue: 'Tue',
+      wed: 'Wed',
+      thu: 'Thu',
+      fri: 'Fri',
+      sat: 'Sat'
+    },
     success: 'Success',
     more: 'More',
     disabledNeedTask: 'Select at least one task first',
@@ -287,6 +298,11 @@ export default {
     entrySystem: 'Entry the system',
     placeholder: 'Please enter the lock screen password',
     message: 'Lock screen password error'
+  },
+  errorHandler: {
+    unknownComponent: 'Unknown component',
+    anonymousComponent: 'Anonymous component',
+    renderFailed: '{component} failed to render: {message}'
   },
   error: {
     noPermission: `Sorry, you don't have permission to access this page.`,
@@ -1554,7 +1570,9 @@ export default {
     description: 'Description',
     staleBuild:
       'A new version ({build}) has been released; this page still runs the old code and may misbehave.',
-    staleBuildReload: 'Reload now'
+    staleBuildReload: 'Reload now',
+    stalePanelTitle: 'A new version has been released; this page is still running old assets',
+    stalePanelHint: 'Use the button below to reload (it adds a version query so the cache is bypassed)',
   },
   miniProgram: {
     miniProgramName: 'Mini Program'

@@ -156,6 +156,17 @@ export default {
     copy: '复制',
     copySuccess: '复制成功',
     copyFailed: '复制失败',
+    mobileLayoutUnsupported: '移动端模式下不支持切换其它布局',
+    weekdayPrefix: '星期',
+    weekday: {
+      sun: '日',
+      mon: '一',
+      tue: '二',
+      wed: '三',
+      thu: '四',
+      fri: '五',
+      sat: '六'
+    },
     success: '成功',
     more: '更多',
     disabledNeedTask: '请先勾选任务后再操作',
@@ -286,6 +297,11 @@ export default {
     entrySystem: '进入系统',
     placeholder: '请输入锁屏密码',
     message: '锁屏密码错误'
+  },
+  errorHandler: {
+    unknownComponent: '未知组件',
+    anonymousComponent: '匿名组件',
+    renderFailed: '{component} 渲染失败：{message}'
   },
   error: {
     noPermission: `抱歉，您无权访问此页面。`,
@@ -1510,7 +1526,9 @@ export default {
     category: '分类',
     description: '描述',
     staleBuild: '系统已发布新版本（{build}），当前页面仍在跑旧代码，可能导致功能异常。',
-    staleBuildReload: '点此刷新'
+    staleBuildReload: '点此刷新',
+    stalePanelTitle: '系统已发布新版本，当前页面加载的是旧资源',
+    stalePanelHint: '点击下方按钮重新加载（会带版本号绕过缓存）',
   },
   miniProgram: {
     miniProgramName: '小程序'

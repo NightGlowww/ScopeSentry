@@ -1,0 +1,1 @@
+import{_ as e}from"./Detail.vue_vue_type_script_setup_true_lang-DiQUPwZQ.js";import"./vendor-element-BjeJdfuq.js";import"./vendor-vue-CivBfPpI.js";import"./vendor-DcxeDOcd.js";import"./index-lOnfaV7Q.js";import"./index-D0yrcpfI.js";import"./service-BqZAwv7h.js";export{e as default};

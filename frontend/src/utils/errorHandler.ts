@@ -3,6 +3,7 @@
 // 这里统一收口：控制台保留完整堆栈，同时给一次可见提示，并记到 window.__SS_RENDER_ERRORS 便于排查。
 import type { App } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useI18n } from '@/hooks/web/useI18n'
 
 interface RenderErrorRecord {
   at: number
@@ -32,10 +33,11 @@ declare global {
 const seen = new Set<string>()
 
 const componentName = (instance: any): string => {
-  const t = instance?.type
-  if (!t) return '未知组件'
-  if (typeof t === 'string') return t
-  return t.name || t.__name || t.file || '匿名组件'
+  const { t } = useI18n()
+  const type = instance?.type
+  if (!type) return t('errorHandler.unknownComponent')
+  if (typeof type === 'string') return type
+  return type.name || type.__name || type.file || t('errorHandler.anonymousComponent')
 }
 
 export const setupErrorHandler = (app: App) => {
@@ -78,7 +80,7 @@ export const setupErrorHandler = (app: App) => {
       type: 'error',
       duration: 8000,
       showClose: true,
-      message: component + ' 渲染失败：' + message
+      message: useI18n().t('errorHandler.renderFailed', { component, message })
     })
   }
 }

@@ -156,6 +156,17 @@ export default {
     copy: '복사',
     copySuccess: '복사했습니다.',
     copyFailed: '복사에 실패했습니다.',
+    mobileLayoutUnsupported: '모바일 모드에서는 다른 레이아웃으로 전환할 수 없습니다',
+    weekdayPrefix: '',
+    weekday: {
+      sun: '일요일',
+      mon: '월요일',
+      tue: '화요일',
+      wed: '수요일',
+      thu: '목요일',
+      fri: '금요일',
+      sat: '토요일'
+    },
     success: '성공',
     more: '더보기',
     disabledNeedTask: '먼저 작업을 하나 이상 선택하세요',
@@ -289,6 +300,11 @@ export default {
     entrySystem: '시스템 접속',
     placeholder: '화면 잠금 비밀번호를 입력하세요.',
     message: '화면 잠금 비밀번호가 올바르지 않습니다.'
+  },
+  errorHandler: {
+    unknownComponent: '알 수 없는 컴포넌트',
+    anonymousComponent: '익명 컴포넌트',
+    renderFailed: '{component} 렌더링 실패: {message}'
   },
   error: {
     noPermission: '이 페이지에 접근할 권한이 없습니다.',
@@ -1543,7 +1559,9 @@ export default {
     description: '설명',
     staleBuild:
       '새 버전({build})이 배포되었습니다. 현재 페이지는 이전 코드를 실행 중이라 일부 기능이 비정상일 수 있습니다.',
-    staleBuildReload: '지금 새로고침'
+    staleBuildReload: '지금 새로고침',
+    stalePanelTitle: '새 버전이 배포되었습니다. 현재 페이지는 이전 리소스를 실행 중입니다',
+    stalePanelHint: '아래 버튼을 누르면 다시 로드합니다(버전 쿼리로 캐시를 우회합니다)',
   },
   miniProgram: {
     miniProgramName: '미니 프로그램'

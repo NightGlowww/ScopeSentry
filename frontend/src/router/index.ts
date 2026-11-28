@@ -673,14 +673,16 @@ const showStaleBuildPanel = () => {
     'background:var(--el-bg-color, #141414)', 'color:var(--el-text-color-primary, #e5eaf3)',
     'font-size:14px', 'text-align:center', 'padding:24px'
   ].join(';')
+  // 文案走 i18n（复用文件顶部那个 t）：这块面板是「白屏兜底」，
+  // 英文/韩文用户看到中文等于再看一次事故
   const title = document.createElement('div')
-  title.textContent = '系统已发布新版本，当前页面加载的是旧资源'
+  title.textContent = t('app.stalePanelTitle')
   title.style.cssText = 'font-size:16px;font-weight:600'
   const hint = document.createElement('div')
-  hint.textContent = '点击下方按钮重新加载（会带版本号绕过缓存）'
+  hint.textContent = t('app.stalePanelHint')
   hint.style.cssText = 'color:var(--el-text-color-secondary, #a3a6ad)'
   const btn = document.createElement('button')
-  btn.textContent = '重新加载'
+  btn.textContent = t('common.reload')
   btn.style.cssText = [
     'cursor:pointer', 'border:none', 'border-radius:6px', 'padding:8px 18px',
     'background:var(--el-color-primary, #409eff)', 'color:#fff', 'font-size:14px'
