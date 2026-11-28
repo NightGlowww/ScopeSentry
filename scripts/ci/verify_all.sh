@@ -71,6 +71,9 @@ gate closure_budget python3 scripts/ci/rest_closure.py --budget 0
 gate ui_closure   python3 scripts/ci/ui_api_closure.py
 # 死代码：包级函数零引用必须删掉或登记原因（「写好了没人调」是这轮挖出三处断链的共同形态）
 gate dead_code    python3 scripts/ci/dead_code.py
+# 死样式：表格 formatter 的 vnode 不带 scope 标记，写进 <style scoped> 的单元格类名永远匹配不到
+# （2026-11-29 实测：任务表产出列的红点没有尺寸、进度副标题字号和失败色全失效，肉眼可见但工具不报）
+gate cell_css     python3 scripts/ci/scoped_cell_css.py
 # 失败原因 code：后端写入 / 回填解析 / 前端映射 / 三语词条必须一致（漏一个就在英韩界面冒出中文）
 gate failcode     python3 scripts/ci/failcode_drift.py
 # 后端文案 key：必须有词条或命中「后缀/前缀兜底」，否则界面上会露出 api.xxx 裸 key

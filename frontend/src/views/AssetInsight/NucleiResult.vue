@@ -173,7 +173,7 @@ const columns = reactive<TableColumn[]>([
       if (!id) return '-'
       const short = id.length > 10 ? id.slice(0, 8) + '…' : id
       return h(ElTooltip, { content: id, placement: 'top', effect: 'light' }, () =>
-        h('span', { class: 'mono-id' }, short)
+        h('span', { class: 'nuclei-mono-id' }, short)
       )
     }
   },
@@ -592,11 +592,6 @@ const rowStyle = () => ({ cursor: 'pointer' })
 </template>
 
 <style scoped>
-.mono-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
 
 .filter-row {
   display: flex;
@@ -706,3 +701,13 @@ const rowStyle = () => ({ cursor: 'pointer' })
   line-height: 1.5;
 }
 </style>
+
+<!-- formatter 的 vnode 不带 scope 标记，这类命名只能放非 scoped 块（2026-11-29） -->
+<style>
+.nuclei-mono-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+</style>
+

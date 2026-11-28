@@ -225,13 +225,13 @@ const taskColums = reactive<TableColumn[]>([
         // 队列条目是提交时序列化的快照：模板/档位后来改成不跑 nuclei 也改不动它。
         // 不标出来，「明明关了 nuclei 这条还在跑」就变成玄学（2026-11-29）。
         const snap = row.queuedNuclei
-          ? h('div', { class: 'progress-sub queued-snapshot', title: t('task.queuedNucleiTip') }, [
+          ? h('div', { class: 'task-progress-sub is-queued-snapshot', title: t('task.queuedNucleiTip') }, [
               t('task.queuedNuclei')
             ])
           : null
-        return h('div', { class: 'progress-cell' }, [
+        return h('div', { class: 'task-progress-cell' }, [
           bar,
-          h('div', { class: 'progress-sub queued' }, hint),
+          h('div', { class: 'task-progress-sub' }, hint),
           snap
         ])
       }
@@ -241,18 +241,18 @@ const taskColums = reactive<TableColumn[]>([
       // 失败任务：把巡检写入的原因显示出来，否则只有「失败」两个字没法排查
       const failReason = failReasonText(row, t)
       if (row.status === 4 && failReason) {
-        return h('div', { class: 'progress-cell' }, [
+        return h('div', { class: 'task-progress-cell' }, [
           bar,
-          h('div', { class: 'progress-sub fail' }, failReason)
+          h('div', { class: 'task-progress-sub is-fail' }, failReason)
         ])
       }
       const cmdFail = (row.cmdFail as number) || 0
       const failLine =
         cmdFail > 0
-          ? h('div', { class: 'progress-sub fail' }, t('task.cmdFailHint', { n: cmdFail }))
+          ? h('div', { class: 'task-progress-sub is-fail' }, t('task.cmdFailHint', { n: cmdFail }))
           : null
       if (row.status !== 1 || !mod) {
-        return failLine ? h('div', { class: 'progress-cell' }, [bar, failLine]) : bar
+        return failLine ? h('div', { class: 'task-progress-cell' }, [bar, failLine]) : bar
       }
       let elapsed = ''
       let slow = false
@@ -296,22 +296,22 @@ const taskColums = reactive<TableColumn[]>([
           }
         }
       }
-      return h('div', { class: 'progress-cell' }, [
+      return h('div', { class: 'task-progress-cell' }, [
         bar,
         failLine,
         h(
           'div',
-          { class: slow ? 'progress-sub progress-sub--slow' : 'progress-sub' },
+          { class: slow ? 'task-progress-sub task-progress-sub--slow' : 'task-progress-sub' },
           moduleStageLabel(mod, t) + ' @ ' + (row.currentTarget || '-') + elapsed
         ),
         // 预计剩余：按「已用时间 ÷ 已完成比例」线性外推。
         // 百分比本身回答不了「还要多久」，这是最常见的追问（2026-11-21）。
-        etaText ? h('div', { class: 'progress-sub progress-sub--dim' }, etaText) : null,
+        etaText ? h('div', { class: 'task-progress-sub task-progress-sub--dim' }, etaText) : null,
         // 目标进度：光看百分比不知道「一共多少个目标、现在第几个」
         (row.taskNum as number) > 0
           ? h(
               'div',
-              { class: 'progress-sub progress-sub--dim' },
+              { class: 'task-progress-sub task-progress-sub--dim' },
               t('task.targetProgress', {
                 done: Math.min(
                   Math.round((((row.progress as number) || 0) * (row.taskNum as number)) / 100),
@@ -384,7 +384,7 @@ const taskColums = reactive<TableColumn[]>([
         return h(
           ElTooltip,
           { effect: 'dark', placement: 'top', content: t('task.outputNotFrozen') },
-          () => h('span', { class: 'output-dash' }, '—')
+          () => h('span', { class: 'task-output-dash' }, '—')
         )
       }
       const asset = Number(s.asset || 0)
@@ -399,11 +399,11 @@ const taskColums = reactive<TableColumn[]>([
         t('task.outputVuln', { n: vul })
       ].join(' · ')
       return h(ElTooltip, { effect: 'dark', placement: 'top', content: detail }, () =>
-        h('span', { class: 'output-cell' }, [
-          h('span', { class: 'output-total' }, String(total)),
+        h('span', { class: 'task-output-cell' }, [
+          h('span', { class: 'task-output-total' }, String(total)),
           // 有漏洞时给一个红点：列表里第一眼要能看出「这个任务挖到东西了」
           vul > 0
-            ? h('span', { class: 'output-dot', title: t('task.outputVuln', { n: vul }) })
+            ? h('span', { class: 'task-output-dot', title: t('task.outputVuln', { n: vul }) })
             : null
         ])
       )
@@ -442,7 +442,7 @@ const taskColums = reactive<TableColumn[]>([
       const label = cellValue !== '' ? t('task.elapsed') : t('task.running')
       return h('div', { class: 'time-cell' }, [
         h('div', {}, end),
-        dur ? h('div', { class: 'time-cell__dur' }, label + ' ' + dur) : null
+        dur ? h('div', { class: 'task-time-dur' }, label + ' ' + dur) : null
       ])
     }
   },
@@ -1502,14 +1502,7 @@ const setMaxHeight = () => {
   margin-bottom: 6px;
 }
 
-.time-cell__dur {
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
-}
 
-.progress-cell {
-  line-height: 1.2;
-}
 .restored-hint {
   display: flex;
   align-items: center;
@@ -1518,30 +1511,9 @@ const setMaxHeight = () => {
   font-size: 12px;
 }
 
-.progress-sub--slow {
-  color: var(--el-color-warning);
-}
 
-.progress-sub--dim {
-  opacity: 0.75;
-}
 
-.progress-sub.fail {
-  color: var(--el-color-danger);
-}
 /* 队列快照里还带 nuclei：用弱化的警示色，别和「失败」抢注意力 */
-.progress-sub.queued-snapshot {
-  color: var(--el-color-warning);
-  opacity: 0.9;
-}
-.progress-sub {
-  font-size: 11px;
-  color: var(--el-text-color-secondary);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* 空列表引导：默认的「暂无数据」太冷，给标题+说明+主操作按钮 */
 .empty-block {
@@ -1609,25 +1581,6 @@ const setMaxHeight = () => {
 }
 
 /* 产出列：合计数字 + 有漏洞时的红点 */
-.output-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-}
-.output-total {
-  font-weight: 600;
-}
-.output-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--el-color-danger);
-  display: inline-block;
-}
-.output-dash {
-  color: var(--el-text-color-placeholder);
-}
 
 /* Excel 多表导出：时间范围提示 */
 .xlsx-export-body {
@@ -1641,3 +1594,62 @@ const setMaxHeight = () => {
   color: var(--el-text-color-secondary);
 }
 </style>
+
+<!--
+  表格 formatter 里 return 的节点不带本组件的 scope 标记：这些 vnode 由 ElTable 自己的
+  render 上下文创建，父组件的 data-v-xxx 不会挂上去。所以原来写在上面 scoped 块里的
+  .progress-* / .output-* / .time-cell__dur 一直是死样式（2026-11-29 实测：产出列的
+  红点根本没有尺寸和背景色、进度副标题 13px 而不是 11px、失败原因也不变红）。
+  顺手改成 task- 前缀：.fail / .output-cell 这类通用名字放进全局样式会外溢到别的页面。
+-->
+<style>
+.task-progress-cell {
+  line-height: 1.2;
+}
+.task-progress-sub {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-progress-sub--slow {
+  color: var(--el-color-warning);
+}
+.task-progress-sub--dim {
+  opacity: 0.75;
+}
+.task-progress-sub.is-fail {
+  color: var(--el-color-danger);
+}
+/* 队列快照里还带 nuclei：用弱化的警示色，别和「失败」抢注意力 */
+.task-progress-sub.is-queued-snapshot {
+  color: var(--el-color-warning);
+  opacity: 0.9;
+}
+.task-output-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.task-output-total {
+  font-weight: 600;
+}
+.task-output-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--el-color-danger);
+  display: inline-block;
+}
+.task-output-dash {
+  color: var(--el-text-color-placeholder);
+}
+.task-time-dur {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+</style>
+
