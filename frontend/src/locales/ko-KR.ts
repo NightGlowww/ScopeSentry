@@ -1088,7 +1088,7 @@ export default {
     rebalanceNeedTarget: '대상 노드를 선택하세요',
     rebalanceDone: '{n}개 작업을 이동했습니다',
     queueShort: '대기 {n}',
-    queueWithNuclei: '{n} (nuclei {k}건 포함)',
+    queueWithHeavy: '{n} (무거운 작업 {k}건)',
     queueEtaBasisMixed:
       '추정: 대기 {n}건 중 {k}건이 nuclei 또는 디렉터리 스캔을 실행합니다. 무거운 작업은 건당 {heavy}분, 나머지는 건당 {light}분으로 누적했습니다(최근 완료 작업의 실측 소요 기준).',
     queueEtaBasisSingle:

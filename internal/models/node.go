@@ -51,6 +51,12 @@ type NodeData struct {
 	// QueueEtaMinutes 按最近任务平均耗时估算的排队时长（分钟，0 = 没有可用的历史样本）
 	// 「队列 5」看不出严重程度，「≈3.2 小时」才让人知道今天要不要等（2026-11-29）
 	QueueEtaMinutes int `json:"queueEtaMin"`
+	// QueueHeavy 队列里「要跑重模块」的条数（nuclei 或目录扫描）。
+	//
+	// 只报 nuclei 会低估：2026-11-29 实拍 node-jp-01 队列 5 条、queueNuclei=0，
+	// 界面写「（含 nuclei 0）」，但 5 条载荷里全都带着目录扫描插件 hash —— 全是重任务，
+	// 这也正是 ETA 报到两天多的原因。构成标签得说重任务的条数，而不是只有 nuclei。
+	QueueHeavy int `json:"queueHeavy"`
 	// QueueHeavyAvgMin / QueueLightAvgMin 重任务与轻任务各自的单条中位耗时（0 = 该类没样本）。
 	// 分开下发，界面才能说清「{heavy} 分钟/条 × N 条 + {light} 分钟/条 × M 条」这个算式。
 	QueueHeavyAvgMin int `json:"queueHeavyAvgMin"`

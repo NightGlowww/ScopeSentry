@@ -174,6 +174,9 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 				if e.Nuclei {
 					nodeData.QueueNuclei++
 				}
+				if e.Nuclei || e.DirScan {
+					nodeData.QueueHeavy++
+				}
 			}
 			// 排队多久：按每条任务自己的重量累加 —— 要跑 nuclei 的一条十几小时，
 			// 纯资产测绘几分钟，用同一个中位数乘队列长度得到的是上限而不是预期。

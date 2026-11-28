@@ -262,9 +262,11 @@ const nodeColums = reactive<TableColumn[]>([
     formatter: (row: Recordable, __: TableColumn, cellValue: number) => {
       // 队列积压说明有任务在排队（节点一次只跑一个），>5 用警告色提示
       const v = cellValue || 0
-      // 队列构成：nuclei 占单任务耗时约九成，「6 个在等」和「6 个里 5 个要跑 nuclei」是两种等待
-      const nuclei = Number(row.queueNuclei) || 0
-      const label = nuclei > 0 ? t('node.queueWithNuclei', { n: v, k: nuclei }) : String(v)
+      // 队列构成：重模块（nuclei / 目录扫描）占单任务耗时九成，
+      // 「6 个在等」和「6 个里 5 个是重任务」是两种等待。
+      // 以前只数 nuclei：实拍 node-jp-01 队列 5 条全是目录扫描任务，标签却写「含 nuclei 0」。
+      const heavy = Number(row.queueHeavy) || 0
+      const label = heavy > 0 ? t('node.queueWithHeavy', { n: v, k: heavy }) : String(v)
       const tag = h(
         ElTag,
         { type: v > 5 ? 'danger' : v > 0 ? 'warning' : 'info' },
@@ -287,9 +289,9 @@ const nodeColums = reactive<TableColumn[]>([
       const lightMin = Number(row.queueLightAvgMin) || 0
       const basis =
         heavyMin > 0 && lightMin > 0
-          ? t('node.queueEtaBasisMixed', { n: v, k: nuclei, heavy: heavyMin, light: lightMin })
+          ? t('node.queueEtaBasisMixed', { n: v, k: heavy, heavy: heavyMin, light: lightMin })
           : avgMin > 0
-            ? t('node.queueEtaBasisSingle', { avg: avgMin, n: v, k: nuclei })
+            ? t('node.queueEtaBasisSingle', { avg: avgMin, n: v, k: heavy })
             : ''
       return h('div', { class: 'node-queue-cell' }, [
         tag,

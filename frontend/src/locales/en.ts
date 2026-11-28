@@ -1093,7 +1093,7 @@ export default {
     rebalanceNeedTarget: 'Pick a target node first',
     rebalanceDone: 'Moved {n} task(s)',
     queueShort: 'queue {n}',
-    queueWithNuclei: '{n} ({k} with nuclei)',
+    queueWithHeavy: '{n} ({k} heavy)',
     queueEtaBasisMixed:
       'Estimate: {k} of the {n} queued tasks run nuclei or directory scanning. Heavy ones are counted at {heavy} min each and the rest at {light} min each, from measured durations of recent completed tasks.',
     queueEtaBasisSingle:

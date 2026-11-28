@@ -1060,11 +1060,11 @@ export default {
     rebalanceNeedTarget: '请选择目标节点',
     rebalanceDone: '已迁移 {n} 个任务',
     queueShort: '队列 {n}',
-    queueWithNuclei: '{n}（含 nuclei {k}）',
+    queueWithHeavy: '{n}（重任务 {k}）',
     queueEtaBasisMixed:
-      '估算：队列 {n} 条里 {k} 条要跑 nuclei 或目录扫描，重任务按 {heavy} 分钟/条、其余按 {light} 分钟/条累加（样本来自最近已完成任务的实测耗时）。',
+      '估算：队列 {n} 条里 {k} 条是重任务（nuclei 或目录扫描），重任务按 {heavy} 分钟/条、其余按 {light} 分钟/条累加（样本来自最近已完成任务的实测耗时）。',
     queueEtaBasisSingle:
-      '估算：按最近已完成任务的中位 {avg} 分钟/条 × {n} 条；样本还没区分重/轻任务，队列里有 {k} 条要跑 nuclei 时这个数偏大。',
+      '估算：按最近已完成任务的中位 {avg} 分钟/条 × {n} 条；样本还没区分重/轻任务，队列里 {k} 条是重任务时这个数偏大（等它们跑完一轮就会按轻重分开算）。',
     cmdFailTip:
       '外部工具（子域/爬虫/目录扫描）非零退出 {total} 次，其中最近 10 分钟 {recent} 次。失败会静默减少资产产出。',
     cmdFail: '工具失败',
