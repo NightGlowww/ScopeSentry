@@ -69,6 +69,9 @@ type Service interface {
 	ResumeRunningTasks(ctx context.Context) (int, error)
 	// BackfillFailCodes 给历史失败任务补 failCode/failParams（幂等，只补没有 code 的记录）
 	BackfillFailCodes(ctx context.Context) (int, error)
+	// BackfillHeavyModules 给历史已完成任务补 heavyModules（幂等，用完成时的进度快照判定）。
+	// 不回填的话排队 ETA 的「重/轻分堆」永远只有 unknown 可用。
+	BackfillHeavyModules(ctx context.Context, limit int64) (scanned, marked int, err error)
 	ProcessTaskProgress(ctx context.Context, task models.Task) error
 	GetAllTaskNames(ctx *gin.Context) ([]models.Task, error)
 }

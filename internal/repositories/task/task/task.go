@@ -94,6 +94,11 @@ type Repository interface {
 	// 按「下发时是否带重模块」分成三堆：
 	// heavy / light / unknown（老数据没有 heavyModules 标记）。
 	RecentTaskDurationSamples(ctx context.Context, limit int64) (heavy, light, unknown []float64)
+	// ListFinishedTaskIDsMissingHeavyModules 最近完成、但还没有 heavyModules 标记的任务 id。
+	// 老数据没有这个字段，ETA 只能退全量中位；用完成时的进度快照可以可靠回填。
+	ListFinishedTaskIDsMissingHeavyModules(ctx context.Context, limit int64) ([]string, error)
+	// SetHeavyModules 写入 heavyModules（false 也要写：不写会一直落进 unknown 堆）。
+	SetHeavyModules(ctx context.Context, taskID string, heavy bool) error
 	// CountQueuedByPrefix 统计同前缀任务在节点队列里的数量（公平性限制用）
 	CountQueuedByPrefix(ctx context.Context, node, prefix string) (int, error)
 	// CurrentActivity 当前正在执行的模块/目标/开始时间
@@ -675,6 +680,54 @@ func (r *repository) RecentTaskDurationSamples(ctx context.Context, limit int64)
 		}
 	}
 	return heavy, light, unknown
+}
+
+// ListFinishedTaskIDsMissingHeavyModules 找出「已完成但还没有 heavy 标记」的任务。
+// 按 endTime 倒序取最近的，回填才有意义（ETA 只看最近 20 条样本）。
+func (r *repository) ListFinishedTaskIDsMissingHeavyModules(ctx context.Context, limit int64) ([]string, error) {
+	if limit <= 0 || limit > 2000 {
+		limit = 200
+	}
+	cur, err := r.db.Collection("task").Find(ctx,
+		bson.M{"status": 3, "heavyModules": bson.M{"$exists": false}},
+		options.Find().SetSort(bson.D{{Key: "endTime", Value: -1}}).
+			SetLimit(limit).
+			SetProjection(bson.M{"id": 1}))
+	if err != nil {
+		return nil, err
+	}
+	defer cur.Close(ctx)
+	out := make([]string, 0, limit)
+	for cur.Next(ctx) {
+		var row struct {
+			ID  string             `bson:"id"`
+			OID primitive.ObjectID `bson:"_id"`
+		}
+		if cur.Decode(&row) != nil {
+			continue
+		}
+		// 少数历史文档可能没有 id 字段（外部导入/早期版本）：退回 _id 的 hex，
+		// 别让它们被静默跳过 —— 跳过就等于永远不回填，ETA 一直缺样本。
+		if row.ID != "" {
+			out = append(out, row.ID)
+			continue
+		}
+		if !row.OID.IsZero() {
+			out = append(out, row.OID.Hex())
+		}
+	}
+	return out, cur.Err()
+}
+
+// SetHeavyModules 写 heavyModules。
+func (r *repository) SetHeavyModules(ctx context.Context, taskID string, heavy bool) error {
+	oid, err := primitive.ObjectIDFromHex(taskID)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.Collection("task").UpdateOne(ctx, bson.M{"_id": oid},
+		bson.M{"$set": bson.M{"heavyModules": heavy}})
+	return err
 }
 
 // CountTasksCreatedSince 统计某时间点之后创建的任务数（防刷用）。

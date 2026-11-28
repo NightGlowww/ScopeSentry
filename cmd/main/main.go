@@ -175,6 +175,27 @@ func main() {
 		}
 	}()
 
+	// 启动回填：给历史已完成任务补 heavyModules（用完成时的进度快照判定跑没跑重模块）。
+	// 排队 ETA 按「重/轻」两堆样本取中位，不回填就只有 unknown 可用，
+	// 「6 条纯资产测绘任务被 nuclei 的中位乘出两天」会一直存在。
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Warn(fmt.Sprintf("backfill heavyModules panic: %v", r))
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		scanned, heavy, err := taskSvc.NewService().BackfillHeavyModules(ctx, 300)
+		if err != nil {
+			logger.Warn("backfill heavyModules failed", zap.Error(err))
+			return
+		}
+		if scanned > 0 {
+			logger.Info(fmt.Sprintf("backfilled heavyModules for %d finished task(s), %d heavy", scanned, heavy))
+		}
+	}()
+
 	// POC 每日同步自愈：设置 POC_SYNC_URL 后，确保 scheduledTasks 里有 poc_sync 记录。
 	// 不设置时什么都不做（默认不联网）。
 	go func() {
