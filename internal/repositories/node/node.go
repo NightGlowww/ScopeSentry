@@ -104,6 +104,10 @@ func (r *repository) NodeRuntime(ctx context.Context, name string) models.NodeRu
 				out.Module = mod
 				out.Target = tgt
 				out.Since = val
+				// ts 就是刚才解析出来的模块开始时间：顺手算出「这个模块跑了多久」。
+				// 节点时钟可能比服务器快（liveness 里对这种情况专门做了兼容），
+				// 差值为负时按 0 算 —— 界面上写「已 -3 小时」比不写还糟。
+				out.SinceMinutes = elapsedMinutes(ts, time.Now())
 			}
 		}
 	}
@@ -114,6 +118,15 @@ func (r *repository) NodeRuntime(ctx context.Context, name string) models.NodeRu
 		out.Target = newestTarget
 	}
 	return out
+}
+
+// elapsedMinutes 从 since 到 now 经过了多少分钟，负值（节点时钟偏快）归 0。
+// 纯函数，单独可测：这块以前在前端用 new Date() 算，节点与浏览器时区不同就出现负数。
+func elapsedMinutes(since, now time.Time) int {
+	if since.IsZero() || now.Before(since) {
+		return 0
+	}
+	return int(now.Sub(since).Minutes())
 }
 
 // taskName 任务名（用于「卡在哪个任务」的可读提示；查不到就留空）。

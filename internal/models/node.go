@@ -38,6 +38,12 @@ type NodeData struct {
 	CurrentModule   string `json:"currentModule,omitempty"`
 	CurrentTarget   string `json:"currentTarget,omitempty"`
 	CurrentSince    string `json:"currentSince,omitempty"`
+	// CurrentSinceMinutes 当前模块已经跑了多少分钟（0 = 没有模块在跑）。
+	//
+	// 「在 VulnerabilityScan」和「在 VulnerabilityScan 待了 14 小时」是两句完全不同的话：
+	// 前者一切正常，后者就是队列不动的原因。这个数以前只有 Redis 里能看，
+	// 界面上只能凭 currentSince 自己算，而节点与服务器时区不一致时算出来是负的。
+	CurrentSinceMinutes int `json:"currentSinceMinutes"`
 	// IdleMinutes 当前任务最近一次进度写入距今多少分钟（无任务或未开始写进度为 0）
 	IdleMinutes int `json:"idleMinutes"`
 	// Stalled 超过巡检阈值仍无进度：节点该重启了（阈值与 watchdog 同一口径）
@@ -62,5 +68,7 @@ type NodeRuntime struct {
 	Module      string
 	Target      string
 	Since       string
-	IdleMinutes int
+	// SinceMinutes 当前模块已运行分钟数（0 = 未知/未解析成功）
+	SinceMinutes int
+	IdleMinutes  int
 }

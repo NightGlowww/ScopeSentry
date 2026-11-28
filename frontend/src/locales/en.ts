@@ -1113,6 +1113,8 @@ export default {
     currentTask: 'Current task',
     currentTaskIdle: 'no output for {n} min',
     currentTaskModule: '{module} · {target}',
+    elapsedMinutes: '{n} min',
+    elapsedHours: '{n} h',
     currentTaskNone: 'Idle',
     currentTaskHint: 'The module and target this node is running now; "no output" is how long since it last wrote progress',
     stalledBanner:

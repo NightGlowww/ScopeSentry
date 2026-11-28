@@ -171,6 +171,7 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 			nodeData.CurrentModule = rt.Module
 			nodeData.CurrentTarget = rt.Target
 			nodeData.CurrentSince = rt.Since
+			nodeData.CurrentSinceMinutes = rt.SinceMinutes
 			nodeData.IdleMinutes = rt.IdleMinutes
 			nodeData.Stalled = rt.IdleMinutes >= watchdog.StalledAfterMinutes()
 		}

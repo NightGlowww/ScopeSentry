@@ -40,6 +40,10 @@ function flat(o, prefix, out) {
 
 const zh = flat(loadLocale(path.join(LOCALES, 'zh-CN.ts')), '', {});
 const en = flat(loadLocale(path.join(LOCALES, 'en.ts')), '', {});
+// ko-KR 以前不参与校验，于是「中文/英文加了 key、韩语没加」全靠自觉 ——
+// 实测漏了 21 个（节点当前任务、扫描档位、队列快照都是韩语界面直接显示 key）。
+// 语言切换是运行期行为，单测/类型检查/打包都发现不了，只能在这里卡住。
+const ko = flat(loadLocale(path.join(LOCALES, 'ko-KR.ts')), '', {});
 
 const files = [];
 (function walk(d) {
@@ -77,13 +81,28 @@ for (const [k, srcs] of used) {
 
 const zhOnly = Object.keys(zh).filter((k) => !(k in en));
 const enOnly = Object.keys(en).filter((k) => !(k in zh));
+const koOnly = Object.keys(ko).filter((k) => !(k in zh));
+const koMissing = Object.keys(zh).filter((k) => !(k in ko));
 
-console.log('扫描 %d 个文件，引用 %d 个 key；zh %d / en %d', files.length, used.size, Object.keys(zh).length, Object.keys(en).length);
+console.log(
+  '扫描 %d 个文件，引用 %d 个 key；zh %d / en %d / ko %d',
+  files.length,
+  used.size,
+  Object.keys(zh).length,
+  Object.keys(en).length,
+  Object.keys(ko).length
+);
 if (zhOnly.length || enOnly.length) {
   fail = 1;
   console.log('语言 key 集合不一致：zh-only %d，en-only %d', zhOnly.length, enOnly.length);
   zhOnly.slice(0, 10).forEach((k) => console.log('  zh-only ' + k));
   enOnly.slice(0, 10).forEach((k) => console.log('  en-only ' + k));
+}
+if (koMissing.length || koOnly.length) {
+  fail = 1;
+  console.log('韩语 key 集合不一致：缺 %d，多 %d', koMissing.length, koOnly.length);
+  koMissing.slice(0, 20).forEach((k) => console.log('  ko-missing ' + k));
+  koOnly.slice(0, 10).forEach((k) => console.log('  ko-only ' + k));
 }
 if (realMiss.length) {
   fail = 1;

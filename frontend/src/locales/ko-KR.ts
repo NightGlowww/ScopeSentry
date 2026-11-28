@@ -294,7 +294,10 @@ export default {
     noPermission: '이 페이지에 접근할 권한이 없습니다.',
     pageError: '요청한 페이지가 존재하지 않습니다.',
     networkError: '서버 오류가 발생했습니다.',
-    returnToHome: '홈으로 돌아가기'
+    returnToHome: '홈으로 돌아가기',
+    back: '이전 페이지로',
+    requestedPath: '요청한 경로:',
+    requestedPathTip: '이 경로를 관리자에게 전달하세요. "페이지 없음" 스크린샷보다 훨씬 유용합니다.'
   },
   setting: {
     projectSetting: '프로젝트 설정',
@@ -1086,6 +1089,20 @@ export default {
     rebalanceDone: '{n}개 작업을 이동했습니다',
     queueShort: '대기 {n}',
     queueWithNuclei: '{n} (nuclei {k}건 포함)',
+    moreActions: '더보기',
+    currentTask: '현재 작업',
+    currentTaskIdle: '{n}분째 산출 없음',
+    currentTaskModule: '{module} · {target}',
+    currentTaskNone: '유휴',
+    currentTaskHint: '이 노드가 지금 실행 중인 모듈과 대상입니다. "산출 없음"은 마지막 진행 기록 이후 경과 시간입니다.',
+    elapsedMinutes: '{n}분째',
+    elapsedHours: '{n}시간째',
+    stalledBanner:
+      '노드 {name}의 현재 작업이 {n}분째 산출이 없습니다({module}). 대기 중인 작업 {queue}개가 이 작업 뒤에서 기다리고 있습니다. 작업이 멈춘 것으로 보이며, 노드를 재시작해야 대기열이 다시 흐릅니다.',
+    stalledAction: '이 노드 재시작',
+    stalledConfirm:
+      '노드 {name}을(를) 재시작할까요? 실행 중인 작업은 실패로 처리되며(다시 제출 가능) 대기 중인 작업은 계속 실행됩니다.',
+    stalledSent: '{name}에 재시작 명령을 보냈습니다',
     cmdFailTip:
       '외부 도구(서브도메인/크롤러/디렉터리) 비정상 종료 {total}회, 최근 10분 {recent}회. 실패하면 자산 산출이 조용히 줄어듭니다.',
     cmdFail: '도구 실패',
@@ -1130,6 +1147,17 @@ export default {
     yieldHas: '산출 있음',
     yieldNone: '산출 없음',
     yieldDims: '산출 차원',
+    queuedNuclei: '대기 스냅샷에 Nuclei 포함',
+    queuedNucleiTip:
+      '이 대기 작업의 페이로드는 제출 시점에 직렬화된 스냅샷입니다. 이후 템플릿에서 Nuclei를 빼도 이 작업에는 반영되지 않습니다. 순서가 되면 대상당 약 20분씩 nuclei를 실행합니다. 더 빨리 하려면 취소 후 다시 제출하세요.',
+    scanProfile: '스캔 단계',
+    scanProfileFull: '템플릿대로 전체 스캔',
+    scanProfileRecon: '자산 매핑만(빠름)',
+    scanProfileHint:
+      '자산 매핑만 선택하면 nuclei와 디렉터리 스캔을 건너뜁니다. 대상당 약 20분이 몇 분으로 줄어들어 먼저 범위를 넓히기에 적합합니다. 취약점·엔드포인트 표면이 필요할 때 전체 단계로 다시 실행하세요.',
+    nucleiOffHint:
+      'nuclei가 선택되지 않았습니다(VulnerabilityScan 비어 있음). 이번에는 자산 매핑만 수행하며 보통 몇 분 안에 끝납니다. 취약점 스캔이 필요하면 VulnerabilityScan에서 nuclei 플러그인을 선택하세요.',
+    nextTimePending: '첫 실행 대기',
     module: {
       TargetHandler: '대상분석',
       SubdomainScan: '서브도메인 스캔',

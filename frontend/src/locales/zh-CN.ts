@@ -1080,6 +1080,8 @@ export default {
     currentTask: '当前任务',
     currentTaskIdle: '已 {n} 分钟无产出',
     currentTaskModule: '{module} · {target}',
+    elapsedMinutes: '已 {n} 分钟',
+    elapsedHours: '已 {n} 小时',
     currentTaskNone: '空闲',
     currentTaskHint: '节点此刻在跑的模块和目标；「无产出」指这个任务多久没写进度',
     stalledBanner:

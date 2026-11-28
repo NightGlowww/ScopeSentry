@@ -105,12 +105,26 @@ const nodeColums = reactive<TableColumn[]>([
       const stalled = Boolean(row.stalled)
       const mod = String(row.currentModule || '')
       const tgt = String(row.currentTarget || '')
-      const sub = mod ? t('node.currentTaskModule', { module: mod, target: tgt }) : tgt
+      // 模块已经跑了多久：由服务端按节点时间戳算好（前端自己算会踩节点/浏览器时区差，
+      // 出现「已 -3 小时」）。这一格是「队列为什么不动」的现场证据：
+      // 「在 VulnerabilityScan」正常，「在 VulnerabilityScan 待了 14 小时」就是要动手。
+      const sinceMin = Number(row.currentSinceMinutes) || 0
+      const elapsed =
+        sinceMin >= 60
+          ? t('node.elapsedHours', { n: sinceMin >= 600 ? Math.round(sinceMin / 60) : (sinceMin / 60).toFixed(1) })
+          : sinceMin >= 1
+            ? t('node.elapsedMinutes', { n: sinceMin })
+            : ''
+      const head = mod ? t('node.currentTaskModule', { module: mod, target: tgt }) : tgt
+      const sub = [head, elapsed].filter(Boolean).join(' · ')
+      const longRunning = sinceMin >= 480
       return h('div', { class: 'node-task-cell', title: t('node.currentTaskHint') }, [
         tag,
         // 列宽有限，任务名基本都会被省略：把完整名字挂到 title 上，鼠标停一下就能看到
         h('div', { class: 'node-task-name', title: name }, name),
-        sub ? h('div', { class: 'node-task-sub', title: sub }, sub) : null,
+        sub
+          ? h('div', { class: longRunning ? 'node-task-sub is-long' : 'node-task-sub', title: sub }, sub)
+          : null,
         idle >= 1
           ? h(
               ElTag,
@@ -1089,6 +1103,9 @@ const closepluginDialogVisible = () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.node-task-sub.is-long {
+  color: var(--el-color-warning);
 }
 .node-task-none {
   color: var(--el-text-color-placeholder);
