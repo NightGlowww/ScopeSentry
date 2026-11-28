@@ -280,7 +280,14 @@ const nodeColums = reactive<TableColumn[]>([
           : eta >= 60
             ? t('node.queueEtaHours', { n: (eta / 60).toFixed(1) })
             : t('node.queueEtaMinutes', { n: eta })
-      return h('div', { class: 'node-queue-cell' }, [tag, h('div', { class: 'node-queue-eta' }, text)])
+      // 口径一起给：这个数是「单任务中位耗时 × 队列长度」，中位样本里含 nuclei 任务，
+      // 所以队列里没有 nuclei 时它是上限而不是预期（2026-11-29 实测 6 条轻任务报 2.1 天）。
+      const avgMin = Number(row.queueAvgMin) || 0
+      const basis = avgMin > 0 ? t('node.queueEtaBasis', { avg: avgMin, n: v, k: nuclei }) : ''
+      return h('div', { class: 'node-queue-cell' }, [
+        tag,
+        h('div', { class: 'node-queue-eta', title: basis }, text)
+      ])
     }
   },
   {

@@ -1061,6 +1061,7 @@ export default {
     rebalanceDone: '已迁移 {n} 个任务',
     queueShort: '队列 {n}',
     queueWithNuclei: '{n}（含 nuclei {k}）',
+    queueEtaBasis: '按最近已完成的单任务中位耗时 {avg} 分钟 × 队列 {n} 条估；其中 {k} 条要跑 nuclei，没有 nuclei 的通常快得多，这个数是上限。',
     cmdFailTip:
       '外部工具（子域/爬虫/目录扫描）非零退出 {total} 次，其中最近 10 分钟 {recent} 次。失败会静默减少资产产出。',
     cmdFail: '工具失败',

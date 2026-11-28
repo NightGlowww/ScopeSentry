@@ -1089,6 +1089,8 @@ export default {
     rebalanceDone: '{n}개 작업을 이동했습니다',
     queueShort: '대기 {n}',
     queueWithNuclei: '{n} (nuclei {k}건 포함)',
+    queueEtaBasis:
+      '최근 완료된 작업의 중위 소요 {avg}분 x 대기 {n}건으로 계산했습니다. 이 중 {k}건이 nuclei를 실행하며, nuclei가 없는 작업은 훨씬 빨리 끝나므로 이 값은 상한입니다.',
     moreActions: '더보기',
     currentTask: '현재 작업',
     currentTaskIdle: '{n}분째 산출 없음',

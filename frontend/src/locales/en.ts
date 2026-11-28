@@ -1094,6 +1094,8 @@ export default {
     rebalanceDone: 'Moved {n} task(s)',
     queueShort: 'queue {n}',
     queueWithNuclei: '{n} ({k} with nuclei)',
+    queueEtaBasis:
+      'Estimated as {avg} min per task (median of recent completed tasks) x {n} queued; {k} of them run nuclei, and tasks without it finish much faster, so treat this as an upper bound.',
     cmdFailTip:
       'External tools (subdomain/crawler/dirscan) exited non-zero {total} times, {recent} in last 10 min. Failures silently reduce asset output.',
     cmdFail: 'Tool failures',

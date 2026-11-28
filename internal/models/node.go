@@ -51,6 +51,12 @@ type NodeData struct {
 	// QueueEtaMinutes 按最近任务平均耗时估算的排队时长（分钟，0 = 没有可用的历史样本）
 	// 「队列 5」看不出严重程度，「≈3.2 小时」才让人知道今天要不要等（2026-11-29）
 	QueueEtaMinutes int `json:"queueEtaMin"`
+	// QueueAvgMinutes 估算用的「单任务中位耗时」样本值（分钟）。
+	//
+	// 只给 ETA 一个数字不够诚实：队列里 6 条全是轻任务时，用它乘 6 会得到
+	// 「2.1 天」，而按最近样本中位 8.4 小时/条算的其实是上限（那批中位里含 nuclei 任务）。
+	// 把口径一起下发，界面才能说清「这个数是怎么来的」。
+	QueueAvgMinutes int `json:"queueAvgMin"`
 }
 
 type Message struct {

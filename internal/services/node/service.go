@@ -155,6 +155,7 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 			if q > 0 {
 				if avg := s.queueAvgMinutes(); avg > 0 {
 					nodeData.QueueEtaMinutes = int(math.Round(avg * float64(q)))
+					nodeData.QueueAvgMinutes = int(math.Round(avg))
 				}
 			}
 		}
