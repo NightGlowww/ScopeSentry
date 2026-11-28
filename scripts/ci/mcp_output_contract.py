@@ -181,6 +181,39 @@ def main():
         ok((d11.get('list') or []) == [], '越界返回空列表',
            'rows=%d' % len(d11.get('list') or []))
 
+
+    # 11: 队列构成与运行时长契约（2026-11-29 新增字段：interface 加了但工具不返回等于白改）
+    d12, err = call('list_nodes', {})
+    if ok(d12 is not None, 'list_nodes 返回 JSON（队列契约）', err or ''):
+        nodes = d12.get('list') or []
+        if nodes:
+            n0 = nodes[0]
+            q = n0.get('queueLen') or 0
+            ok('queueHeavy' in n0, '节点带 queueHeavy（重任务条数）', json.dumps(n0)[:160])
+            ok((n0.get('queueHeavy') or 0) <= q or q == 0,
+               'queueHeavy 不能大于 queueLen',
+               'heavy=%s len=%s' % (n0.get('queueHeavy'), q))
+            if n0.get('currentTaskId'):
+                ok('currentSinceMinutes' in n0,
+                   '有在跑任务时必须给 currentSinceMinutes（界面靠它报「这个模块跑了多久」）',
+                   json.dumps(n0)[:160])
+
+    # 12: 墙钟 vs 扫描时间：两者必须自洽（sampled=false 时 scan+idle≈wall）
+    d13, err = call('list_tasks', {'pageIndex': 1, 'pageSize': 10})
+    if ok(d13 is not None, 'list_tasks 返回 JSON（墙钟契约）', err or ''):
+        rows = d13.get('list') or []
+        picked = next((r for r in rows if r.get('status') in (1, 3)), None)
+        if picked:
+            d14, err = call('get_task_progress', {'id': picked.get('id'), 'pageIndex': 1, 'pageSize': 5})
+            if ok(d14 is not None, 'get_task_progress 返回 JSON', err or ''):
+                wc = d14.get('wallClock') or {}
+                ok('wallMinutes' in wc, 'progress 带 wallClock.wallMinutes', json.dumps(wc)[:120])
+                ok((wc.get('scanMinutes') or 0) >= 0, 'scanMinutes 非负', json.dumps(wc)[:120])
+                if wc and not wc.get('sampled') and wc.get('idleMinutes') is not None:
+                    total = (wc.get('scanMinutes') or 0) + (wc.get('idleMinutes') or 0)
+                    ok(abs(total - (wc.get('wallMinutes') or 0)) <= 0.3,
+                       '未采样时 scan+idle 必须等于 wall',
+                       'scan=%s idle=%s wall=%s' % (wc.get('scanMinutes'), wc.get('idleMinutes'), wc.get('wallMinutes')))
     print()
     if FAILS:
         print('MCP_OUTPUT=FAIL (%d/%d)' % (len(FAILS), CHECKS[0]))
