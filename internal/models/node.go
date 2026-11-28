@@ -51,6 +51,10 @@ type NodeData struct {
 	// QueueEtaMinutes 按最近任务平均耗时估算的排队时长（分钟，0 = 没有可用的历史样本）
 	// 「队列 5」看不出严重程度，「≈3.2 小时」才让人知道今天要不要等（2026-11-29）
 	QueueEtaMinutes int `json:"queueEtaMin"`
+	// QueueHeavyAvgMin / QueueLightAvgMin 重任务与轻任务各自的单条中位耗时（0 = 该类没样本）。
+	// 分开下发，界面才能说清「{heavy} 分钟/条 × N 条 + {light} 分钟/条 × M 条」这个算式。
+	QueueHeavyAvgMin int `json:"queueHeavyAvgMin"`
+	QueueLightAvgMin int `json:"queueLightAvgMin"`
 	// QueueAvgMinutes 估算用的「单任务中位耗时」样本值（分钟）。
 	//
 	// 只给 ETA 一个数字不够诚实：队列里 6 条全是轻任务时，用它乘 6 会得到
@@ -69,11 +73,11 @@ type Message struct {
 // 由 Redis 的 node:<name>:currentTask 与 TaskInfo:progress:<id>:<target> 派生，
 // 不复用任务列表的字段，因为节点视角要的是「谁堵住了队列」，不是任务详情。
 type NodeRuntime struct {
-	TaskID      string
-	TaskName    string
-	Module      string
-	Target      string
-	Since       string
+	TaskID   string
+	TaskName string
+	Module   string
+	Target   string
+	Since    string
 	// SinceMinutes 当前模块已运行分钟数（0 = 未知/未解析成功）
 	SinceMinutes int
 	IdleMinutes  int

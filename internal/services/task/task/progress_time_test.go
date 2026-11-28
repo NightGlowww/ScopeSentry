@@ -19,7 +19,7 @@ func TestAggregateModuleMinutesRanksByCost(t *testing.T) {
 			VulnerabilityScan: span("2026-11-29 10:02:00", "2026-11-29 14:58:00"), // 296
 		},
 		{
-			Target: "b.com",
+			Target:            "b.com",
 			All:               span("2026-11-29 10:00:00", "2026-11-29 11:00:00"),
 			SubdomainScan:     span("2026-11-29 10:00:00", "2026-11-29 10:03:00"), // 3
 			VulnerabilityScan: span("2026-11-29 10:03:00", "2026-11-29 10:58:00"), // 55

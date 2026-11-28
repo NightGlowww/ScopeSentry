@@ -76,9 +76,9 @@ type Service interface {
 // service 实现Service接口
 type service struct {
 	// 单任务中位耗时的 5 分钟缓存：任务列表每次翻页都会用到，不能每行查一次库
-	avgMu    sync.Mutex
-	avgAt    time.Time
-	avgValue float64
+	avgMu            sync.Mutex
+	avgAt            time.Time
+	avgSeen          durationSamples
 	taskRepo         task.Repository
 	commonService    commonTask.Service
 	schedulerService schedulerSvc.Service
@@ -219,6 +219,11 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 	// 只显示百分比会像卡死。运行中任务通常 1-2 个，N+1 查询可接受。
 	// 排队快照：位次 + 这条排队任务还会不会跑 nuclei（快照是提交时的，模板改动不回溯）
 	queueSnapshots := s.taskRepo.TaskQueueSnapshot(ctx)
+	// 只在有排队任务时才去查耗时样本（绝大多数列表请求不排队）
+	var stored durationSamples
+	if len(queueSnapshots) > 0 {
+		stored = s.taskDurationSamples()
+	}
 
 	for i := range tasks {
 		// 工具失败数对所有任务都填：它是任务「结束后」才写回的，
@@ -237,10 +242,15 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 			if snap, ok := queueSnapshots[id]; ok {
 				tasks[i].QueuePos = snap.Pos
 				tasks[i].QueuedNuclei = snap.Nuclei
-				// 排第几 × 单任务中位耗时 = 还要等多久。与节点页同一口径，
-				// 两个页面对同一时刻不能给出互相矛盾的数字。
-				if avg := s.taskAvgMinutes(); avg > 0 && snap.Pos > 0 {
-					tasks[i].QueueEtaMin = int(avg * float64(snap.Pos))
+				// 「还要等多久」= 同一节点队列里排在自己前面的任务累加，
+				// 每条按自己的轻重取中位（要跑 nuclei 的十几小时，纯测绘几分钟）。
+				// 与节点页同一个估算函数 eta.QueueMinutes，两个页面对同一时刻不能互相矛盾。
+				// 语义是「等到它开始」，不是「等到它跑完」：位次 1 的等待就是 0。
+				if snap.Pos > 0 {
+					ahead := queueWeightsAhead(queueSnapshots, snap.Node, snap.Pos)
+					if m := eta.QueueMinutes(ahead, stored.heavy, stored.light, stored.unknown, 1, 1440); m > 0 {
+						tasks[i].QueueEtaMin = m
+					}
 				}
 			}
 			if queued, err := s.taskRepo.HasQueuedTask(ctx, id); err == nil && queued {
@@ -261,18 +271,40 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 	return tasks, total, nil
 }
 
-// taskAvgMinutes 最近完成任务的中位耗时（分钟），5 分钟缓存；查不到返回 0（显示未知，不猜）。
-func (s *service) taskAvgMinutes() float64 {
+// durationSamples 已完成任务的耗时样本，按「下发时是否带重模块」分堆。
+// 混在一起取中位会把队列里的轻任务估成十几小时一条（2026-11-29 线上）。
+type durationSamples struct {
+	heavy   []float64
+	light   []float64
+	unknown []float64
+}
+
+// taskDurationSamples 最近完成任务耗时样本（重/轻/未知），5 分钟缓存。
+func (s *service) taskDurationSamples() durationSamples {
 	s.avgMu.Lock()
 	defer s.avgMu.Unlock()
 	if !s.avgAt.IsZero() && time.Since(s.avgAt) < 5*time.Minute {
-		return s.avgValue
+		return s.avgSeen
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	s.avgValue = eta.EstimateMinutes(s.taskRepo.RecentTaskDurationsMinutes(ctx, 20), 1, 1440)
+	heavy, light, unknown := s.taskRepo.RecentTaskDurationSamples(ctx, 20)
+	s.avgSeen = durationSamples{heavy: heavy, light: light, unknown: unknown}
 	s.avgAt = time.Now()
-	return s.avgValue
+	return s.avgSeen
+}
+
+// queueWeightsAhead 同一节点队列里位次在自己的前面那些任务的轻重标记。
+// 用全量快照算，避免为每个排队任务再扫一次 Redis。
+func queueWeightsAhead(snap map[string]models.TaskQueueEntry, node string, pos int) []bool {
+	weights := make([]bool, 0, pos)
+	for _, e := range snap {
+		if e.Node != node || e.Pos >= pos {
+			continue
+		}
+		weights = append(weights, e.Nuclei || e.DirScan)
+	}
+	return weights
 }
 
 // taskSort 把 "<字段>:<asc|desc>" 解析成 Mongo 排序。
@@ -960,7 +992,7 @@ func (s *service) ProcessTaskProgress(ctx context.Context, task models.Task) err
 				"status":   nextStatus,
 			}
 			// 首次进入运行态时落一次 startedAt：节点队列的「还要等多久」靠它估。
-			// 这个字段以前只有模型定义、没有任何写入方 —— 于是 RecentTaskDurationsMinutes
+			// 这个字段以前只有模型定义、没有任何写入方 —— 于是 RecentTaskDurationSamples
 			// 的过滤条件（startedAt != ""）永远命中 0 条，ETA 一直是「未知」。
 			if nextStatus == constants.TaskStatusRunning && task.Status != constants.TaskStatusRunning && task.StartedAt == "" {
 				set["startedAt"] = helper.GetNowTimeString()

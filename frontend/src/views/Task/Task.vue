@@ -209,8 +209,9 @@ const taskColums = reactive<TableColumn[]>([
       if ((row.status === 1 || row.status === 0) && row.queued) {
         // 排队位置：知道「前面还有几个」比单纯「排队中」有用得多
         const pos = Number(row.queuePos) || 0
-        // 还要等多久：位次 × 历史单任务中位耗时（与节点页同一个估算口径）。
-        // 只写「前面还有 4 个」仍然回答不了「我这条什么时候能跑」。
+        // 还要等多久：前面那些任务按各自的轻重累加（与节点页同一个估算函数）。
+        // 只写「前面还有 4 个」仍然回答不了「我这条什么时候能跑」；
+        // 而「位次 × 一个全局中位」会把 4 条纯资产测绘任务估成两天（2026-11-29）。
         const etaMin = Number(row.queueEtaMin) || 0
         const etaText =
           etaMin >= 1440

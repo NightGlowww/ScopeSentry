@@ -86,8 +86,10 @@ type Repository interface {
 	CountTasksCreatedSince(ctx context.Context, since string) (int64, error)
 	// TaskQueueSnapshot 任务在节点队列中的位次 + 快照里带哪些重模块
 	TaskQueueSnapshot(ctx context.Context) map[string]models.TaskQueueEntry
-	// RecentTaskDurationsMinutes 最近若干已完成任务的单任务耗时样本（分钟，未过滤）
-	RecentTaskDurationsMinutes(ctx context.Context, limit int64) []float64
+	// RecentTaskDurationSamples 最近若干已完成任务的单任务耗时样本（分钟，未过滤），
+	// 按「下发时是否带重模块」分成三堆：
+	// heavy / light / unknown（老数据没有 heavyModules 标记）。
+	RecentTaskDurationSamples(ctx context.Context, limit int64) (heavy, light, unknown []float64)
 	// CountQueuedByPrefix 统计同前缀任务在节点队列里的数量（公平性限制用）
 	CountQueuedByPrefix(ctx context.Context, node, prefix string) (int, error)
 	// CurrentActivity 当前正在执行的模块/目标/开始时间
@@ -266,9 +268,22 @@ func (r *repository) RPushNodeTask(ctx context.Context, name string, data any) e
 	// 入队前查重：该节点队列里已有同一任务就不再加一条。
 	// 节点是 LPOP 原子出队，所以「队列里没有」等价于「还没被领走」。
 	var probe struct {
-		ID string `json:"id"`
+		ID                string   `json:"id"`
+		VulnerabilityScan []string `json:"VulnerabilityScan"`
+		DirScan           []string `json:"DirScan"`
 	}
 	if json.Unmarshal(value, &probe) == nil && probe.ID != "" {
+		// 入队这一刻把「这条要不要跑重模块」记到任务文档上：
+		// 完成后排队 ETA 要按轻重分堆取中位（十几小时 vs 几分钟，混在一起算没有意义）。
+		// 放在这里而不是建任务处，是因为「补投」「计划任务」也都走这个出口，一处写全覆盖。
+		if oid, oerr := primitive.ObjectIDFromHex(probe.ID); oerr == nil {
+			heavy := containsHash(probe.VulnerabilityScan, constants.PluginNuclei) ||
+				containsHash(probe.DirScan, constants.PluginDirScan)
+			if _, uerr := r.db.Collection("task").UpdateOne(ctx, bson.M{"_id": oid},
+				bson.M{"$set": bson.M{"heavyModules": heavy}}); uerr != nil {
+				logger.Warn(fmt.Sprintf("mark heavyModules for task %s: %v", probe.ID, uerr))
+			}
+		}
 		if items, lerr := r.redisClient.LRange(ctx, key, 0, -1).Result(); lerr == nil {
 			needle := fmt.Sprintf("\"id\":\"%s\"", probe.ID)
 			found := 0
@@ -595,33 +610,31 @@ func (r *repository) CountQueuedByPrefix(ctx context.Context, node, prefix strin
 	return n, nil
 }
 
-// RecentTaskDurationsMinutes 最近 limit 个已完成任务的单任务耗时（分钟）。
-// 只回样本，不做统计：均值会被「暂停过夜」「自动重投」这类异常值拉爆
-// （2026-11-29 实测均值算出 7 小时/任务，实际约 40 分钟），口径交给可单测的纯函数。
-func (r *repository) RecentTaskDurationsMinutes(ctx context.Context, limit int64) []float64 {
+// RecentTaskDurationSamples 最近 limit 个已完成任务的耗时，按重/轻/未知分堆。
+//
+// 耗时口径与 RecentTaskDurationsMinutes 完全一致（startedAt 缺失时退回 creatTime），
+// 只是多带一个 heavyModules 标记 —— 排队 ETA 要按这条分堆取中位，否则
+// 「6 条纯资产测绘任务」会被 nuclei 任务的中位数乘出「2.1 天」。
+func (r *repository) RecentTaskDurationSamples(ctx context.Context, limit int64) (heavy, light, unknown []float64) {
 	if limit <= 0 || limit > 50 {
 		limit = 10
 	}
-	// 只看已完成的；时间是「开始/结束」两个字符串字段。
-	// startedAt 是 2026-11-29 才补上的写入（此前只有模型定义、没人写），
-	// 所以历史任务只能退回 creatTime：那段耗时包含排队等待，属于上限估计。
-	// 上限比「未知」有用：队列里 6 个任务要不要再加一个，靠它判断。
 	cur, err := r.db.Collection("task").Find(ctx,
 		bson.M{"status": 3, "endTime": bson.M{"$ne": ""}},
 		options.Find().SetSort(bson.D{{Key: "endTime", Value: -1}}).
 			SetLimit(limit).
-			SetProjection(bson.M{"startedAt": 1, "creatTime": 1, "endTime": 1}))
+			SetProjection(bson.M{"startedAt": 1, "creatTime": 1, "endTime": 1, "heavyModules": 1}))
 	if err != nil {
-		return nil
+		return nil, nil, nil
 	}
 	defer cur.Close(ctx)
 	const layout = "2006-01-02 15:04:05"
-	out := make([]float64, 0, limit)
 	for cur.Next(ctx) {
 		var row struct {
-			StartedAt string `bson:"startedAt"`
-			CreatTime string `bson:"creatTime"`
-			EndTime   string `bson:"endTime"`
+			StartedAt    string `bson:"startedAt"`
+			CreatTime    string `bson:"creatTime"`
+			EndTime      string `bson:"endTime"`
+			HeavyModules *bool  `bson:"heavyModules"`
 		}
 		if cur.Decode(&row) != nil {
 			continue
@@ -635,9 +648,17 @@ func (r *repository) RecentTaskDurationsMinutes(ctx context.Context, limit int64
 		if err1 != nil || err2 != nil || !end.After(start) {
 			continue
 		}
-		out = append(out, end.Sub(start).Minutes())
+		m := end.Sub(start).Minutes()
+		switch {
+		case row.HeavyModules == nil:
+			unknown = append(unknown, m)
+		case *row.HeavyModules:
+			heavy = append(heavy, m)
+		default:
+			light = append(light, m)
+		}
 	}
-	return out
+	return heavy, light, unknown
 }
 
 // CountTasksCreatedSince 统计某时间点之后创建的任务数（防刷用）。
@@ -674,6 +695,7 @@ func (r *repository) TaskQueueSnapshot(ctx context.Context) map[string]models.Ta
 				continue
 			}
 			entry := models.TaskQueueEntry{
+				Node:    strings.TrimPrefix(key, "NodeTask:"),
 				Pos:     i + 1,
 				Nuclei:  containsHash(payload.VulnerabilityScan, constants.PluginNuclei),
 				DirScan: containsHash(payload.DirScan, constants.PluginDirScan),

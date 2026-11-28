@@ -24,6 +24,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/repositories/node"
 	taskrepo "github.com/Autumn-27/ScopeSentry/internal/repositories/task/task"
 	"github.com/Autumn-27/ScopeSentry/internal/services/watchdog"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/eta"
 	"go.uber.org/zap"
 )
 
@@ -59,10 +60,27 @@ type service struct {
 	nodeRepo node.Repository
 	taskRepo taskrepo.Repository
 
-	// 单任务均耗时只用于估算排队时长，没必要每次轮询（15s）都查一次库
-	avgMu    sync.Mutex
-	avgAt    time.Time
-	avgValue float64
+	// 单任务耗时样本只用于估算排队时长，没必要每次轮询（15s）都查一次库
+	avgMu   sync.Mutex
+	avgAt   time.Time
+	avgSeen durationSamples
+}
+
+// durationSamples 已完成任务的耗时样本，按「下发时是否带重模块」分堆。
+// 混在一起算中位会把「6 条纯资产测绘任务」估成两天（2026-11-29 线上）。
+type durationSamples struct {
+	heavy   []float64
+	light   []float64
+	unknown []float64
+}
+
+// all 全量样本，只用于「轻重都还没标记」时的兜底中位。
+func (d durationSamples) all() []float64 {
+	out := make([]float64, 0, len(d.heavy)+len(d.light)+len(d.unknown))
+	out = append(out, d.heavy...)
+	out = append(out, d.light...)
+	out = append(out, d.unknown...)
+	return out
 }
 
 func NewService() Service {
@@ -72,20 +90,22 @@ func NewService() Service {
 	}
 }
 
-// queueAvgMinutes 最近完成任务的平均耗时（分钟）。5 分钟缓存，查不到就给 0（界面不猜）。
-func (s *service) queueAvgMinutes() float64 {
+// queueDurationSamples 已完成任务的耗时样本（重/轻/未知三堆）。5 分钟缓存。
+//
+// 边界按线上真实分布定：prod 的已完成任务从 1 分钟（注册即完成）到 21 小时（完整狩猎）都有。
+// 更窄的过滤会把「最近 10 条恰好都是长任务」全丢掉 → 样本 0 → ETA 永远未知。
+func (s *service) queueDurationSamples() durationSamples {
 	s.avgMu.Lock()
 	defer s.avgMu.Unlock()
 	if !s.avgAt.IsZero() && time.Since(s.avgAt) < 5*time.Minute {
-		return s.avgValue
+		return s.avgSeen
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	// 边界按线上真实分布定：prod 的已完成任务从 1 分钟（注册即完成）到 21 小时（完整狩猎）都有。
-	// 原来的 3~240 分钟会把「最近 10 条恰好都是长任务」的情况全过滤掉 → 样本 0 → ETA 永远未知。
-	s.avgValue = estTaskMinutes(s.taskRepo.RecentTaskDurationsMinutes(ctx, 20), 1, 1440)
+	heavy, light, unknown := s.taskRepo.RecentTaskDurationSamples(ctx, 20)
+	s.avgSeen = durationSamples{heavy: heavy, light: light, unknown: unknown}
 	s.avgAt = time.Now()
-	return s.avgValue
+	return s.avgSeen
 }
 
 // GetNodeData 获取所有节点数据。
@@ -149,14 +169,33 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 		if q, qerr := s.nodeRepo.NodeQueueLen(ctx, nodeData.Name); qerr == nil {
 			nodeData.QueueLen = q
 			// 队列构成（含几条 nuclei）：逐条读队列不便宜，30 秒缓存一次
-			nodeData.QueueNuclei = s.queueNucleiCached(ctx, nodeData.Name)
-			// 排队多久：节点串行执行，队列长度 × 单任务实测均耗时就是壁钟估计。
+			entries := queueEntriesFor(s.queueSnapshotCached(ctx), nodeData.Name)
+			for _, e := range entries {
+				if e.Nuclei {
+					nodeData.QueueNuclei++
+				}
+			}
+			// 排队多久：按每条任务自己的重量累加 —— 要跑 nuclei 的一条十几小时，
+			// 纯资产测绘几分钟，用同一个中位数乘队列长度得到的是上限而不是预期。
 			// 只在有历史样本时给数，没有就不猜（0 = 未知）。
 			if q > 0 {
-				if avg := s.queueAvgMinutes(); avg > 0 {
-					nodeData.QueueEtaMinutes = int(math.Round(avg * float64(q)))
-					nodeData.QueueAvgMinutes = int(math.Round(avg))
+				samples := s.queueDurationSamples()
+				if len(entries) == 0 {
+					// 快照读失败（Redis 抖动）时退回队列长度 × 全量中位，别让 ETA 直接消失
+					for i := int64(0); i < q; i++ {
+						entries = append(entries, models.TaskQueueEntry{Pos: int(i) + 1})
+					}
 				}
+				weights := make([]bool, 0, len(entries))
+				for _, e := range entries {
+					weights = append(weights, e.Nuclei || e.DirScan)
+				}
+				if m := eta.QueueMinutes(weights, samples.heavy, samples.light, samples.unknown, 1, 1440); m > 0 {
+					nodeData.QueueEtaMinutes = m
+				}
+				nodeData.QueueHeavyAvgMin = int(math.Round(estTaskMinutes(samples.heavy, 1, 1440)))
+				nodeData.QueueLightAvgMin = int(math.Round(estTaskMinutes(samples.light, 1, 1440)))
+				nodeData.QueueAvgMinutes = int(math.Round(estTaskMinutes(samples.all(), 1, 1440)))
 			}
 		}
 		// 惰性采样：把容器内存写进趋势（4 分钟一条）
@@ -189,34 +228,43 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 	return result, nil
 }
 
-// queueNucleiCached 缓存每个节点的「队列里含 nuclei 的条数」。
+// queueSnapshotCached 缓存整份「任务 → 队列位次 + 重模块」快照（30 秒）。
+//
 // 节点页几秒轮询一次，而扫队列要 LRANGE 全量载荷，没必要每次都做。
-type queueNucleiEntry struct {
-	at    time.Time
-	value int
-}
-
+// 以前只缓存「含 nuclei 的条数」，ETA 需要每条自己的重量，所以缓存整份快照：
+// 一次 Redis 扫描同时供两个数字（含 nuclei 条数、按轻重累加的 ETA）使用。
 var (
-	queueNucleiMu   sync.Mutex
-	queueNucleiSeen = map[string]queueNucleiEntry{}
+	queueSnapMu sync.Mutex
+	queueSnapAt time.Time
+	queueSnap   map[string]models.TaskQueueEntry
 )
 
-func (s *service) queueNucleiCached(ctx context.Context, node string) int {
-	queueNucleiMu.Lock()
-	if e, ok := queueNucleiSeen[node]; ok && time.Since(e.at) < 30*time.Second {
-		queueNucleiMu.Unlock()
-		return e.value
+func (s *service) queueSnapshotCached(ctx context.Context) map[string]models.TaskQueueEntry {
+	queueSnapMu.Lock()
+	if !queueSnapAt.IsZero() && time.Since(queueSnapAt) < 30*time.Second {
+		out := queueSnap
+		queueSnapMu.Unlock()
+		return out
 	}
-	queueNucleiMu.Unlock()
+	queueSnapMu.Unlock()
 
-	n, err := s.nodeRepo.NodeQueueNuclei(ctx, node)
-	if err != nil {
-		return 0
+	snap := s.taskRepo.TaskQueueSnapshot(ctx)
+	queueSnapMu.Lock()
+	queueSnap, queueSnapAt = snap, time.Now()
+	queueSnapMu.Unlock()
+	return snap
+}
+
+// queueEntriesFor 取某个节点队列里的条目，按位次升序。
+func queueEntriesFor(snap map[string]models.TaskQueueEntry, node string) []models.TaskQueueEntry {
+	out := make([]models.TaskQueueEntry, 0, len(snap))
+	for _, e := range snap {
+		if e.Node == node {
+			out = append(out, e)
+		}
 	}
-	queueNucleiMu.Lock()
-	queueNucleiSeen[node] = queueNucleiEntry{at: time.Now(), value: n}
-	queueNucleiMu.Unlock()
-	return n
+	sort.Slice(out, func(i, j int) bool { return out[i].Pos < out[j].Pos })
+	return out
 }
 
 // updateNodeState 更新节点状态

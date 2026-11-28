@@ -37,3 +37,44 @@ func EstimateMinutes(samples []float64, minMin, maxMin float64) float64 {
 	}
 	return (kept[mid-1] + kept[mid]) / 2
 }
+
+// QueueMinutes 按队列里每条任务自己的重量累加，而不是「位次 × 全局中位耗时」。
+//
+// 为什么必须分开（2026-11-29 线上）：队列 6 条、其中 0 条要跑 nuclei，界面报「~2.1 天」——
+// 因为乘数用的是全部已完成任务的中位（603 分钟/条），而那批中位里混着单条十几小时的
+// nuclei 任务。没有 nuclei 的排队任务通常几分钟到几十分钟，把两者按同一个数字乘，
+// 得到的是上限，读起来却是「还要等两天」。
+//
+// 三个样本池：
+//
+//	heavy —— 跑过 VulnerabilityScan / DirScan 的历史任务（下发时打在任务文档上）；
+//	light —— 没跑过重模块的历史任务；
+//	fallback —— 还没标记轻重的历史任务（老数据），只在某一类没有样本时兜底。
+//
+// 某一类没有样本就用 fallback 的中位数顶上（退而求其次好过不给数）；
+// 全都没有则返回 0，调用方显示「未知」而不是猜一个。
+func QueueMinutes(weights []bool, heavy, light, fallback []float64, minMin, maxMin float64) int {
+	if len(weights) == 0 {
+		return 0
+	}
+	heavyMin := EstimateMinutes(heavy, minMin, maxMin)
+	lightMin := EstimateMinutes(light, minMin, maxMin)
+	if heavyMin == 0 {
+		heavyMin = EstimateMinutes(fallback, minMin, maxMin)
+	}
+	if lightMin == 0 {
+		lightMin = EstimateMinutes(fallback, minMin, maxMin)
+	}
+	total := 0.0
+	for _, h := range weights {
+		if h {
+			total += heavyMin
+			continue
+		}
+		total += lightMin
+	}
+	if total <= 0 {
+		return 0
+	}
+	return int(total + 0.5)
+}

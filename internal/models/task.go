@@ -92,6 +92,13 @@ type Task struct {
 	// 有了 code + params，前端就能按当前语言渲染，句子还能保持和后端一致的措辞。
 	FailCode   string            `bson:"failCode,omitempty" json:"failCode,omitempty"`
 	FailParams map[string]string `bson:"failParams,omitempty" json:"failParams,omitempty"`
+	// HeavyModules 下发时的载荷是否带重模块（VulnerabilityScan / DirScan）。
+	//
+	// 排队 ETA 需要它：一条要跑 nuclei 的任务十几小时，纯资产测绘几分钟，两者按同一个
+	// 中位数乘队列长度，得到的数字没有意义（2026-11-29 实测：6 条轻任务报 2.1 天）。
+	// 在入队那一刻把「这条要不要跑重模块」记下来，完成后按这个标记把耗时样本分堆。
+	// 老数据没有这个字段，ETA 会用全量样本兜底，不会算成 0。
+	HeavyModules bool `bson:"heavyModules,omitempty" json:"heavyModules,omitempty"`
 	// StartedAt 本次启动/恢复的时间：用来算「已用时间」，暂停期间不该计入（2026-11-21）
 	StartedAt string `bson:"startedAt,omitempty" json:"startedAt,omitempty"`
 	// AutoResumeCount 因「节点重启/发布打断」被自动重投的次数。
@@ -338,6 +345,10 @@ type PageMonitoringUpdateRequest struct {
 // TaskQueueEntry 节点待领取队列里的一个条目（提交时序列化的任务载荷快照）。
 // 只留界面需要的判定结果，不把整份载荷留在内存里。
 type TaskQueueEntry struct {
+	// Node 这条消息排在哪个节点的队列里。
+	// 「还要等多久」是按同一队列里排在自己前面的任务累加的，不知道节点就分不清
+	// 「前面还有几个」到底是同一条队伍还是别的节点的队伍。
+	Node string
 	// Pos 队列位次，1 起
 	Pos int
 	// Nuclei / DirScan 快照里是否含这两个重模块插件

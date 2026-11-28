@@ -280,10 +280,17 @@ const nodeColums = reactive<TableColumn[]>([
           : eta >= 60
             ? t('node.queueEtaHours', { n: (eta / 60).toFixed(1) })
             : t('node.queueEtaMinutes', { n: eta })
-      // 口径一起给：这个数是「单任务中位耗时 × 队列长度」，中位样本里含 nuclei 任务，
-      // 所以队列里没有 nuclei 时它是上限而不是预期（2026-11-29 实测 6 条轻任务报 2.1 天）。
+      // 口径一起给：按每条任务自己的轻重取中位再累加 —— 重任务（nuclei/目录扫描）
+      // 单条十几小时，纯资产测绘几分钟。只给一个数字，读起来像「统一每条 X 小时」。
       const avgMin = Number(row.queueAvgMin) || 0
-      const basis = avgMin > 0 ? t('node.queueEtaBasis', { avg: avgMin, n: v, k: nuclei }) : ''
+      const heavyMin = Number(row.queueHeavyAvgMin) || 0
+      const lightMin = Number(row.queueLightAvgMin) || 0
+      const basis =
+        heavyMin > 0 && lightMin > 0
+          ? t('node.queueEtaBasisMixed', { n: v, k: nuclei, heavy: heavyMin, light: lightMin })
+          : avgMin > 0
+            ? t('node.queueEtaBasisSingle', { avg: avgMin, n: v, k: nuclei })
+            : ''
       return h('div', { class: 'node-queue-cell' }, [
         tag,
         h('div', { class: 'node-queue-eta', title: basis }, text)
