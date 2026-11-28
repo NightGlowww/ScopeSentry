@@ -29,7 +29,13 @@ func (s *service) BackfillHeavyModules(ctx context.Context, limit int64) (scanne
 			continue
 		}
 		scanned++
-		heavy := snapshotRanHeavyModules(s, snapshot)
+		heavy, ranAny := snapshotModuleActivity(s, snapshot)
+		if !ranAny {
+			// 一个模块都没跑过（秒失败/目标为空/快照缺失）：不参与分堆。
+			// 写 false 会把这些「1 分钟就结束」的失败样本当成轻任务的基准，
+			// 于是纯资产测绘任务被估成一分钟（2026-11-29 实测 light 中位 = 1 分钟）。
+			continue
+		}
 		if werr := s.taskRepo.SetHeavyModules(ctx, id, heavy); werr != nil {
 			logger.Warn("backfill heavyModules failed", zap.String("task", id), zap.Error(werr))
 			continue
@@ -45,11 +51,13 @@ func (s *service) BackfillHeavyModules(ctx context.Context, limit int64) (scanne
 	return scanned, marked, nil
 }
 
-// snapshotRanHeavyModules 快照里是否有跑过重模块（nuclei / 目录扫描）。
-// 空快照（完成时没落库）一律判 false：宁可算轻任务，也别把重任务的中位拉到轻堆里。
-func snapshotRanHeavyModules(s *service, snapshot map[string]map[string]string) bool {
+// snapshotModuleActivity 从快照判断两件事：跑没跑重模块、有没有跑过任何模块。
+//
+// 第二个返回值是必须的：一个模块都没跑过的任务（秒失败、目标为空、快照缺失）
+// 不能算「轻任务」，否则它们 1 分钟的墙钟会变成轻任务的基准中位数。
+func snapshotModuleActivity(s *service, snapshot map[string]map[string]string) (heavy, ranAny bool) {
 	if len(snapshot) == 0 {
-		return false
+		return false, false
 	}
 	for target, data := range snapshot {
 		if len(data) == 0 {
@@ -57,14 +65,22 @@ func snapshotRanHeavyModules(s *service, snapshot map[string]map[string]string) 
 		}
 		row := s.createProgressResult(target)
 		s.populateProgressFromRedis(row, data)
+		// 先把所有目标都看一遍再下结论：A 目标只跑了资产测绘、B 目标跑了目录扫描时，
+		// 这条任务仍然是重任务。
 		if _, ok := pairMinutes(row.DirScan); ok {
-			return true
+			heavy = true
 		}
 		if _, ok := pairMinutes(row.VulnerabilityScan); ok {
-			return true
+			heavy = true
+		}
+		for _, m := range modulePairs(row) {
+			if _, ok := pairMinutes(m.pair); ok {
+				ranAny = true
+				break
+			}
 		}
 	}
-	return false
+	return heavy, ranAny
 }
 
 var _ = models.Task{}

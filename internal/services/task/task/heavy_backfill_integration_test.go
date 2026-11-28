@@ -38,9 +38,11 @@ func TestBackfillHeavyModulesFromSnapshot(t *testing.T) {
 	}
 	heavyID := mk(prefix + "-heavy")
 	lightID := mk(prefix + "-light")
+	// 秒失败：快照里一个模块都没跑过 → 不参与分堆（不能当轻任务基准）
+	idleID := mk(prefix + "-idle")
 	t.Cleanup(func() {
 		_, _ = taskColl.DeleteMany(context.Background(), bson.M{"name": bson.M{"$regex": "^" + prefix}})
-		_, _ = snapColl.DeleteMany(context.Background(), bson.M{"taskID": bson.M{"$in": []string{heavyID, lightID}}})
+		_, _ = snapColl.DeleteMany(context.Background(), bson.M{"taskID": bson.M{"$in": []string{heavyID, lightID, idleID}}})
 	})
 
 	// 快照的 data 是「扁平字符串哈希」：键是 <模块>_start / <模块>_end，
@@ -91,6 +93,11 @@ func TestBackfillHeavyModulesFromSnapshot(t *testing.T) {
 	}
 	if v, ok := flagOf(lightID); !ok || v {
 		t.Fatalf("只有资产测绘的任务应回填 false（不是留空），拿到 set=%v value=%v", ok, v)
+	}
+	// 一个模块都没跑过（秒失败）：不写标记，宁可留在 unknown 堆里，
+	// 也别让「1 分钟就结束」的失败样本变成轻任务的基准中位数。
+	if _, ok := flagOf(idleID); ok {
+		t.Fatalf("没有模块活动的任务不该被标记（否则污染轻任务样本）")
 	}
 
 	// 幂等：再跑一遍不应重复计入（字段已存在就不再扫）
