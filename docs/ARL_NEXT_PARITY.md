@@ -23,7 +23,7 @@
 | 缺口 | 上游规模 | 现状 | 说明 |
 | --- | --- | --- | --- |
 | nuclei 模板库管理 | 19 端点 | 🟡 | 模板库 = POC 模块（`/api/poc/*` + MCP `list_pocs/get_poc/set_poc_state`）：CRUD / 停用（黑名单）/批量处理已覆盖；仍缺**社区同步**（`/community/*`）与**模板测试**（`/template/test/`）—— 前者要外部源、后者要在节点上真跑一次模板。 |
-| 计划任务手动触发 | `scheduler /run /stop /recover` | 🟡 已补一半 | 第 99 轮补了「立即运行一次」（`/api/task/scheduled/run` + MCP `run_scheduled_task`，与周期触发同一 jobs.Scan）；仍缺「停止运行中 / 恢复」。 |
+| 计划任务手动触发 | `scheduler /run /stop /recover` | ✅ | `/run`（立即跑一次）+ `/state`（批量启用/停用，等价上游 `/stop` `/stop/batch` `/recover` `/recover/batch`），MCP 侧 `run_scheduled_task` 与 `set_scheduled_task_state`（支持 `ids` 批量）。四者都走同一 service 方法，界面不再需要一条条点开关。 |
 | 代理节点与策略 | `system_config /proxy* /check_update /request_update_token` | ❌ | 上游能管扫描出口代理节点/策略/探测/冷却；我们没有这层概念。 |
 | 指纹同步 | `fingerprint /sync /sync_from_json /upload` | 🟡 | 有 `batch-add` 与远程搜索；缺「从上游 JSON 直接同步」这条路径。 |
 | 资产族逐族导出/删除 | 各 `asset*` 的 `/delete` `/export` | 🟡（形状差异） | 上游逐族开接口；我们统一走 `/api/assets/common/delete` 与 `/api/export`。计数少但能力在。 |

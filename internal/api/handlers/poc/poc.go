@@ -301,6 +301,7 @@ func ImportPocStatus(c *gin.Context) {
 	snap := poc.GlobalImportProgress.Snapshot()
 	response.Success(c, snap, "api.success")
 }
+
 // SetPocState 批量停用/启用模板
 // @Summary 批量停用/启用 POC 模板
 // @Description 停用后，扫描模板的 VulList 里显式引用到的这批模板会被剔除（不再下发给节点）

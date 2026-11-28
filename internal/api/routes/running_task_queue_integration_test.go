@@ -32,7 +32,7 @@ func TestRunningTaskNotReportedAsQueued(t *testing.T) {
 	name := "it-running-queued-" + t.Name()
 	ins, err := tasks.InsertOne(ctx, bson.M{
 		"name": name, "status": 1, "progress": 42, "taskNum": 1,
-		"node": []string{"node-it-running"},
+		"node":      []string{"node-it-running"},
 		"creatTime": "2026-11-29 01:00:00", "startedAt": "2026-11-29 01:00:05",
 	})
 	if err != nil {

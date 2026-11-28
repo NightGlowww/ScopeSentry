@@ -31,14 +31,14 @@ func TestScanTemplateUpdateRejectsMissingID(t *testing.T) {
 	coll := mongodb.DB.Collection("ScanTemplates")
 	if _, err := coll.InsertOne(ctx, bson.M{
 		"_id": tplID, "TaskName": "it-tpl-" + t.Name(),
-		"TargetHandler":        []string{"6d8b1b0e27e6f8a2f2f1b0a1"},
-		"SubdomainScan":        []string{"1"}, "SubdomainSecurity": []string{"1"},
-		"PortScanPreparation":  []string{"1"}, "PortScan": []string{"1"},
-		"PortFingerprint":      []string{"1"}, "AssetMapping": []string{"1"},
-		"AssetHandle":          []string{"1"}, "URLScan": []string{"1"},
-		"WebCrawler":           []string{"1"}, "URLSecurity": []string{"1"},
-		"DirScan":              []string{"920546788addc6d29ea63e4a314a1b85"}, "VulnerabilityScan": []string{},
-		"Parameters":           bson.M{},
+		"TargetHandler": []string{"6d8b1b0e27e6f8a2f2f1b0a1"},
+		"SubdomainScan": []string{"1"}, "SubdomainSecurity": []string{"1"},
+		"PortScanPreparation": []string{"1"}, "PortScan": []string{"1"},
+		"PortFingerprint": []string{"1"}, "AssetMapping": []string{"1"},
+		"AssetHandle": []string{"1"}, "URLScan": []string{"1"},
+		"WebCrawler": []string{"1"}, "URLSecurity": []string{"1"},
+		"DirScan": []string{"920546788addc6d29ea63e4a314a1b85"}, "VulnerabilityScan": []string{},
+		"Parameters": bson.M{},
 	}); err != nil {
 		t.Fatalf("seed template: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestScanTemplateUpdateRejectsMissingID(t *testing.T) {
 		return map[string]interface{}{
 			"id": id,
 			"result": map[string]interface{}{
-				"TaskName": name,
+				"TaskName":      name,
 				"TargetHandler": []string{"6d8b1b0e27e6f8a2f2f1b0a1"},
 				"SubdomainScan": []string{"1"}, "SubdomainSecurity": []string{"1"},
 				"PortScanPreparation": []string{"1"}, "PortScan": []string{"1"},

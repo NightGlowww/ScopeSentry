@@ -1153,6 +1153,10 @@ export default {
     yieldDims: '산출 차원',
     queuedNuclei: '대기 스냅샷에 Nuclei 포함',
     queuedHeavy: '대기 스냅샷에 디렉터리 스캔 포함',
+    enableSelected: '선택 항목 사용',
+    disableSelected: '선택 항목 중지',
+    stateBatchDone: '예약 작업 {n}개를 업데이트했습니다',
+    stateBatchPartial: '{n}개 업데이트, 존재하지 않는 {miss}개는 건너뛰었습니다',
     queuedHeavyTip:
       '이 대기 작업의 페이로드는 제출 시점 스냅샷이며 디렉터리 스캔(DirScan)을 포함합니다. 순서가 되면 대상마다 경로 스캔을 실행합니다. 이후 템플릿에서 빼도 이 작업에는 반영되지 않습니다. 더 빨리 하려면 취소 후 다시 제출하거나 "자산 매핑만" 단계로 다시 만드세요.',
     queuedNucleiTip:

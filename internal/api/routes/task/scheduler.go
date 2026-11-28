@@ -49,6 +49,14 @@ func registerSchedulerTaskRoutes() models.RouteGroup {
 				Middlewares: common.WithAuth(),
 			},
 			{
+				// 批量启用/停用：与 MCP set_scheduled_task_state 同一个 service 方法，
+				// 界面上不用再一条条点（上游有 /scheduler/stop/batch 与 /recover/batch）
+				Method:      "POST",
+				Path:        "/state",
+				Handler:     task.SetScheduledTaskState,
+				Middlewares: common.WithAuth(),
+			},
+			{
 				Method:      "POST",
 				Path:        "/delete",
 				Handler:     task.DeleteScheduledTask,

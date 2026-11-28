@@ -1215,6 +1215,10 @@ export default {
     refreshJustNow: 'just now',
     queuedNuclei: 'Nuclei in queued snapshot',
     queuedHeavy: 'Directory scan in queued snapshot',
+    enableSelected: 'Enable selected',
+    disableSelected: 'Disable selected',
+    stateBatchDone: 'Updated {n} scheduled task(s)',
+    stateBatchPartial: 'Updated {n}, skipped {miss} that no longer exist',
     queuedHeavyTip:
       'This queued task carries the payload snapshot taken when it was submitted, and it includes the directory scan (DirScan): every target will be scanned for paths when its turn comes. Removing it from the template later does not change this task. Cancel and resubmit, or use the recon-only profile, to skip it.',
     queuedNucleiTip:

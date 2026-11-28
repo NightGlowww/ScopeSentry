@@ -1182,6 +1182,10 @@ export default {
     refreshJustNow: '刚刚',
     queuedNuclei: '队列快照含 Nuclei',
     queuedHeavy: '队列快照含目录扫描',
+    enableSelected: '启用选中',
+    disableSelected: '停用选中',
+    stateBatchDone: '已更新 {n} 条计划任务',
+    stateBatchPartial: '已更新 {n} 条，{miss} 条不存在已跳过',
     queuedHeavyTip:
       '这条排队任务的载荷是提交时序列化的快照，带的是目录扫描（DirScan）：轮到它时会逐目标跑一遍目录扫描。模板后来去掉也改不到它，想要更快就取消后重新提交，或用「仅资产测绘」档位重开。',
     queuedNucleiTip:

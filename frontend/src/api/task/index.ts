@@ -290,6 +290,14 @@ export const scheduledDeleteTaskApi = (ids: string[]): Promise<IResponse<commonR
   return request.post({ url: '/api/task/scheduled/delete', data: { ids } })
 }
 
+// 批量启用/停用：只切开关，其余配置沿用库里的值（不要用 update 顶替，它会按零值覆盖）。
+export const setScheduledTaskStateApi = (
+  ids: string[],
+  enabled: boolean
+): Promise<IResponse<{ updated: number; notFound: string[]; enabled: boolean }>> => {
+  return request.post({ url: '/api/task/scheduled/state', data: { ids, enabled } })
+}
+
 export const getScheduledTaskPageMonitDataApi = (
   search: string,
   pageIndex: number,

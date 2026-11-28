@@ -137,7 +137,9 @@ func TestNotificationAddAndDeleteRoundTrip(t *testing.T) {
 	if id == "" {
 		t.Fatalf("通知缺少 id，无法删除")
 	}
-	t.Cleanup(func() { do(http.MethodPost, "/api/configuration/notification/delete", map[string]interface{}{"ids": []string{id}}) })
+	t.Cleanup(func() {
+		do(http.MethodPost, "/api/configuration/notification/delete", map[string]interface{}{"ids": []string{id}})
+	})
 
 	w = do(http.MethodPost, "/api/configuration/notification/delete", map[string]interface{}{"ids": []string{id}})
 	if w.Code != http.StatusOK {

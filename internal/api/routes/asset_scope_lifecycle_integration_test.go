@@ -52,7 +52,7 @@ func TestAssetScopeLifecyclePersists(t *testing.T) {
 
 	name := "it-scope-" + t.Name()
 	w := do("/api/assets/asset_scope/add", map[string]interface{}{
-		"name": name,
+		"name":  name,
 		"scope": "example.org\n203.0.113.7",
 	})
 	if w.Code != http.StatusOK {

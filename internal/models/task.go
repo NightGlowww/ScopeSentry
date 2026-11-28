@@ -330,6 +330,16 @@ type PageMonitoringListRequest struct {
 	PageSize  int    `json:"pageSize" binding:"omitempty,min=1" example:"10"`
 }
 
+// ScheduledTaskStateRequest 批量启用/停用计划任务。
+// 上游 ARL-Next 用 /scheduler/stop/batch 与 /recover/batch 两条接口表达同一件事，
+// 我们合成一条带 enabled 的：前端两个按钮、MCP 一个工具，语义只有一处。
+type ScheduledTaskStateRequest struct {
+	// min=1：validator 的 required 对 slice 只判「非 nil」，空数组能过 ——
+	// 只写 required 时 ids=[] 会 200 + updated=0，看着像成功（假成功）。
+	IDs     []string `json:"ids" binding:"required,min=1"`
+	Enabled bool     `json:"enabled"`
+}
+
 // PageMonitoringAddRequest 页面监控添加请求
 type PageMonitoringAddRequest struct {
 	URL string `json:"url" binding:"required" example:"https://example.com"`

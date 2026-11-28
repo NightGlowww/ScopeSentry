@@ -1214,13 +1214,29 @@ func listBackups(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.Ca
 }
 
 type setScheduledTaskStateInput struct {
-	ID      string `json:"id" jsonschema:"计划任务 MongoDB ObjectID，用 list_scheduled_tasks 获取"`
-	Enabled bool   `json:"enabled" jsonschema:"true 启用（按周期触发扫描），false 停用（保留配置但不再触发）"`
+	ID      string   `json:"id,omitempty" jsonschema:"计划任务 MongoDB ObjectID，用 list_scheduled_tasks 获取（单条）"`
+	IDs     []string `json:"ids,omitempty" jsonschema:"批量：计划任务 id 列表（与 id 二选一，给了 ids 就走批量）"`
+	Enabled bool     `json:"enabled" jsonschema:"true 启用（按周期触发扫描），false 停用（保留配置但不再触发）"`
 }
 
 func setScheduledTaskState(ctx context.Context, _ *mcp.CallToolRequest, input setScheduledTaskStateInput) (*mcp.CallToolResult, any, error) {
+	// 批量：与 REST /api/task/scheduled/state 同一个 service 方法，
+	// 上游 ARL-Next 的 /scheduler/stop/batch 与 /recover/batch 就是这件事。
+	if len(input.IDs) > 0 {
+		if len(input.IDs) > 200 {
+			return errorResult("一次最多 200 条", nil)
+		}
+		updated, notFound, err := d.schedulerService.SetScheduledTaskStates(ginContext(ctx), input.IDs, input.Enabled)
+		if err != nil {
+			return errorResult("批量切换计划任务状态失败", err)
+		}
+		if updated == 0 && len(notFound) > 0 {
+			return errorResult("计划任务不存在", nil)
+		}
+		return jsonToolResult(ginH{"updated": updated, "notFound": notFound, "enabled": input.Enabled})
+	}
 	if input.ID == "" {
-		return errorResult("id 不能为空", nil)
+		return errorResult("id 或 ids 不能为空", nil)
 	}
 	c := ginContext(ctx)
 	task, err := d.schedulerService.SetScheduledTaskState(c, input.ID, input.Enabled)

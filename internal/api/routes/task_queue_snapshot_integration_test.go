@@ -34,7 +34,7 @@ func TestTaskListReportsQueuedNucleiSnapshot(t *testing.T) {
 		name := "it-snapshot-" + suffix + "-" + t.Name()
 		ins, err := tasks.InsertOne(ctx, bson.M{
 			"name": name, "status": 0, "progress": 0, "taskNum": 1,
-			"node": []string{"node-it-snapshot"},
+			"node":      []string{"node-it-snapshot"},
 			"creatTime": "2026-11-29 01:00:00",
 		})
 		if err != nil {

@@ -27,6 +27,7 @@ import { useIcon } from '@/hooks/web/useIcon'
 import {
   getScheduledTaskDataApi,
   scheduledDeleteTaskApi,
+  setScheduledTaskStateApi,
   taskRunApi,
   updateScheduledTaskPageMonitApi
 } from '@/api/task'
@@ -240,6 +241,32 @@ const del = async (data) => {
     getList()
   }
 }
+// 批量启用/停用：与 MCP set_scheduled_task_state(ids=...) 同一个接口，
+// 后端逐条走 SetScheduledTaskState（重挂/摘掉调度 job），不是 UpdateMany。
+const stateLoading = ref(false)
+const setSelectState = async (enabled: boolean) => {
+  const elTableExpose = await getElTableExpose()
+  const selectedRows = elTableExpose?.getSelectionRows() || []
+  const ids = selectedRows.map((row) => row.id)
+  if (!ids.length) return
+  stateLoading.value = true
+  try {
+    const res: any = await setScheduledTaskStateApi(ids, enabled)
+    const updated = Number(res?.data?.updated ?? 0)
+    const notFound: string[] = res?.data?.notFound || []
+    ElMessage.success(
+      notFound.length
+        ? t('task.stateBatchPartial', { n: updated, miss: notFound.length })
+        : t('task.stateBatchDone', { n: updated })
+    )
+    stateLoading.value = false
+    getList()
+  } catch (error: any) {
+    ElMessage.error(error?.message || t('common.operateFailed'))
+    stateLoading.value = false
+    getList()
+  }
+}
 const ids = ref<string[]>([])
 const delSelect = async () => {
   const elTableExpose = await getElTableExpose()
@@ -359,6 +386,25 @@ const addTask = async () => {
       <ElCol style="position: relative; top: 16px">
         <div class="mb-10px">
           <BaseButton type="primary" @click="addTask">{{ t('task.addScheduled') }}</BaseButton>
+          <!-- 批量启用/停用：此前只能一条条点状态开关，一批周任务要停用就是几十次点击 -->
+          <BaseButton
+            type="success"
+            :loading="stateLoading"
+            :disabled="tableSelectedCount === 0"
+            :title="tableSelectedCount === 0 ? t('common.disabledNeedTask') : ''"
+            @click="setSelectState(true)"
+          >
+            {{ t('task.enableSelected') }}
+          </BaseButton>
+          <BaseButton
+            type="warning"
+            :loading="stateLoading"
+            :disabled="tableSelectedCount === 0"
+            :title="tableSelectedCount === 0 ? t('common.disabledNeedTask') : ''"
+            @click="setSelectState(false)"
+          >
+            {{ t('task.disableSelected') }}
+          </BaseButton>
           <BaseButton
             type="danger"
             :loading="delLoading"

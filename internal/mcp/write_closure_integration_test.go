@@ -482,6 +482,27 @@ func TestWriteToolClosure(t *testing.T) {
 			t.Fatalf("只改名字却把配置冲掉了: allNode=%v scheduled=%v", allNode, scheduled)
 		}
 
+		// 批量启用/停用（上游 /scheduler/stop/batch 与 /recover/batch 的等价物）：
+		// 只切开关，其余字段（这里用 allNode 探针）不能被冲掉。
+		batchOff := callJSON(t, cs, "set_scheduled_task_state", map[string]any{
+			"ids": []string{id}, "enabled": false,
+		})
+		if u, _ := batchOff["updated"].(float64); u < 1 {
+			t.Fatalf("批量停用未命中: %+v", batchOff)
+		}
+		if _, a, s, f := readBack(id); !f || !a || s {
+			t.Fatalf("批量停用后状态不对: found=%v allNode=%v scheduled=%v", f, a, s)
+		}
+		batchOn := callJSON(t, cs, "set_scheduled_task_state", map[string]any{
+			"ids": []string{id}, "enabled": true,
+		})
+		if u, _ := batchOn["updated"].(float64); u < 1 {
+			t.Fatalf("批量启用未命中: %+v", batchOn)
+		}
+		if _, a, s, f := readBack(id); !f || !a || !s {
+			t.Fatalf("批量启用后状态不对: found=%v allNode=%v scheduled=%v", f, a, s)
+		}
+
 		del := callJSON(t, cs, "delete_scheduled_tasks", map[string]any{"ids": []string{id}})
 		if d, _ := del["deleted"].(float64); d < 1 {
 			t.Fatalf("删除未命中: %+v", del)

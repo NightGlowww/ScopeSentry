@@ -141,6 +141,39 @@ func UpdateScheduledTask(c *gin.Context) {
 	response.Success(c, nil, "api.success")
 }
 
+// SetScheduledTaskState 批量启用/停用计划任务。
+// @Summary      批量启用/停用计划任务
+// @Description  只切换启用开关：停用后保留配置不再按周期触发；已注册的调度 job 会被摘掉
+// @Tags         task
+// @Accept       json
+// @Produce      json
+// @Param        data  body      models.ScheduledTaskStateRequest  true  "ids + enabled"
+// @Success      200  {object}  response.SuccessResponse
+// @Failure      400  {object}  response.BadRequestResponse
+// @Failure      404  {object}  response.NotFoundResponse
+// @Router       /api/task/scheduled/state [post]
+func SetScheduledTaskState(c *gin.Context) {
+	var req models.ScheduledTaskStateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "api.bad_request", err)
+		return
+	}
+	updated, notFound, err := SchedulerService.SetScheduledTaskStates(c, req.IDs, req.Enabled)
+	if err != nil {
+		response.InternalServerError(c, "api.error", err)
+		return
+	}
+	if updated == 0 && len(notFound) > 0 {
+		response.NotFound(c, "api.not_found", nil)
+		return
+	}
+	response.Success(c, gin.H{
+		"updated":  updated,
+		"notFound": notFound,
+		"enabled":  req.Enabled,
+	}, "api.success")
+}
+
 // DeleteScheduledTask 删除计划任务
 // @Summary      删除计划任务
 // @Description  批量删除计划任务

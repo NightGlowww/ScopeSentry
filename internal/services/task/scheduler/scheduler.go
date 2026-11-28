@@ -32,6 +32,9 @@ type Service interface {
 	RunScheduledTaskNow(ctx *gin.Context, id string) (*models.Task, error)
 	// SetScheduledTaskState 只切换启用开关，其余字段沿用库里的值
 	SetScheduledTaskState(ctx *gin.Context, id string, enabled bool) (*models.Task, error)
+	// SetScheduledTaskStates 批量启用/停用：上游 ARL-Next 有 /scheduler/stop/batch 与 /recover/batch，
+	// 我们此前只有单条（且只有 MCP 侧），界面上一批计划任务要停用只能一条条点。
+	SetScheduledTaskStates(ctx *gin.Context, ids []string, enabled bool) (updated int, notFound []string, err error)
 	UpdatePageMonitScheduledTask(ctx *gin.Context, req *models.Task) error
 	GetPageMonitData(ctx *gin.Context, search string, pageIndex, pageSize int) ([]models.PageMonitoringTask, int64, error)
 	AddPageMonitTask(ctx *gin.Context, url string) error
@@ -426,6 +429,30 @@ func (s *service) SetScheduledTaskState(ctx *gin.Context, id string, enabled boo
 		}
 	}
 	return task, nil
+}
+
+// SetScheduledTaskStates 批量切换启用开关。
+//
+// 逐条走 SetScheduledTaskState：它做了「读全量 → 只改开关 → 写回 → 重挂/摘掉 job」，
+// 换成 UpdateMany 会跳过 job 的注册与摘除，界面显示停用了但调度器还在触发（或反过来）。
+// 单条失败不影响其余；不存在的 id 收集起来一起回给调用方，而不是中途整批失败。
+func (s *service) SetScheduledTaskStates(ctx *gin.Context, ids []string, enabled bool) (int, []string, error) {
+	updated := 0
+	notFound := make([]string, 0)
+	for _, id := range ids {
+		if strings.TrimSpace(id) == "" {
+			continue
+		}
+		if _, err := s.SetScheduledTaskState(ctx, id, enabled); err != nil {
+			if errors.Is(err, ErrScheduledTaskNotFound) {
+				notFound = append(notFound, id)
+				continue
+			}
+			return updated, notFound, err
+		}
+		updated++
+	}
+	return updated, notFound, nil
 }
 
 func (s *service) UpdatePageMonitScheduledTask(ctx *gin.Context, req *models.Task) error {
