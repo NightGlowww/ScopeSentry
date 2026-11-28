@@ -1219,6 +1219,9 @@ export default {
     timeSpend: '时间花在哪',
     timeSpendMore: '其余 {n} 个模块',
     timeSpendSample: '本页 {n} 个目标',
+    elapsedInclQueue: '（含排队）',
+    elapsedInclQueueTip:
+      '这条任务没有开始时间（早期版本未记录），所以这段耗时从创建时算起，包含排队等待；实际扫描时长在「任务进度」弹窗里单独给出。',
     wallClock: '墙钟 {wall}，其中真正在扫 {scan}，其余 {idle} 在排队/重启/暂停',
     wallClockPaused: '墙钟 {wall}，其中真正在扫 {scan}（任务当前暂停，暂停时长也算在墙钟里）',
     wallClockOnly: '墙钟 {wall}（当前页目标未覆盖全部，无法拆分扫描与空档）',

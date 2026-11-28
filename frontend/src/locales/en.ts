@@ -1252,6 +1252,9 @@ export default {
     timeSpend: 'Where time went',
     timeSpendMore: 'Other {n} modules',
     timeSpendSample: '{n} targets on this page',
+    elapsedInclQueue: ' (incl. queue)',
+    elapsedInclQueueTip:
+      'This task has no start time (older builds did not record it), so the duration counts from creation and includes queueing. The actual scanning time is shown separately in the Task Progress dialog.',
     wallClock: 'Wall clock {wall}; actual scanning {scan}; the other {idle} was queueing, restarts or pauses',
     wallClockPaused: 'Wall clock {wall}; actual scanning {scan} (the task is paused, and paused time counts in the wall clock)',
     wallClockOnly: 'Wall clock {wall} (this page does not cover every target, so scanning vs idle cannot be split)',

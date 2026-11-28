@@ -1251,6 +1251,9 @@ export default {
     timeSpend: '시간 소요 분포',
     timeSpendMore: '기타 {n}개 모듈',
     timeSpendSample: '이 페이지 {n}개 대상',
+    elapsedInclQueue: ' (대기 포함)',
+    elapsedInclQueueTip:
+      '이 작업에는 시작 시간이 없어(초기 버전은 기록하지 않음) 생성 시점부터 계산하며 대기 시간이 포함됩니다. 실제 스캔 시간은 "작업 진행" 창에서 따로 표시됩니다.',
     wallClock: '실제 경과 {wall}, 그중 스캔 {scan}, 나머지 {idle}는 대기/재시작/일시정지',
     wallClockPaused: '실제 경과 {wall}, 그중 스캔 {scan} (현재 일시정지 상태이며 일시정지 시간도 경과에 포함)',
     wallClockOnly: '실제 경과 {wall} (현재 페이지가 전체 대상을 포함하지 않아 스캔/공백을 분리할 수 없음)',

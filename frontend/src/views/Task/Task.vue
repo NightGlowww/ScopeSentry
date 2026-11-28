@@ -111,14 +111,20 @@ const fmtDur = (sec: number) => {
   const hh = Math.floor(m / 60)
   return hh + 'h' + String(m % 60).padStart(2, '0') + 'm'
 }
-const taskDuration = (row: any): string => {
-  const start = row?.creatTime
-  if (!start) return ''
+// 耗时优先用 startedAt（本次真正开始/恢复），没有才退回 creatTime。
+//
+// 退回 creatTime 的那段包含排队等待：线上一条任务从创建到结束 46 小时，其中 30 小时在排队。
+// 两者混在一起显示，读起来就是「扫描很慢」，于是会去砍扫描模块（砍了也没用）。
+// exact=false 时界面要标「含排队」，不能让两个口径长得一样（2026-11-29）。
+const taskDuration = (row: any): { text: string; exact: boolean } => {
+  const startedAt = row?.startedAt
+  const start = startedAt || row?.creatTime
+  if (!start) return { text: '', exact: false }
   const s = new Date(String(start).replace(/-/g, '/')).getTime()
   const endStr = row?.endTime
   const e = endStr ? new Date(String(endStr).replace(/-/g, '/')).getTime() : Date.now()
-  if (!isFinite(s) || !isFinite(e) || e < s) return ''
-  return fmtDur(Math.round((e - s) / 1000))
+  if (!isFinite(s) || !isFinite(e) || e < s) return { text: '', exact: false }
+  return { text: fmtDur(Math.round((e - s) / 1000)), exact: Boolean(startedAt) }
 }
 
 // 表头点击排序：ElTable 的 sortable="custom" 只发事件，真正的排序在服务端做
@@ -445,11 +451,19 @@ const taskColums = reactive<TableColumn[]>([
       // 暂停/未开始的任务没有结束时间，算「到现在」会一直涨且没有意义，所以不显示。
       const end = cellValue === '' ? '-' : cellValue
       const running = Number(row.status) === 1
-      const dur = cellValue !== '' ? taskDuration(row) : running ? taskDuration(row) : ''
+      const dur = cellValue !== '' || running ? taskDuration(row) : { text: '', exact: false }
       const label = cellValue !== '' ? t('task.elapsed') : t('task.running')
+      // 老任务没有 startedAt：这段含排队等待，标出来，别和「真正跑了多久」长一个样
+      const suffix = dur.text && !dur.exact ? t('task.elapsedInclQueue') : ''
       return h('div', { class: 'time-cell' }, [
         h('div', {}, end),
-        dur ? h('div', { class: 'task-time-dur' }, label + ' ' + dur) : null
+        dur.text
+          ? h(
+              'div',
+              { class: 'task-time-dur', title: suffix ? t('task.elapsedInclQueueTip') : '' },
+              label + ' ' + dur.text + suffix
+            )
+          : null
       ])
     }
   },
