@@ -200,6 +200,7 @@ const { tableRegister, tableState, tableMethods } = useTable({
     cmdFail.value = (res.data as any).cmdFail || 0
     outcome.value = (res.data as any).outcome || {}
     timeSpend.value = (res.data as any).timeSpend || { modules: [], totalMinutes: 0, spanMinutes: 0, targets: 0 }
+    wallClock.value = (res.data as any).wallClock || null
     return {
       total: res.data.total,
       list: res.data.list
@@ -314,6 +315,26 @@ const timeSpend = ref<{ modules: { module: string; minutes: number; percent: num
   spanMinutes: 0,
   targets: 0
 })
+// 墙钟 vs 真正在扫：一条 47 小时的任务可能只有 24 分钟在扫（排队/重启/暂停），
+// 只报「花了 47 小时」会让人误判成扫描慢。
+const wallClock = ref<{
+  wallMinutes: number
+  scanMinutes: number
+  idleMinutes?: number
+  sampled?: boolean
+  paused?: boolean
+} | null>(null)
+const wallText = computed(() => {
+  const w = wallClock.value
+  if (!w || !w.wallMinutes) return ''
+  const wall = fmtMinutes(w.wallMinutes)
+  // 采样态只给墙钟：当前页目标没覆盖全量时，空档会被算大
+  if (w.sampled || w.idleMinutes == null) return t('task.wallClockOnly', { wall })
+  return w.paused
+    ? t('task.wallClockPaused', { wall, scan: fmtMinutes(w.scanMinutes) })
+    : t('task.wallClock', { wall, scan: fmtMinutes(w.scanMinutes), idle: fmtMinutes(w.idleMinutes) })
+})
+
 // 只显示前三名：剩下的塞进 tooltip。一屏最多十几列模块，全铺出来又是一片噪音。
 const topModules = computed(() => (timeSpend.value.modules || []).slice(0, 3))
 const restModules = computed(() => (timeSpend.value.modules || []).slice(3))
@@ -465,6 +486,10 @@ onUnmounted(stopAuto)
     </ElTooltip>
     <span class="time-spend__sample">{{ t('task.timeSpendSample', { n: timeSpend.targets }) }}</span>
   </div>
+  <!-- 墙钟 vs 扫描：数字来自接口，不在这里做减法 -->
+  <div v-if="wallText" class="wall-clock">
+    <span class="wall-clock__text">{{ wallText }}</span>
+  </div>
   <div class="progress-hint">
     <span class="hint-text">
       {{ t('task.autoRefreshHint') }}
@@ -585,6 +610,14 @@ onUnmounted(stopAuto)
   flex-wrap: wrap;
 }
 .time-spend__sample {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+/* 墙钟 vs 扫描：一行灰字，不与上面的模块标签抢注意力 */
+.wall-clock {
+  margin: 2px 0 8px;
+}
+.wall-clock__text {
   color: var(--el-text-color-secondary);
   font-size: 12px;
 }

@@ -654,6 +654,7 @@ func (s *service) GetTaskProgress(ctx *gin.Context, taskID string, pageIndex, pa
 		}
 	}
 
+	spend := AggregateModuleMinutes(progressData)
 	return map[string]interface{}{
 		"list":  progressData,
 		"total": task.TaskNum,
@@ -666,8 +667,24 @@ func (s *service) GetTaskProgress(ctx *gin.Context, taskID string, pageIndex, pa
 		// 时间花在哪：把当前页每格的 [start, end] 按模块累加。
 		// 只算当前页 —— 弹窗 5 秒轮询一次，按全量目标算等于把 Redis 请求放大 N 倍，
 		// 而「哪个模块吃时间」看一页（默认 10 个目标）已经足够，返回体里带 targets 让前端标注样本量。
-		"timeSpend": AggregateModuleMinutes(progressData),
+		"timeSpend": spend,
+		// 墙钟 vs 真正在扫：一条 47 小时的任务可能只有 24 分钟在扫，
+		// 只报「已用 47 小时」会让人误以为扫描慢（2026-11-29 现场）。
+		"wallClock": wallClock(taskStartedAt(task), task.EndTime, time.Now(),
+			spend.SpanMinutes, task.TaskNum, len(progressData), task.Status == constants.TaskStatusPaused),
 	}, nil
+}
+
+// taskStartedAt 开始时间：优先 startedAt（本次真正开始/恢复的时刻），
+// 历史任务没有这个字段，退回 creatTime（含排队等待，属于上限）。
+func taskStartedAt(task *models.Task) string {
+	if task == nil {
+		return ""
+	}
+	if task.StartedAt != "" {
+		return task.StartedAt
+	}
+	return task.CreatTime
 }
 
 // processTargetsWithPagination 处理目标列表并分页

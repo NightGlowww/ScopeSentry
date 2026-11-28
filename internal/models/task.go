@@ -190,6 +190,25 @@ type TaskTimeSpend struct {
 	Targets int `json:"targets"`
 }
 
+// TaskWallClock 墙钟时间 vs 真正在扫的时间。
+//
+// 现场（2026-11-29）：一条任务墙上跑了 47 小时，两个目标链加起来只有 24 分钟 ——
+// 其余时间在排队、被发布重启打断、或暂停。只报「已用 47 小时」会让人以为扫描很慢，
+// 于是想当然地去砍扫描模块（其实砍了也没用）。
+type TaskWallClock struct {
+	// WallMinutes 墙钟：startedAt（没有则 creatTime）→ endTime（运行中取当前时刻）
+	WallMinutes float64 `json:"wallMinutes"`
+	// ScanMinutes 当前页目标的实际扫描跨度之和（与 timeSpend.spanMinutes 同口径）
+	ScanMinutes float64 `json:"scanMinutes"`
+	// IdleMinutes 墙钟里没在扫的部分（WallMinutes - ScanMinutes，负值归 0）。
+	// Sampled=true 时无意义（只统计了当前页），此时不返回。
+	IdleMinutes float64 `json:"idleMinutes,omitempty"`
+	// Sampled 当前页没覆盖全部目标：ScanMinutes 只是样本，IdleMinutes 不成立
+	Sampled bool `json:"sampled,omitempty"`
+	// Paused 任务处于暂停态：墙钟里必然含暂停时长
+	Paused bool `json:"paused,omitempty"`
+}
+
 // ModuleTime 单个模块的累计耗时
 type ModuleTime struct {
 	// Module 字段名，前端拼 scanTemplate.<Module> 取标签
