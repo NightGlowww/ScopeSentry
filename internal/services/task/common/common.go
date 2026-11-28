@@ -14,6 +14,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/constants"
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
+	pocrepo "github.com/Autumn-27/ScopeSentry/internal/repositories/poc"
 	"github.com/Autumn-27/ScopeSentry/internal/repositories/task/task"
 	"github.com/Autumn-27/ScopeSentry/internal/services/assets/asset"
 	"github.com/Autumn-27/ScopeSentry/internal/services/assets/root_domain"
@@ -24,7 +25,6 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/services/project"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/scanprofile"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/taskpolicy"
-	pocrepo "github.com/Autumn-27/ScopeSentry/internal/repositories/poc"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/diskguard"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/helper"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/memguard"
@@ -39,6 +39,10 @@ import (
 type Service interface {
 	Insert(ctx context.Context, task *models.Task) (string, error)
 	CreateTaskScan(ctx context.Context, task models.Task, id string, stopToStart bool) (int64, error)
+	// CreateTaskScanResume 把「被打断、要继续跑」的任务送回队首，并跳过新任务的排队配额。
+	// 新任务才需要排在同前缀/队列上限后面；继续跑的任务再排一次队，等于让一次发布
+	// 把正在跑的任务往后推几十小时（2026-11-29 实测一个 24 分钟的活跑了 47 小时）。
+	CreateTaskScanResume(ctx context.Context, task models.Task, id string) (int64, error)
 	GetScanTemplate(ctx context.Context, task *models.Task) (*models.ScanTemplate, error)
 	ParameterParser(ctx context.Context, parameters models.Parameters) (models.Parameters, error)
 }
@@ -196,7 +200,16 @@ func (s *service) Insert(ctx context.Context, task *models.Task) (string, error)
 }
 
 func (s *service) CreateTaskScan(ctx context.Context, task models.Task, id string, stopToStart bool) (int64, error) {
-	logger.Info(fmt.Sprintf("CreateTaskScan task:%v %v", id, task.Name))
+	return s.createScan(ctx, task, id, stopToStart, false)
+}
+
+// CreateTaskScanResume 继续跑：队首 + 跳过新任务配额（磁盘/内存闸仍然生效）。
+func (s *service) CreateTaskScanResume(ctx context.Context, task models.Task, id string) (int64, error) {
+	return s.createScan(ctx, task, id, true, true)
+}
+
+func (s *service) createScan(ctx context.Context, task models.Task, id string, stopToStart bool, resume bool) (int64, error) {
+	logger.Info(fmt.Sprintf("CreateTaskScan task:%v %v resume=%v", id, task.Name, resume))
 	if err := diskguard.Check("/"); err != nil {
 		logger.Warn(fmt.Sprintf("CreateTaskScan rejected task %s: %v", id, err))
 		return 0, err
@@ -289,6 +302,15 @@ func (s *service) CreateTaskScan(ctx context.Context, task models.Task, id strin
 	}
 
 	for _, n := range task.Node {
+		// 「继续跑」不是新增负载：它本来就该在这台节点上，跳过配额检查直接插队首。
+		if resume {
+			template.Target = ""
+			if lerr := s.taskRepo.LPushNodeTask(ctx, n, template); lerr != nil {
+				logger.Error(fmt.Sprintf("CreateTaskScan resume task:%v error:%v", n, lerr))
+				continue
+			}
+			continue
+		}
 		// 同前缀占用检查（见上）：队列里已有 maxPerPrefix 个同前缀任务就拒绝
 		if namePrefix != "" {
 			if same, cerr := s.taskRepo.CountQueuedByPrefix(ctx, n, namePrefix); cerr == nil && same >= maxPerPrefix {

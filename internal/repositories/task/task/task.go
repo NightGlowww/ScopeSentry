@@ -52,6 +52,10 @@ type Repository interface {
 	FindTemplateByID(ctx context.Context, id string) (*models.ScanTemplate, error)
 	GetCollectionCursor(ctx *gin.Context, collection string, filter bson.M) (*mongo.Cursor, error)
 	RPushNodeTask(ctx context.Context, name string, data any) error
+	// LPushNodeTask 与 RPushNodeTask 相同，但插到队首（节点 LPOP，所以下一条就是它）。
+	// 只给「被打断后继续跑」用：发布/重启打断的任务重投到队尾，等于排在整条积压后面，
+	// 2026-11-29 实测一个 24 分钟的活跑了 47 小时。
+	LPushNodeTask(ctx context.Context, name string, data any) error
 	CheckTaskNameExists(ctx context.Context, name string) (bool, error)
 	DeleteMany(ctx *gin.Context, ids []primitive.ObjectID) (int64, error)
 	UpdateOne(ctx context.Context, filter bson.M, update bson.M) error
@@ -254,6 +258,15 @@ func (r *repository) GetCollectionCursor(ctx *gin.Context, collection string, fi
 var nodeTaskPushMu sync.Mutex
 
 func (r *repository) RPushNodeTask(ctx context.Context, name string, data any) error {
+	return r.pushNodeTask(ctx, name, data, false)
+}
+
+// LPushNodeTask 插到队首：节点是 LPOP 出队，所以队首就是下一条被执行的。
+func (r *repository) LPushNodeTask(ctx context.Context, name string, data any) error {
+	return r.pushNodeTask(ctx, name, data, true)
+}
+
+func (r *repository) pushNodeTask(ctx context.Context, name string, data any, front bool) error {
 	key := fmt.Sprintf("NodeTask:%s", name)
 
 	// 将 data 序列化为 JSON
@@ -310,6 +323,9 @@ func (r *repository) RPushNodeTask(ctx context.Context, name string, data any) e
 	}
 
 	// 使用 Redis RPush 插入数据，并给队列滑动 TTL（issue #200）
+	if front {
+		return redislist.PushQueuedHead(ctx, r.redisClient, key, TaskQueueTTL, value)
+	}
 	return redislist.PushQueued(ctx, r.redisClient, key, TaskQueueTTL, value)
 }
 

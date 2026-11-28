@@ -1214,6 +1214,9 @@ export default {
     listRefreshHint: 'Auto-refresh every 10s · updated {t}',
     refreshJustNow: 'just now',
     queuedNuclei: 'Nuclei in queued snapshot',
+    queuedHeavy: 'Directory scan in queued snapshot',
+    queuedHeavyTip:
+      'This queued task carries the payload snapshot taken when it was submitted, and it includes the directory scan (DirScan): every target will be scanned for paths when its turn comes. Removing it from the template later does not change this task. Cancel and resubmit, or use the recon-only profile, to skip it.',
     queuedNucleiTip:
       'This queued task carries the payload snapshot taken when it was submitted, so removing Nuclei from the template does not change it: it will still run nuclei for ~20 minutes per target. Cancel and resubmit to skip it.',
     queuePosHint: 'Queued ({n} ahead)',

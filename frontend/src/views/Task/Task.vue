@@ -225,10 +225,16 @@ const taskColums = reactive<TableColumn[]>([
         const hint = etaText ? posText + ' · ' + etaText : posText
         // 队列条目是提交时序列化的快照：模板/档位后来改成不跑 nuclei 也改不动它。
         // 不标出来，「明明关了 nuclei 这条还在跑」就变成玄学（2026-11-29）。
-        const snap = row.queuedNuclei
-          ? h('div', { class: 'task-progress-sub is-queued-snapshot', title: t('task.queuedNucleiTip') }, [
-              t('task.queuedNuclei')
-            ])
+        // 队列条目是提交时序列化的快照：模板/档位后来改成不跑重模块也改不动它。
+        // 不标出来，「明明关掉了还在跑」就变成玄学。判断要用重模块（nuclei 或目录扫描），
+        // 只数 nuclei 会让整队目录扫描任务一条提示都没有（2026-11-29 实拍）。
+        const snapKind = row.queuedNuclei
+          ? { label: t('task.queuedNuclei'), tip: t('task.queuedNucleiTip') }
+          : row.queuedHeavy
+            ? { label: t('task.queuedHeavy'), tip: t('task.queuedHeavyTip') }
+            : null
+        const snap = snapKind
+          ? h('div', { class: 'task-progress-sub is-queued-snapshot', title: snapKind.tip }, [snapKind.label])
           : null
         return h('div', { class: 'task-progress-cell' }, [
           bar,

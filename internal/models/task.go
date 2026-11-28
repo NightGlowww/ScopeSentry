@@ -85,6 +85,12 @@ type Task struct {
 	// 队列条目是提交时序列化的载荷快照，模板后来改成不跑 nuclei 也改不动它；
 	// 不知道这一点就会以为「改了模板没用」，其实只是 backlog 还没排完（2026-11-29）。
 	QueuedNuclei bool `bson:"-" json:"queuedNuclei,omitempty"`
+	// QueuedHeavy 排队中的这条任务是否带重模块（nuclei 或目录扫描）。
+	//
+	// 只报 QueuedNuclei 会漏：2026-11-29 实拍 node-jp-01 队列 5 条全是目录扫描任务、
+	// nuclei 0 条，任务页因此一条提示都不显示，用户看到的是「排队中 ~10 小时」而不知道
+	// 它为什么这么久。重模块才是那条等待的理由。
+	QueuedHeavy bool `bson:"-" json:"queuedHeavy,omitempty"`
 	// FailReason 失败原因：巡检判定失败时写入，界面直接显示（否则只看到「失败」两个字）
 	FailReason string `bson:"failReason,omitempty" json:"failReason,omitempty"`
 	// FailCode / FailParams 是同一句话的机器可读形态。

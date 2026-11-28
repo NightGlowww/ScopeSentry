@@ -242,6 +242,7 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 			if snap, ok := queueSnapshots[id]; ok {
 				tasks[i].QueuePos = snap.Pos
 				tasks[i].QueuedNuclei = snap.Nuclei
+				tasks[i].QueuedHeavy = snap.Nuclei || snap.DirScan
 				// 「还要等多久」= 同一节点队列里排在自己前面的任务累加，
 				// 每条按自己的轻重取中位（要跑 nuclei 的十几小时，纯测绘几分钟）。
 				// 与节点页同一个估算函数 eta.QueueMinutes，两个页面对同一时刻不能互相矛盾。
@@ -576,9 +577,16 @@ func (s *service) startOne(ctx *gin.Context, id string) error {
 	t.IsStart = true
 	// 手动开始要清掉「用户暂停过」的标记，否则巡检会一直当他没被停过/或反过来跳过它
 	_ = s.taskRepo.UpdateOne(ctx, bson.M{"_id": oid}, bson.M{"$unset": bson.M{"stoppedByUser": ""}})
-	if _, err := s.commonService.CreateTaskScan(ctx, *t, id, resume); err != nil {
-		logger.Error(fmt.Sprintf("start task failed task=%s resume=%v err=%v", id, resume, err))
-		return err
+	// 继续跑（resume）走队首：用户点「开始」要的是接着干，不是排到积压后面。
+	var startErr error
+	if resume {
+		_, startErr = s.commonService.CreateTaskScanResume(ctx, *t, id)
+	} else {
+		_, startErr = s.commonService.CreateTaskScan(ctx, *t, id, false)
+	}
+	if startErr != nil {
+		logger.Error(fmt.Sprintf("start task failed task=%s resume=%v err=%v", id, resume, startErr))
+		return startErr
 	}
 	// startedAt 记录「本次真正开始/恢复」的时间：ETA 用它而不是创建时间，
 	// 否则暂停过的任务会把暂停时长算进已用时间，估算严重偏大（2026-11-21）。
@@ -1161,7 +1169,9 @@ func (s *service) SweepStaleTasks(ctx context.Context, staleAfter time.Duration)
 		// 只有连续 maxAutoResume 次都没跑起来才判失败，避免无限循环。
 		if task.AutoResumeCount < maxAutoResume {
 			task.IsStart = true
-			if _, rerr := s.commonService.CreateTaskScan(ctx, task, id, true); rerr != nil {
+			// 队首重投：发布/重启打断的任务本来就在这台节点上跑，再排到队尾等于
+			// 让一次发布把它往后推几十小时（2026-11-29 实测：24 分钟的活跑了 47 小时）。
+			if _, rerr := s.commonService.CreateTaskScanResume(ctx, task, id); rerr != nil {
 				// 进不了队列（背压/同前缀上限）不等于任务有问题：回落成「待开始」，
 				// 让界面显示真实状态，下一轮巡检还能再试。原来会一路落到 failed，
 				// 界面上就出现「36 个运行中实际只跑 1 个」的假象（2026-11-24）。
@@ -1255,7 +1265,7 @@ func (s *service) ResumeRunningTasks(ctx context.Context) (int, error) {
 		}
 		// 真正的孤儿：状态是运行中，但没有目标、没有进度、也没人排队
 		task.IsStart = true // 沿用已有目标列表继续跑，而不是重建
-		if _, err := s.commonService.CreateTaskScan(ctx, task, id, true); err != nil {
+		if _, err := s.commonService.CreateTaskScanResume(ctx, task, id); err != nil {
 			logger.Error(fmt.Sprintf("resume task %s failed: %v", id, err))
 			continue
 		}

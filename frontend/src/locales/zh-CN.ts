@@ -1181,6 +1181,9 @@ export default {
     listRefreshHint: '每 10 秒自动刷新 · 更新于 {t}',
     refreshJustNow: '刚刚',
     queuedNuclei: '队列快照含 Nuclei',
+    queuedHeavy: '队列快照含目录扫描',
+    queuedHeavyTip:
+      '这条排队任务的载荷是提交时序列化的快照，带的是目录扫描（DirScan）：轮到它时会逐目标跑一遍目录扫描。模板后来去掉也改不到它，想要更快就取消后重新提交，或用「仅资产测绘」档位重开。',
     queuedNucleiTip:
       '这条排队任务的载荷是提交时序列化的快照，模板后来去掉 Nuclei 也不会改到它：轮到它时会跑满 nuclei（约 20 分钟/目标）。想要更快就取消后重新提交。',
     queuePosHint: '排队中（前面还有 {n} 个）',
