@@ -1067,13 +1067,6 @@ const closepluginDialogVisible = () => {
   color: var(--el-text-color-secondary);
 }
 
-.node-mem-cell {
-  line-height: 1.2;
-}
-.node-mem-sub {
-  margin-top: 2px;
-}
-
 .refresh-hint {
   font-size: 12px;
   color: var(--el-text-color-secondary);
@@ -1087,6 +1080,32 @@ const closepluginDialogVisible = () => {
   flex-wrap: wrap;
 }
 
+.node-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.log-empty {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.node-toolbar {
+  margin-bottom: 12px;
+}
+</style>
+
+<!--
+  表格 formatter 里 return 的节点**不带本组件的 scope 标记**：这些 vnode 是 ElTable
+  用自己的 render 上下文创建的，父组件的 data-v-xxx 不会挂上去。所以放在上面那段
+  scoped 样式里的 .node-task-* 从来没生效过 —— 2026-11-29 实测：任务名没有省略号、
+  副标题是 13px 而不是写的 11px、is-long 的警告色也不出现，全都静默失效。
+  这些类名只在本文件用（全局搜过没有同名的），所以单独放一段不带 scoped 的样式。
+-->
+<style>
 .node-task-cell {
   line-height: 1.25;
 }
@@ -1110,12 +1129,6 @@ const closepluginDialogVisible = () => {
 .node-task-none {
   color: var(--el-text-color-placeholder);
 }
-.node-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
 .node-queue-cell {
   line-height: 1.25;
 }
@@ -1124,7 +1137,6 @@ const closepluginDialogVisible = () => {
   color: var(--el-text-color-secondary);
   margin-top: 2px;
 }
-
 .node-state-cell {
   line-height: 1.25;
 }
@@ -1133,15 +1145,10 @@ const closepluginDialogVisible = () => {
   color: var(--el-text-color-secondary);
   margin-top: 2px;
 }
-
-.log-empty {
-  padding: 24px 0;
-  text-align: center;
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
+.node-mem-cell {
+  line-height: 1.2;
 }
-
-.node-toolbar {
-  margin-bottom: 12px;
+.node-mem-sub {
+  margin-top: 2px;
 }
 </style>
