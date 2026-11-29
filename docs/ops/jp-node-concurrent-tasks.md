@@ -193,3 +193,49 @@ mongo task                              -> running=2  pending=10（此前 runnin
 节点日志                                 -> task dispatcher started: 2 concurrent task loops
 reconciled 回退条数                       -> 7（修复后 170 秒内不再增长）
 ```
+
+## 第三段（2026-11-29 傍晚）：并发被「恢复 + 新领」悄悄放大到 4~6 个
+
+并发修好之后又踩了一个更隐蔽的：节点重启会**同时**恢复本地缓存任务和领取新任务，
+于是 2 个 worker 实际在跑 4~6 个任务，目标池被摊薄，进度条全卡在同一个数上。
+
+### 现场
+
+```
+SMEMBERS node:node-jp-01:runningTasks   -> 6 个 id
+GET      node:node-jp-01:currentTask     -> 同样 6 个 id（CSV）
+mongo task status=1                      -> 6 条
+节点日志 "task dispatcher started: 2 concurrent task loops"
+RustScan 目标速率                        -> 9/min（受 4~6 个任务分摊）
+```
+
+### 根因（两处叠加）
+
+1. `RunRedisTask` 里先 `LPOP` 领任务，随后发现 Pebble 里有未完成的缓存任务，就把缓存任务放进 goroutine 一起跑，
+   却没有把刚领到的那条放回去 —— 一个 worker 同时推进两份任务。
+2. 运行中集合是「本进程此刻在跑什么」，但上一个进程被 kill 时来不及 `SREM`，残留 id 一直留在 Redis 里，
+   服务端据此把这些早已结束的任务当成运行中（reconcile 还会把它们提升成 status=1）。
+
+### 修法
+
+- 启动即清空：`DEL node:<节点>:runningTasks` + 把 `currentTask` 置空（新进程起来那一刻本来就什么都没跑）。
+- 恢复优先、领新延后：发现缓存任务就把刚 `LPOP` 的载荷 `LPUSH` 回队首、`unmarkRunning` 掉自己，
+  `wg.Wait()` 等缓存任务跑完再 `continue` 去领。一个 worker 同一时刻只推一份任务。
+
+### 验收（生产实测）
+
+```
+重启后 set=空  queue=13
+150 秒后 set -> 恰好 2 个 id，Mongo run=2，两个任务 prog 80/90 在推进
+资产 5 分钟内 sub +106 / url +363 / asset +69
+```
+
+### 同批的另一个决定：默认关掉 WebCrawler
+
+全库 `crawler` 集合只有 **24 条**记录（5 个根域），而同期 `UrlScan` 有 **292,555** 条；
+爬虫对每个目标都要开无头浏览器截图，目标不可达时每个目标卡满超时
+（日志里成片的 `Could not take screenshot ... context deadline exceeded`），两个任务就是这样同时停在 66%。
+
+处理：`SS_SKIP_MODULES` 增加 `WebCrawler`，并在 `modules/manage.go` 用新增的 `passRunner` 保链
+（`passRunner` 把上游数据原样转给 `UrlSecurity`，与只吞不吐的 `sinkRunner` 不同），
+跳过爬虫不会让 UrlScan 的结果断在中间。部署后截图告警 0 条。
