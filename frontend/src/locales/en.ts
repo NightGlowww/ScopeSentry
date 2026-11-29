@@ -1338,6 +1338,7 @@ export default {
     delURL: 'Delete URL',
     retest: 'Retest',
     interruptedHint: 'Interrupted · retest to resume',
+    interruptedTip: 'Not in any node queue: reconcile reset it to pending without re-dispatch; retest manually',
     delTask: 'Delete Task',
     delAsset: 'Delete assets at the same time:',
     lastTime: 'Last Run',
