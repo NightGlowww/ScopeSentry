@@ -110,6 +110,7 @@ curl -s http://127.0.0.1:8082/mcp \
 `create_export_task`（asset:write）异步创建导出任务，返回 `fileName`
 `delete_export_files`（asset:write）删除导出文件与记录
 `preview_batch_export`（asset:read）导出预演：实际列名 + 全部可选字段 + 前 20 行 + 命中总数（2026-11-30 补）
+`export_batch_csv`（asset:write）按 batch 类型真的导出 CSV，后台写文件并登记进导出记录（preview 的配套写操作）
 
 > `fileType` 只支持 `xlsx` / `json`：导出文件名校验（`IsValidFileName`）不接受 `csv`，传 csv 会在删除阶段被拒。
 > `quantity` 是导出条数上限（`SetLimit`），默认 1000，最大 200000；`fields` 必填，可先用 `get_export_fields` 查。
@@ -117,6 +118,12 @@ curl -s http://127.0.0.1:8082/mcp \
 > `preview_batch_export` 补的是 REST `/export/preview` 那条只读链路。没有它，MCP 调用方只能盲导：
 > 不知道列对不对、不知道命中多少行，也看不到 `availableFields`——那是导出字段清单的**第二份来源**
 >（第一份是 `get_export_fields` 读的 `models.Field`）。两份清单都要有你需要的字段。
+> `export_batch_csv` 是 `preview_batch_export` 的写侧：能预览的 15 个类型都能真导出，**包括 `create_export_task` 导不了的表**
+> （`fileleak` / `npoc_service` 不在 `helper.SearchKey` 的 13 个检索索引里）。产出落导出目录并登记，
+> `list_export_records` 看 state（1=完成）、REST `/api/export/download` 取文件、`delete_export_files` 删。
+> 顺带修了两个卡点：文件名白名单原先只认 `json/xlsx`（CSV 发完即丢，既不能登记也不能下载），
+> 现在加 `csv`（基线名仍是 `^[a-z0-9-]+$`）；`DownloadExport` 补 `text/csv; charset=utf-8`（中文表头不乱码）。
+>
 > 线上实测：`preview_batch_export(type=vulnerability)` → `fields` 17 列（含 `statusSource/confirmedBy/confirmedAt/verifyState`）；
 > `type=no_such_export_type` → isError（不会静默回退成某个集合）。
 
@@ -1301,4 +1308,7 @@ update OK  → after : name=…-v2 vullist=[All Poc] sub=2 url=2（未列出的�
 现在是断言：`SearchKey` 的 13 个索引必须都在 `models.Field` 里。负向测试（`PageMonitoring`→`PageMonitoringX`）立刻 FAIL。
 
 还剩下的口径差（门禁会打印、不算错）：`asset_fileleak` / `asset_npoc_service` 有字段清单、能 preview，
-但 `SearchKey` 里没有索引，所以 `create_export_task` 导不了这两张表。要开就得给它们补搜索字段映射。
+但 `SearchKey` 里没有索引，所以 **`create_export_task` 导不了这两张表**。
+这不是死路：`export_batch_csv` 走的正是 batch 口径（`exportSpecs`），这两张表实测能导 ——
+`fileleak` 0 行 → 仅表头 69 字节；`npoc_service` 8453 行 / 682,973 字节，下载 `Content-Type: text/csv; charset=utf-8`。
+要彻底并轨，得给它们补 `SearchKey` 字段映射（会动搜索面），目前按 batch 口径走。

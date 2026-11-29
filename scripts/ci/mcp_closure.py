@@ -45,6 +45,7 @@ WRITE_ROUNDTRIP = {
     'uninstall_plugin': '只验了拒绝分支同上；真卸载会摘掉生产节点插件，需沙盒节点',
     'export_task_workbook': '对 map-auto-* 任务导出 xlsx → 回执 rows=6、文件名登记进 list_export_records；REST 下载 200 + content-type=spreadsheetml.sheet、11,942 字节、5 张表（资产/子域名/URL/漏洞/敏感信息）、子域名表 7 行（表头+6）；再 delete_export_files → filesRemoved=1/recordsRemoved=1、列表归零（2026-11-30 线上实测）',
     'create_export_task': '建 xlsx 导出（index=subdomain、fields=[host]、quantity=5）→ list_export_records 出现新文件 4fec3d71….xlsx',
+    'export_batch_csv': '两个此前 MCP 导不出来的表各导一次：fileleak（0 行→仅表头 69 字节）、npoc_service（8453 行 / 682,973 字节 / 8454 行文本）→ 记录 state=1、dataType=batch:<type>；REST 下载 Content-Type=text/csv; charset=utf-8，表头与 preview 的 availableFields 一致；delete_export_files 清干净（filesRemoved=1/recordsRemoved=1）。未知 type 返回 supported 列表（2026-11-30 线上实测）',
     'delete_export_files': '删除该文件 → deleted=1/filesRemoved=1/recordsRemoved=1，列表里消失；不存在的文件名现在报「导出文件不存在」（修掉了把入参条数当删除数的假成功）',
     'retest_task': 'ci-rt-rt-* 先 stop（status=2）→ retest → 回执 {taskId, requeued:true, derivedNewTask:false, status:1, progress:0, creatTime, note}，get_task 回读 status=1/progress=0/endTime 空；随后 delete 清理，残留 0（2026-11-30 线上实测）',
     'create_project': '建 ci-rt-prj-*（target=ci-rt-*.invalid）→ list_projects 可见 → delete_projects(默认不删资产) → 列表归零',
