@@ -253,6 +253,15 @@ const taskColums = reactive<TableColumn[]>([
       // 恰恰在出问题时最需要知道它跑到哪一步（2026-11-20）。
       // 失败任务：把巡检写入的原因显示出来，否则只有「失败」两个字没法排查
       const failReason = failReasonText(row, t)
+
+      // 被巡检回退成「待开始」、但队列里已经没有它的载荷：这种任务不会自己再跑起来。
+      // 只写「待开始」等于骗人 —— 用户以为在排队，实际要手动重跑（2026-11-29 实测 2 条）。
+      if (row.status === 0 && failReason && !row.queued) {
+        return h('div', { class: 'task-progress-cell' }, [
+          bar,
+          h('div', { class: 'task-progress-sub is-fail', title: failReason }, t('task.interruptedHint'))
+        ])
+      }
       if (row.status === 4 && failReason) {
         return h('div', { class: 'task-progress-cell' }, [
           bar,

@@ -1315,6 +1315,7 @@ export default {
     addURL: 'URL 추가',
     delURL: 'URL 삭제',
     retest: '재검사',
+    interruptedHint: '중단됨 · 다시 실행 필요',
     delTask: '작업 삭제',
     delAsset: '자산도 함께 삭제:',
     lastTime: '마지막 실행',

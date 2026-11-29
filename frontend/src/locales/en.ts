@@ -1337,6 +1337,7 @@ export default {
     addURL: 'Add URL',
     delURL: 'Delete URL',
     retest: 'Retest',
+    interruptedHint: 'Interrupted · retest to resume',
     delTask: 'Delete Task',
     delAsset: 'Delete assets at the same time:',
     lastTime: 'Last Run',

@@ -1298,6 +1298,7 @@ export default {
     addURL: '新建URL',
     delURL: '删除URL',
     retest: '重新测试',
+    interruptedHint: '已中断 · 需重跑',
     delTask: '删除任务',
     delAsset: '同时删除资产:',
     typeTask: '任务类型',
