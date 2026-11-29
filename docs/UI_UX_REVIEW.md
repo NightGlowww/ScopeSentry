@@ -170,3 +170,26 @@
 - 回执按**真实改到的条数**报：改到 0 且 `missing` 非空 → 「该记录已不在隔离区」；否则 → 「已经是该状态」。
   这两句必须分开——上一版把两种情况都写成「已经是该状态」，掩盖了 id 传空的 bug；
 - 空态接 `fetchError`，与全站 53 个列表页一套口径；三语词条齐备。
+## 「后端写了、投影漏了、界面永远空」——第四次之后固化门禁（2026-11-30）
+
+任务列表接口用显式 `projection` 控制返回体积。新增字段只写进库与 model、忘了加进 projection 时：
+接口不报错、前端不报错，**只是那个值永远是空**。同一天踩了四次：`failCode`/`failParams`、`bindProject`、`reconcileNote`。
+
+`reconcileNote` 这次的具体形状：库里明明有「reconciled: 逐目标进度已达 100%…」这句话，
+`models.Task` 也加了字段，但列表返回里没有它 —— 界面上那条任务只显示「Finish」，说不出它是被巡检收的尾。
+排查路径值得记：先怀疑部署（`commit` 对得上）、再怀疑浏览器缓存（`?cb=` 重载对得上）、
+最后才在 `services/task/task/task.go` 找到 19 个键的 projection 白名单。
+
+**新门禁 `scripts/ci/task_projection_fields.py`**（接入 `verify_all`，`gate task_projection`）：
+
+1. 解析 projection 的键集合；
+2. 解析 `models/task.go` 里真实映射到库列的字段（跳过 `bson:"-"` 的运行期字段，如 queued/cmdFail/currentSince）；
+3. 解析前端 `row.<field>` 的读法；
+4. 只报「模型有 + 前端读 + 投影没带」的交集，并允许 `DETAIL_ONLY` 登记「只在详情用」。
+
+当前读数：`投影 19 个键 / 模型 69 个字段 / 前端读 28 个字段：无遗漏`。
+门禁有效性也验证过：把 `"reconcileNote": 1` 那一行临时删掉 → `FAIL` 并点名该字段；恢复后 `PASS`。
+**没验证过会失败的门禁，不敢算门禁。**
+
+线上复核：列表接口对 `map-auto-1795964415-2` 返回 `reconcileNote`；页面上该行显示
+`Closed by watchdog (hover for reason)`，悬停 title 就是原文。
