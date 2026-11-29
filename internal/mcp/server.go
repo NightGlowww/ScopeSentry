@@ -60,7 +60,8 @@ func jsonToolResultSlim(v any) (*mcp.CallToolResult, any, error) {
 	}
 	slimLongStrings(generic, mcpSlimStringRunes)
 
-	// 把最大的列表反复砍半，直到进预算。
+	// 把最大的列表反复砍半，直到进预算；记下砍的是哪个列表、砍掉多少行。
+	var cut *shrinkResult
 	for i := 0; i < 12; i++ {
 		encoded, merr := json.MarshalIndent(generic, "", "  ")
 		if merr != nil {
@@ -71,15 +72,26 @@ func jsonToolResultSlim(v any) (*mcp.CallToolResult, any, error) {
 				m["truncated"] = true
 				m["truncatedReason"] = "响应超过 128 KB 预算：长字符串已截断到 512 字符，列表已按需裁短"
 				m["truncatedHint"] = "需要完整字段用 get_asset_detail / get_task；需要更多行请缩小 pageSize 或加筛选条件"
+				if cut != nil {
+					m["truncatedList"] = cut.path
+					m["requestedRows"] = cut.before
+					m["returnedRows"] = cut.after
+					m["truncatedHint"] = "被裁的是 " + cut.path + "；需要完整数据请缩小 pageSize 或加 filter"
+				}
 				if final, err2 := json.MarshalIndent(generic, "", "  "); err2 == nil {
 					return rslim(final)
 				}
 			}
 			return rslim(encoded)
 		}
-		if !shrinkBiggestList(generic) {
+		res, ok := shrinkBiggestList(generic)
+		if !ok {
 			return rslim(encoded)
 		}
+		if cut == nil {
+			cut = &shrinkResult{path: res.path, before: res.before}
+		}
+		cut.after = res.after
 	}
 	final, ferr := json.MarshalIndent(generic, "", "  ")
 	if ferr != nil {
@@ -114,41 +126,62 @@ func slimLongStrings(v any, maxRunes int) {
 }
 
 // shrinkBiggestList 找到结构里最长的列表并砍掉一半（必须通过父容器重新赋值，
-// 直接给元素置 nil 不会改变 len，预算永远降不下来）。返回是否真的砍了。
-func shrinkBiggestList(v any) bool {
+// 直接给元素置 nil 不会改变 len，预算永远降不下来）。
+//
+// 返回被砍列表的路径与前后行数：调用方要把「砍了哪个列表、砍掉多少」写进回执，
+// 否则调用方只知道「被截断了」，不知道该缩小 pageSize 还是加 filter（2026-11-30）。
+type shrinkResult struct {
+	path   string
+	before int
+	after  int
+}
+
+func shrinkBiggestList(v any) (shrinkResult, bool) {
 	var bestLen int
+	var bestResult shrinkResult
 	var bestApply func() bool
-	var walk func(any)
-	walk = func(node any) {
+	var walk func(any, string)
+	walk = func(node any, path string) {
 		switch n := node.(type) {
 		case map[string]any:
 			for k, val := range n {
+				childPath := k
+				if path != "" {
+					childPath = path + "." + k
+				}
 				if arr, ok := val.([]any); ok {
 					key := k
+					p := childPath
 					if len(arr) > bestLen {
 						bestLen = len(arr)
+						before := len(arr)
+						bestResult = shrinkResult{path: p, before: before}
 						bestApply = func() bool {
 							if len(arr) < 2 {
 								return false
 							}
 							n[key] = arr[:len(arr)/2]
+							bestResult.after = len(arr) / 2
 							return true
 						}
 					}
 				}
-				walk(val)
+				walk(val, childPath)
 			}
 		case []any:
 			for _, val := range n {
-				walk(val)
+				walk(val, path)
 			}
 		}
 	}
-	walk(v)
+	walk(v, "")
 	if bestApply == nil {
-		return false
+		return shrinkResult{}, false
 	}
-	return bestApply()
+	if !bestApply() {
+		return shrinkResult{}, false
+	}
+	return bestResult, true
 }
 
 func jsonToolResult(v any) (*mcp.CallToolResult, any, error) {
