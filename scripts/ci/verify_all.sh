@@ -24,6 +24,8 @@ gate() {
 
 echo '== 本地门禁 =='
 gate typecheck    bash scripts/ci/typecheck.sh
+# 前端单测：150 个用例（含 i18n 用词、failReason 码表、策略/严重度工具函数）
+gate unit_tests   bash scripts/ci/unit_tests.sh
 gate i18n_keys    node scripts/ci/i18n_keys.js
 gate i18n_hardcode python3 scripts/ci/i18n_guard.py
 gate feedback     python3 scripts/ci/feedback_guard.py

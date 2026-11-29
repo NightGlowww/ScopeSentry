@@ -11,6 +11,7 @@ import { copyText } from '@/utils/clipboard'
 import { Table, TableColumn } from '@/components/Table'
 import { CrudSchema, useCrudSchemas } from '@/hooks/web/useCrudSchemas'
 import { getIPAssetApi } from '@/api/asset'
+import { portsTruncatedTotal, shouldShowPortsTruncated } from '@/utils/ipRowHint'
 import Csearch from '../search/Csearch.vue'
 const { t } = useI18n()
 interface Project {
@@ -100,10 +101,10 @@ const crudSchemas = reactive<CrudSchema[]>([
     formatter: (_: Recordable, __: TableColumn, ip: string, row?: any) => (
       <div class="flex items-center">
         <span>{ip}</span>
-        {row?.portsTruncated ? (
+        {shouldShowPortsTruncated(row) ? (
           <ElTooltip
             content={t('asset.ipPortsTruncatedTip', {
-              total: row.portsTotal ?? 0
+              total: portsTruncatedTotal(row)
             })}
             placement="top"
           >

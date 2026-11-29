@@ -39,6 +39,9 @@ describe('failReasonText', () => {
     expect([...FAIL_CODES]).toEqual([
       'phantomNoProgress',
       'nodeHeartbeatStale',
+      // watchdog/pipeline.go:266 会写 stalledNoProgress（2026-11-30 补齐：之前只加了写入方和文案，
+      // 忘了同步这个列表，单测一直红着）
+      'stalledNoProgress',
       'staleNoProgress',
       'reconciledStale',
       'queueExpired'
