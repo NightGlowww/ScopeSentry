@@ -501,3 +501,26 @@ ko-KR  포트 목록 잘림 / 이 IP는 포트×서비스 {total}행이며, 목�
 
 验收：`pnpm ts:check` 通过、`pnpm build:pro` 成功、产物同步进 `cmd/main/static`，
 部署后线上 `GET /assets/zh-CN-BINP0S0G.js` 返回 200 且能 grep 到该文案；`I18N_KEYS=PASS`（三语键齐）。
+### 复核：同一套 span 逻辑只有一份实现（2026-11-30）
+
+上一段担心其它表格也有自己的 rowspan 计算、会在另一张表上重演同一个坑。全仓核对结果：
+
+```
+frontend: 只有 components/Table/src/Table.vue 暴露 spanMethod 属性，使用方只有 Asset/components/IP.vue；
+          其它资产视图（RootDomain/UrlScan/Subdomain/...）没有 rowSpan 逻辑，不做合并。
+backend:  只有 models.IPAssetFlat 带 IPRowSpan/PortRowSpan，其它模型没有行跨度字段。
+```
+
+结论：span 逻辑单点，加在这一个门禁上就够，不需要为别的表格再写一套。
+
+### UI 数据通路也带着截断标记
+
+UI 的 IP 列表走 `POST /api/assets/ip`（不是 MCP 的 list_assets）。实测该接口对那个畸形 IP：
+
+```
+rows=200  total=1  ip=194.156.202.140
+ipRowSpan=200  portsTruncated=true  portsTotal=1814
+```
+
+即截断和标记在 UI 的真实数据通路上同样成立；配合已发布的 bundle（`/assets/zh-CN-BINP0S0G.js` 内含该文案）
+与三语键校验，标签的显示条件与文案都到位。

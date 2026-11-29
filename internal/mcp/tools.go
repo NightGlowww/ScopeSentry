@@ -1743,8 +1743,9 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 	capPageSize(&input.PageIndex, &input.PageSize)
 	// IPAsset 的 pageSize 数的是 IP，一个 IP 会展开成几十上百条端口行（实测 20 个 IP 就 195 行 / 99 KB），
 	// 所以这里单独把 IP 数收敛到 20：再大返回的展开行会有几百 KB，调用方还得自己再筛一遍。
-	// 曾试过按 IP 整组裁剪输出，但 ipRowSpan 不是稳定不变量（同一 IP 在不同页里从 8 变到 1814），
-	// 裁出来会自相矛盾，因此改成「入口收敛 + 不裁输出」（2026-11-30）。
+	// 曾试过按 IP 整组裁剪输出，当时以为 ipRowSpan 不稳定（同一 IP 在不同页里从 8 变到 1814），
+	// 后续核对发现 1814 是真值（那个 IP 有 876 个端口）——是我的裁剪砍了 payload，不是 span 错。
+	// 结论仍成立：入口收敛，不裁输出（2026-11-30）。
 	ipCapped := false
 	if index == "IPAsset" && input.PageSize > mcpIPAssetMaxPageSize {
 		input.PageSize = mcpIPAssetMaxPageSize

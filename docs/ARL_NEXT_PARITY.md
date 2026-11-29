@@ -269,3 +269,7 @@ grep -rln 'wildcard|dnsserver|domain_sync' internal/ cmd/   # 服务端是否真
 ```
 
 再往前要跟的上游改动都落在扫描器/网关镜像里；服务端能承载的部分当前无欠账。
+## 复核记录（2026-11-30）
+
+`gh api repos/owl234/ARL-Next/commits?per_page=8` 最近一条仍是 `2115f25d`（2026-11-28，Nginx 安全修复，不适用本仓），
+其后没有新提交——服务端能力项无新增欠账。
