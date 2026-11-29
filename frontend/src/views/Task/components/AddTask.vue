@@ -230,7 +230,9 @@ const submitForm = async (formEl: FormInstance | undefined) => {
             taskData.bindProject,
             taskData.cycleType,
             policyId.value,
-            taskData.scanProfile
+            taskData.scanProfile,
+            // 计划任务：落库 resultSetId，每轮重新读结果集
+            taskData.targetSource === 'resultSet' ? taskData.resultSetId : undefined
           )
         } else {
           res = await addTaskApi(
@@ -451,8 +453,8 @@ watch(
 )
 const targetTp = ref('select')
 const targetNumber = ref(0)
-// 结果集只支持「一次性任务」：计划任务走的是 /api/task/scheduled/add，
-// 那个 handler 还没接 resultSetId —— 与其让它静默丢掉 id，不如在周期任务里不提供这个选项。
+// 结果集对一次性任务和计划任务都支持：一次性在建时解析成 target，
+// 计划任务把 resultSetId 落库、每轮重新读（结果集更新后下一轮生效）。
 const targetSourceOptions = computed(() => {
   const base = [
   {
@@ -476,12 +478,10 @@ const targetSourceOptions = computed(() => {
     value: 'subdomain'
   },
   ]
-  if (!props.schedule) {
-    base.push({
-      label: t('task.fromResultSet'),
-      value: 'resultSet'
-    })
-  }
+  base.push({
+    label: t('task.fromResultSet'),
+    value: 'resultSet'
+  })
   return base
 })
 

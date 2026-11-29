@@ -15,6 +15,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
 	pocrepo "github.com/Autumn-27/ScopeSentry/internal/repositories/poc"
+	"github.com/Autumn-27/ScopeSentry/internal/repositories/resultset"
 	"github.com/Autumn-27/ScopeSentry/internal/repositories/task/task"
 	"github.com/Autumn-27/ScopeSentry/internal/services/assets/asset"
 	"github.com/Autumn-27/ScopeSentry/internal/services/assets/root_domain"
@@ -100,7 +101,15 @@ func (s *service) Insert(ctx context.Context, task *models.Task) (string, error)
 		}
 		query.Filter["project"] = projects
 	}
-	if task.TargetSource == "general" {
+	if task.ResultSetID != "" {
+		// 结果集优先：计划任务的 ResultSetID 是落库的，每轮都重新读一次，
+		// 所以结果集里加了新目标，下一轮就会带上（不是在创建那一刻冻结）。
+		rs, rsErr := resultset.NewRepository().GetByID(ctx, task.ResultSetID)
+		if rsErr != nil {
+			return "", fmt.Errorf("结果集 %s 读取失败: %w", task.ResultSetID, rsErr)
+		}
+		target = strings.Join(rs.Items, "\n")
+	} else if task.TargetSource == "general" {
 		//普通的情况不需要做改变
 	} else if task.TargetSource == "project" {
 		// 从项目中获取数据，读取projet的目标

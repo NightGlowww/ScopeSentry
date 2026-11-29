@@ -13,7 +13,9 @@ import (
 
 	"github.com/Autumn-27/ScopeSentry/internal/api/response"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
+	"github.com/Autumn-27/ScopeSentry/internal/repositories/resultset"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/scheduler"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -90,6 +92,20 @@ func CreateScheduledTask(c *gin.Context) {
 	if exists {
 		response.BadRequest(c, "api.task.name_exists", nil)
 		return
+	}
+
+	// 结果集当目标：计划任务**不**在这里解析成 target，而是把 resultSetId 落库，
+	// 由每轮的目标解析重新读一次 —— 这样结果集里加了新目标，下一轮就会带上。
+	// 只做存在性校验，ID 打错要当场报错而不是等到跑的那一轮。
+	if id := strings.TrimSpace(req.ResultSetID); id != "" {
+		if strings.TrimSpace(req.Target) != "" {
+			response.BadRequest(c, "api.invalid_params", fmt.Errorf("resultSetId 与 target 不能同时给"))
+			return
+		}
+		if _, rsErr := resultset.NewRepository().GetByID(c.Request.Context(), id); rsErr != nil {
+			response.BadRequest(c, "api.invalid_params", fmt.Errorf("结果集不存在或 ID 非法"))
+			return
+		}
 	}
 
 	// 验证必要参数。allNode=true 时允许不传 node（服务层会补齐全部节点），

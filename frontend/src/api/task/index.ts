@@ -150,11 +150,14 @@ export const addScheduledTaskApi = (
   // 计划任务同样存 policyId（ScheduledTasks 里存的就是 models.Task，定时轮次会原样回读）
   policyId?: string,
   // 周期任务也能选档位：日常跑 recon、需要漏洞面时再手动完整跑一遍，是很常见的用法
-  scanProfile?: string
+  scanProfile?: string,
+  // 结果集当目标：计划任务把 id 落库，每轮重新读（不是创建时冻结）
+  resultSetId?: string
 ): Promise<IResponse<taskRespData>> => {
   return request.post({
     url: '/api/task/scheduled/add',
     data: {
+      resultSetId,
       name,
       target,
       ignore,

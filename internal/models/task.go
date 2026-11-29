@@ -22,8 +22,9 @@ type Task struct {
 	ScheduledTasks bool               `bson:"scheduledTasks" json:"scheduledTasks"`
 	Target         string             `bson:"target" json:"target"`
 	// ResultSetID 用结果集当目标（create_result_set 返回的 id）。
-	// 只是入参：handler 会把它解析成 Target，不落库（bson:"-"）。
-	ResultSetID  string                   `bson:"-" json:"resultSetId,omitempty"`
+	// 一次性任务在创建时就解析成 Target（详情里立刻能看到）；计划任务把它落库，
+	// 每轮由 common 的目标解析重新读一遍结果集 —— 结果集更新后下一轮生效，而不是创建时冻结。
+	ResultSetID  string                   `bson:"resultSetId,omitempty" json:"resultSetId,omitempty"`
 	Ignore       string                   `bson:"ignore" json:"ignore"`
 	Template     string                   `bson:"template" json:"template"`
 	Project      []string                 `bson:"project" json:"project"`
