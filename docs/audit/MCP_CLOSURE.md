@@ -85,6 +85,7 @@
 | `list_sensitive_rules` | `asset:read` | 读 |  |
 | `list_stat_finger` | `asset:read` | 读 |  |
 | `list_tasks` | `task:read` | 读 / 拒绝分支 |  |
+| `list_vulnerability_quarantine` | `asset:read` | 读 |  |
 | `list_wih_results` | `asset:read` | 读 |  |
 | `pause_task_targets` | `task:write` | 拒绝分支 | 需要「运行中且目标尚未全部领取」的任务；线上没有这种样本时只验拒绝分支 |
 | `preview_dictionary` | `asset:read` | 读 |  |
@@ -95,7 +96,7 @@
 | `remove_ignored_repo` | `asset:write` | 拒绝分支 / 写往返 | 上一条的清理步：移除后名单里查不到（移除不存在的仓库会报错） |
 | `restart_node` | `node:write` | 拒绝分支 / 写往返 | 只验了拒绝分支：不存在的节点 → 「节点不存在: …（当前节点: node-jp-01）」；真重启会打断生产扫描，需沙盒节点 |
 | `resume_task_targets` | `task:write` | 拒绝分支 | 与 pause 成对，同一前置条件 |
-| `retest_task` | `task:write` | 拒绝分支 / 写往返 | 对 ci-rt-rt-* 任务 retest → 回执 {retestedFrom: id}，任务状态回到 1（重新投递同一个任务，不是派生新任务）；随后 stop+delete 清理，残留 0 |
+| `retest_task` | `task:write` | 拒绝分支 / 写往返 | ci-rt-rt-* 先 stop（status=2）→ retest → 回执 {taskId, requeued:true, derivedNewTask:false, status:1, progress:0, creatTime, note}，get_task 回读 status=1/progress=0/endTime 空；随后 delete 清理，残留 0（2026-11-30 线上实测） |
 | `run_scheduled_task` | `task:write` | 拒绝分支 | 会真的按计划任务配置产出一条扫描任务；sweep 只验不存在的 id（拒绝分支），成功路径由 REST 用例 TestScheduledTaskRunNow 覆盖 |
 | `search_assets` | `asset:read` | 读 |  |
 | `search_dictionary_lines` | `asset:read` | 拒绝分支 |  |
@@ -108,6 +109,7 @@
 | `stop_icp_tasks` | `icp:write` | 拒绝分支 / 写往返 | 上一条 stop → updated=1，list_icp_tasks 回读 state=2；随后 REST /api/icp/task/delete 清理（deletedTasks=1/logs=3），列表归零 |
 | `stop_task` | `task:write` | 拒绝分支 / 写往返 | 上一条任务 stop → status 0→2（回执带 prevStatus=0），get_task 复查确认已暂停 |
 | `triage_github_results` | `asset:write` | 拒绝分支 / 写往返 | UpsertHits 造一条 fixture → 研判 ignored → 按 ignored 筛到且 triagedBy=it-mcp |
+| `triage_vulnerability_quarantine` | `asset:write` | 拒绝分支 / 写往返 | 对 1 条真实隔离记录 reject → 回执 rejected=1、按 status=6 筛到 1 条 → reopen → 回到 status=1、status=6 归零；不存在的 id 与非法 action 都返回 isError。探针后该记录复位到改前状态（首轮误复位成 3，用改前分布 {1:9,3:76} 对比发现并纠正） |
 | `uninstall_plugin` | `plugin:write` | 拒绝分支 / 写往返 | 只验了拒绝分支同上；真卸载会摘掉生产节点插件，需沙盒节点 |
 | `update_fingerprint` | `template:write` | 拒绝分支 / 写往返 | 上一条里把 state 改成 false → 读回 false（全量更新漏传 state 会被工具拒绝） |
 | `update_scheduled_task` | `task:write` | 拒绝分支 / 写往返 | 上一条只改 name → 读回新名且 allNode/scheduledTasks 未被冲掉 |
@@ -117,9 +119,9 @@
 
 | 维度 | 数量 |
 | --- | --- |
-| 工具总数 | 106 |
-| 读路径验证 | 50 |
-| 拒绝分支验证 | 69 |
-| 写往返验证 | 50 |
+| 工具总数 | 108 |
+| 读路径验证 | 51 |
+| 拒绝分支验证 | 70 |
+| 写往返验证 | 51 |
 | 仅前条件说明 | 0 |
 | 未归类 | 0 |

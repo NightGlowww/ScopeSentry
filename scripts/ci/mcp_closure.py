@@ -77,6 +77,7 @@ WRITE_ROUNDTRIP = {
     'recover_github_tasks': '上一条 recover → 回读 state=0 且 nextRunAt 被清空（recovered=1）',
     'delete_github_tasks': '删除该任务 → deletedTasks=1/removedResults=0，list_github_tasks 按名检索 total=0',
     'create_icp_task': '建 ci-rt-icp-*（type=domain、provider=none 不触外部源）→ list_icp_tasks 回读 state=1 且 queries 一致',
+    'triage_vulnerability_quarantine': '对 1 条真实隔离记录 reject → 回执 rejected=1、按 status=6 筛到 1 条 → reopen → 回到 status=1、status=6 归零；不存在的 id 与非法 action 都返回 isError。探针后该记录复位到改前状态（首轮误复位成 3，用改前分布 {1:9,3:76} 对比发现并纠正）',
     'stop_icp_tasks': '上一条 stop → updated=1，list_icp_tasks 回读 state=2；随后 REST /api/icp/task/delete 清理（deletedTasks=1/logs=3），列表归零',
 }
 

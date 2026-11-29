@@ -193,6 +193,17 @@ export const asyncRouterMap: AppRouteRecordRaw[] = [
         }
       },
       {
+        // 漏洞隔离区：自动核验挡下的候选在这里等人复核（此前只有写入方，没有读入口）
+        path: 'vulnerability-quarantine',
+        component: () => import('@/views/AssetInsight/Quarantine.vue'),
+        name: 'Asset-VulnQuarantine',
+        meta: {
+          title: t('router.vulnQuarantine'),
+          icon: 'mdi:shield-alert-outline',
+          noCache: true
+        }
+      },
+      {
         path: 'policy',
         component: () => import('@/views/AssetInsight/ScanPolicy.vue'),
         name: 'Asset-Policy',
