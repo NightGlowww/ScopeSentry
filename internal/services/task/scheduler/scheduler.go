@@ -299,7 +299,10 @@ func (s *service) RunScheduledTaskNow(ctx *gin.Context, id string) (*models.Task
 	}
 	// 没有目标的计划任务跑不出扫描任务：底层的 taskCommon.Insert 会回「Target is null」，
 	// 那对用户是个 500 + 一句内部错误。在这里提前挡成 400 并说清楚。
-	if strings.TrimSpace(task.Target) == "" {
+	//
+	// 例外：用结果集当目标时 Target 本来就是空的（每轮在 taskCommon 里才解析出来），
+	// 所以这时不能按「没目标」拦下 —— 否则「立即运行」对一个合法配置永远报错（2026-11-30 实测）。
+	if strings.TrimSpace(task.Target) == "" && strings.TrimSpace(task.ResultSetID) == "" {
 		return nil, ErrScheduledTaskNoTarget
 	}
 	if err := jobs.Scan(id, task.NextTime); err != nil {
