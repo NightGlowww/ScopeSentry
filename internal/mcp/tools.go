@@ -1892,6 +1892,28 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 		}
 	}
 	aliasAssetRowFields(out)
+	// IPAsset 的输出是「IP 分组 + 端口子组」的展开行，前端按 ipRowSpan / portRowSpan 合并单元格。
+	// 交给 jsonToolResultSlim 按行砍会把组砍断：线上实测 ip 194.156.202.140 ipRowSpan=200 但本页只有 49 行，
+	// port=1023 portRowSpan=3 实际 2 行 —— 表格整片错位。这里先按整组裁并重算跨度，slim 就不会再动它。
+	if index == "IPAsset" {
+		if list, ok := out["list"].([]interface{}); ok {
+			kept, dropped, changed := trimRowsByGroupBudget(
+				list, "ip", []string{"ipRowSpan", "portRowSpan"}, mcpResultByteBudget-(16<<10))
+			if changed {
+				out["list"] = kept
+				out["rowsTrimmed"] = true
+				out["rowsTrimmedReason"] = "为压进 128 KB 预算按 IP 整组裁剪；行跨度已按实际返回行数重算"
+				if dropped > 0 {
+					out["droppedIPs"] = dropped
+				}
+				if note, has := out["note"].(string); has {
+					out["note"] = note + "；本次已裁剪部分端口行，完整端口看 get_asset_profile"
+				} else {
+					out["note"] = "本次已裁剪部分端口行，完整端口看 get_asset_profile"
+				}
+			}
+		}
+	}
 	return jsonToolResultSlim(out)
 }
 
