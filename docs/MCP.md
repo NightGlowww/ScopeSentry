@@ -687,3 +687,30 @@ remove_asset_tag(id=不存在的 ObjectID)    → 「subdomain 不存在: 6b0c00
 
 下一步不是继续在生产上试探，而是：沙盒类走一次性扫描节点（VMPal 起一台 clone 就够），
 采集类先造一条 `.invalid` 目标的假任务当种子——两类都能在不碰生产的前提下把往返补齐。
+## 补 delete_asset_scopes：又一处「只能建、不能删」（2026-11-30）
+
+和 `add_asset_tag` 同型的单向工具：`create_asset_scope` 建得出地契，MCP 却只能删「集团」不能删「地契」，
+后端 `assetgroup.DeleteScopes` 早就写好。补上后写往返 36 → 38。
+
+```
+delete_asset_scopes(ids, confirm)
+  · confirm 先判（缺 confirm 是唯一「什么都没发生」的确定性信号）
+  · ids 走 mcpguard.NormalizeBatchIDs（上限 50）
+  · 一条都没删掉 → 「地契不存在: <ids>」，不回假成功
+```
+
+线上往返：
+
+```
+create_asset_group(ci-rt-grp-*)              → id 6b0c4faf…
+create_asset_scope(ci-rt-scope-*, ci-rt-*.invalid, groupId) → id 6b0c4faf…ba
+list_asset_scopes(groupId).total = 1
+delete_asset_scopes([sid], confirm=true)     → deleted=1
+list_asset_scopes(groupId).total = 0          ← 真的删了
+delete_asset_scopes([不存在的 id], confirm=true) → 「地契不存在: 6b0c0000…」
+delete_asset_scopes([sid])                   → schema 直接拒：「required: missing properties: ["confirm"]」
+```
+
+清理顺手暴露了一个口径细节：`delete_asset_groups` 的 `action` 只有 `dissolve` / `transfer`，
+我一开始传 `delete_scopes` 被拒（「action 只能是 dissolve / transfer」）。语义是：
+**dissolve = 连地契一起解决掉；transfer = 把地契迁到别的集团**。用 dissolve 收尾后 ci-rt 集团归零。
