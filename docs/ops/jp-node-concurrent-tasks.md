@@ -515,3 +515,55 @@ services/task:     列表里 status=1 且不在集合里、却仍在 NodeTask:<n
 ```
 
 这条修正和吞吐脚本是配套的：脚本里「运行中 6 / 运行中集合 3」的矛盾，现在列表页也会如实分开展示。
+## 任务终态与巡检告警：两个「口径错了」的问题（2026-11-30）
+
+### 1) 跑到 100% 的任务被收成「失败」
+
+prod 实测（2026-11-30 00:50）：近 24h 有 25 条任务以 `status=4` 收尾，其中 7 条 `failReason` 是
+「`reconciled: 节点已不在执行该任务，最后一次进度写入于 …（进度 100%），按失败收尾`」。
+
+100% 的含义很具体：每个目标都写了各自的 `*_end` 时间，资产已经逐目标落库；
+没发生的只有「节点把完成回执发回来」这一步（节点重启 / 更新 / `SREM` 与回报之间掉线）。
+把它记成失败，列表里就出现**「进度 100% / 失败」这种自相矛盾的记录**——失败率虚高，用户会去重跑已经跑完的任务。
+
+改法：`TerminalStatusForProgress`（纯函数，单测钉住 99→失败 / 100→完成）统一分派终态，
+`reconcile.finalizeStaleTasks` 与 watchdog 的 phantom / 节点心跳僵尸三条路径全部走 `terminalSet`；
+两条分支都补 `endTime`（此前整条 reconcile 路径不写它，列表按时间筛选会漏掉这些记录）；
+完成分支 `$unset` 掉历史 `failReason/failCode/failParams`，避免「已完成 + 失败码」并存。
+
+历史数据回填：prod 上 7 条错误记录已按同一规则改成 `status=3`（`reconcileNote` 保留原文），
+回填后 `status=4 progress>=100` 为 0。
+
+### 2) `no_findings` 告警永久亮着
+
+告警文案是「6 小时内完成了 45 个任务，但没有任何新漏洞」。查下去发现口径错了：
+feeder 用的 `default` 模板里 `VulnerabilityScan` 与 `DirScan` 都是**空映射**（`{}, {}`），
+这些任务只做资产测绘、根本不跑漏洞扫描——拿测绘完成数去要求漏洞产出，必然恒假。
+
+**永久告警比没有告警更糟**：它训练人去忽略那一栏。
+
+改法：
+
+- `templatesWithVulnStage` 只认 `VulnerabilityScan` 非空的模板（光看字段存在会把空阶段算进来）；
+- 完成数只统计 `template ∈ 该集合` 的任务；
+- 产出同时数 `vulnerability` 与 `vulnerabilityQuarantine`——候选先进隔离区等核验，
+  只数前者会把「有候选在核验」误判成链路断了；
+- 没有任何模板启用该阶段时，告警转为说明性文案，而不是失败告警。
+
+线上复核（`POST /api/system/watchdog-run`）：
+
+```
+{ "vulnTemplates": [], "finished6hWithVuln": 0, "newVuln6h": 0, "newQuarantine6h": 0,
+  "queued": 11, "busy": true, "zombies": [], "phantoms": [], "stalled": [], "expired": [] }
+```
+
+`quality-report` 的 `alerts` 已为空（此前 `no_findings` 常亮）。
+
+### 遗留判断（需要人拍板，未擅自执行）
+
+`vulnTemplates: []` 说明**线上没有任何模板启用漏洞扫描**，整个系统当前只做资产测绘。
+要开漏洞面，给模板的 `VulnerabilityScan` 填模块与参数后重投任务即可——
+但这会让真实目标开始跑漏洞模板，属于「投真实扫描」，不擅自改。
+
+另：隔离区还有 85 条候选（`evidence-unverified-20261124` 76 条为主），
+它们是历史证据不足被挡下的，不是新链路问题。
