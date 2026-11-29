@@ -1170,3 +1170,18 @@ delete_export_files([fileName])
 
 一个实现细节：scope 不足时服务端**有时回 HTTP 403、有时回 JSON-RPC -32003**，
 门禁两种都要接住——只处理后者会把「正确地拒绝了」当成脚本崩溃（本轮实测先踩了一次）。
+### 三条边界一次性验完（2026-11-30 补）
+
+同一个门禁现在还覆盖限速与过期（给了 `SS_TOKEN` 才会跑，会用 REST 临时建 key、跑完即删）：
+
+```
+受限 key（asset:read）    tools/list 30/110；list_assets OK；delete_task / create_scan_task → insufficient scope
+限速（rateLimitPerMin=2）  4 次连调 → [200, 200, 429, 429]
+过期 key（expiresAt 设过去）→ HTTP 403 "API key has expired"
+```
+
+跑完自动清理，线上仍然只有 operator 指定的三条 key（`artex` / `huntdeck-handoff` / `magpie-dsh`）。
+
+一个自查纠错：我先前用 `grep -r RateLimit internal/mcp internal/api/handlers` 得出「限速没接线」的结论——**是错的**。
+它接在 `internal/api/middleware/apikey.go` 里（`CheckRateLimit(keyID, limit)`），我 grep 的目录没覆盖到。
+**「搜不到」不等于「没实现」**，这次靠实跑 `[200,200,429,429]` 才发现自己的结论错了。
