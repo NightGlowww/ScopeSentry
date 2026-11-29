@@ -2523,6 +2523,8 @@ export default {
     depDisconnected: '연결 끊김 {error}',
     depOk: '정상 {latency}ms',
     autoRefreshHint: '15초마다 자동 새로고침',
+    uniqTitle: '데이터 고유성',
+    uniqDetail: '서브도메인 {total}건 중 중복 {extra}건({pct}%)',
     checkTitle: '구성 자체 점검',
     thrTitle: '스캔 처리량(최근 24시간)',
     thrFinished: '완료 / 실패',

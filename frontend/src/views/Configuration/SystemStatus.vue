@@ -64,6 +64,13 @@ type Throughput = {
   sampled: number
   stragglers24h: number
 }
+type Uniqueness = {
+  subdomainTotal: number
+  duplicateGroups: number
+  duplicateExtra: number
+  duplicatePct: number
+}
+const uniq = ref<Uniqueness | null>(null)
 const thr = ref<Throughput | null>(null)
 const thrLoading = ref(false)
 const loadThroughput = async () => {
@@ -71,8 +78,10 @@ const loadThroughput = async () => {
   try {
     const res: any = await request.get({ url: '/api/system/quality-report' })
     thr.value = (res?.data?.throughput || null) as Throughput | null
+    uniq.value = (res?.data?.uniqueness || null) as Uniqueness | null
   } catch {
     thr.value = null
+    uniq.value = null
   } finally {
     thrLoading.value = false
   }
@@ -251,6 +260,12 @@ onMounted(() => {
         </ElCol>
       </ElRow>
       <div v-else class="hint">{{ t('thrEmpty') }}</div>
+      <div v-if="uniq" class="uniq-line">
+        <span class="stat-label">{{ t('uniqTitle') }}</span>
+        <span class="uniq-value">
+          {{ t('uniqDetail', { total: uniq.subdomainTotal, extra: uniq.duplicateExtra, pct: uniq.duplicatePct }) }}
+        </span>
+      </div>
     </ElCard>
 
     <ElRow :gutter="12" class="mb-12px">

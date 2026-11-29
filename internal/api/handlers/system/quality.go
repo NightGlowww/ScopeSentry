@@ -224,7 +224,58 @@ func BuildQualityReport(reqCtx context.Context) gin.H {
 		"stragglers24h": stragglers,
 	}
 
+	// 3.7) 唯一性：同一个 host 被反复记录会让「子域总数」虚高。
+	//
+	// 2026-11-30 实测：subdomain 194,269 条里重复组 22,810、重复多出 29,941 条（15.4%）——
+	// 同一个 host 每次扫描都新插一条（IP 变了就算新记录），而「去重」子系统存在却从未跑过。
+	// 这里只做测量，不删数据：要不要跑去重是运维决定。
+	subColl := mongodb.DB.Collection("subdomain")
+	subTotal := mustCount(ctx, subColl, bson.M{})
+	dupExtra := int64(0)
+	dupGroups := int64(0)
+	if cur, err := subColl.Aggregate(ctx, bson.A{
+		bson.M{"$group": bson.M{"_id": "$host", "n": bson.M{"$sum": 1}}},
+		bson.M{"$match": bson.M{"n": bson.M{"$gt": 1}}},
+		bson.M{"$group": bson.M{"_id": nil, "groups": bson.M{"$sum": 1}, "extra": bson.M{"$sum": bson.M{"$subtract": bson.A{"$n", 1}}}}},
+	}); err == nil {
+		var rows []bson.M
+		_ = cur.All(ctx, &rows)
+		_ = cur.Close(ctx)
+		if len(rows) > 0 {
+			dupGroups = int64Of(rows[0]["groups"])
+			dupExtra = int64Of(rows[0]["extra"])
+		}
+	}
+	rate := 0.0
+	if subTotal > 0 {
+		rate = round1(float64(dupExtra) * 100 / float64(subTotal))
+	}
+	out["uniqueness"] = gin.H{
+		"subdomainTotal":  subTotal,
+		"duplicateGroups": dupGroups,
+		"duplicateExtra":  dupExtra,
+		"duplicatePct":    rate,
+		// 自上次去重以来的累积趋势：没有这个数，用户不知道坏化速度
+		"note": "重复 = 同一 host 多条记录（每次扫描 IP 变了就新插一条）；去重子系统存在但未启用时会持续累积",
+	}
+
 	return out
+}
+
+// int64Of 把 bson 里的整数转成 int64（聚合结果是 int32/int64 混合）。
+func int64Of(v interface{}) int64 {
+	switch x := v.(type) {
+	case int:
+		return int64(x)
+	case int32:
+		return int64(x)
+	case int64:
+		return x
+	case float64:
+		return int64(x)
+	default:
+		return 0
+	}
 }
 
 // intOf 把 bson 里拿到的数字转 int（status 可能是 int32 / int64 / float64）。

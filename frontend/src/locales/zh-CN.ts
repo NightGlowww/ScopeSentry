@@ -2482,6 +2482,8 @@ export default {
     depDisconnected: '断连 {error}',
     depOk: '正常 {latency}ms',
     autoRefreshHint: '每 15 秒自动刷新',
+    uniqTitle: '数据唯一性',
+    uniqDetail: '子域共 {total} 条，其中重复多出 {extra} 条（{pct}%）',
     checkTitle: '配置自检',
     thrTitle: '测绘效率（近 24 小时）',
     thrFinished: '完成 / 失败',

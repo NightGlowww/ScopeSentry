@@ -2549,6 +2549,8 @@ export default {
     depDisconnected: 'Disconnected {error}',
     depOk: 'OK {latency}ms',
     autoRefreshHint: 'Auto-refreshes every 15 seconds',
+    uniqTitle: 'Uniqueness',
+    uniqDetail: '{total} subdomains, {extra} duplicated rows ({pct}%)',
     checkTitle: 'Configuration self-check',
     thrTitle: 'Scanning throughput (last 24h)',
     thrFinished: 'Finished / failed',
