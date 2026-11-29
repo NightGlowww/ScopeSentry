@@ -193,3 +193,18 @@
 
 线上复核：列表接口对 `map-auto-1795964415-2` 返回 `reconcileNote`；页面上该行显示
 `Closed by watchdog (hover for reason)`，悬停 title 就是原文。
+## 隔离区批量处置 + 一次「key 名撞车」的 i18n 事故（2026-11-30）
+
+隔离区 85 条候选，逐条点太慢。表格加选择列，选中后出现批量工具栏：批量放回看板 / 批量忽略 / 批量待复核，
+每个都二次确认，回执报「已处置 N 条」（按真实改到的条数，不是请求条数）。复用同一 triage 接口，单次上限 100，与 MCP 一致。
+
+线上实测：勾选 2 条 → 工具栏显示 `2 selected` → 点「Ignore selected」→ 确认框「Mark 2 selected record(s) as ignored?」
+→ 行数 9→7、total 7、提示 `2 record(s) updated`、选中态清空；后台 `reopen` 复位后回到 9/0，数据回到改前状态。
+
+**顺手记一个自己造的坑**：三语词条插入时我用「`batchDone` 这个名字是否已存在」做幂等判断，
+而 `batchDone` 在别的命名空间里本来就有 —— 判断为「已存在」，于是 8 个 key 一条都没插进去。
+`i18n_keys` 门禁当场抓到（`MISS vulQuarantine.batchDone <- views/AssetInsight/Quarantine.vue`），
+连带 `unit_tests` 里的键位一致性用例也红了。
+
+正确做法：**按块定位**（找到 `vulQuarantine: {` 到它的 `},` 之间），再判断块内有没有目标 key；
+而不是在全文件里按 key 名查重——键名在不同命名空间重复是正常的。
