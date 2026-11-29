@@ -235,21 +235,32 @@ func (r *repository) PushTaskInfoList(ctx context.Context, id string, targetList
 }
 
 func (r *repository) FindTemplateByID(ctx context.Context, id string) (*models.ScanTemplate, error) {
-	objectID, err := primitive.ObjectIDFromHex(id)
-	if err != nil {
-		return nil, fmt.Errorf("invalid ObjectID: %w", err)
+	// 模板既可以用 ObjectID 引用（界面下拉传的是 _id），也可以按名字引用。
+	//
+	// 2026-11-29 实测：用 API 建任务时传 template="default"（名字）会走到
+	// primitive.ObjectIDFromHex("default") 失败 → CreateTaskScan 报
+	// "invalid ObjectID"，任务入库后永远不派发、状态停在待开始，界面上却显示「创建成功」。
+	// 名字是最自然的引用方式（MCP / ARTEX 那边只会知道名字），所以这里按「先 ID 后名字」兜底。
+	if objectID, oerr := primitive.ObjectIDFromHex(id); oerr == nil {
+		var result models.ScanTemplate
+		err := r.db.Collection("ScanTemplates").FindOne(ctx, bson.M{"_id": objectID}).Decode(&result)
+		if err == nil {
+			return &result, nil
+		}
+		if err != mongo.ErrNoDocuments {
+			return nil, fmt.Errorf("failed to find template: %w", err)
+		}
 	}
 
-	var result models.ScanTemplate
-	err = r.db.Collection("ScanTemplates").FindOne(ctx, bson.M{"_id": objectID}).Decode(&result)
+	var byName models.ScanTemplate
+	err := r.db.Collection("ScanTemplates").FindOne(ctx, bson.M{"name": id}).Decode(&byName)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, nil // 没找到返回 nil
 		}
-		return nil, fmt.Errorf("failed to find template: %w", err)
+		return nil, fmt.Errorf("failed to find template by name: %w", err)
 	}
-
-	return &result, nil
+	return &byName, nil
 }
 
 // GetCollectionCursor 获取集合游标

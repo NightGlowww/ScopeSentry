@@ -240,6 +240,16 @@ func (s *service) createScan(ctx context.Context, task models.Task, id string, s
 		}
 	}
 
+	// 没解析出任何节点就直接失败，不要静默成功。
+	//
+	// 2026-11-29 实测：用 API 建任务（allNode=true、node 为空）时，如果这一刻没拿到节点列表，
+	// 下面的派发循环根本不会执行，函数却照样返回 nil 并打一条 "CreateTaskScan success" ——
+	// 任务留在库里 status=0，界面上看着「建好了」，实际上从来没进过任何队列。
+	// 这类「假成功」比报错难查得多，所以在这里直接返回错误，让创建接口把原因说出来。
+	if len(task.Node) == 0 {
+		return 0, fmt.Errorf("没有可用节点，任务未派发：allNode=%v node=%v（请检查节点是否在线）", task.AllNode, task.Node)
+	}
+
 	// 如果是暂停之后再开始的，则不需要删除缓存和填入目标
 	if !stopToStart {
 		// 删除缓存
