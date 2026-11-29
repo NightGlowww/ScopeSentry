@@ -32,7 +32,7 @@ WRITE_ROUNDTRIP = {
     'delete_scan_policies': '上一条的清理步：按 id 删除后 REST 列表归零（效果已复核）',
     # 2026-11-30 新增的写面闭环工具：delete_projects 走完整往返，delete_scan_templates 只验了拒绝分支。
     'delete_projects': '建 ci-rt-prj-* 临时项目 → list_projects 可见 → delete_projects(默认不删资产) → 列表归零（线上实测 2026-11-30）',
-    'delete_scan_templates': '不存在的 id 返回「模板不存在」（拒绝分支已测）；正向 create→delete 需要完整模板载荷，尚未跑通',
+    'delete_scan_templates': 'clone deep-dirscan（template_json 路径）与 modules+null parameters 路径各建一次 ci-rt-tpl-* → list 可见 → 删除 → 列表归零（2026-11-30 两条路径都实测）',
     'set_port_dict_entry': '新增 ci-rt 条目 → 条数 3→4、值回读 12345 → 按 id 删除 → 回到 3 条',
     'delete_port_dict_entries': '上一条的清理步：confirm=true 按 id 删除后条数回到原值',
     'set_sensitive_rule_state': '规则 state True→False→True，列表回读每步都对得上',

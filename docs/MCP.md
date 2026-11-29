@@ -311,3 +311,29 @@ delete_scan_templates
 现在先逐个 `GetProjectContent` 确认存在，一条都没有就报「项目不存在」——和 `delete_scan_policies` 的口径一致。
 
 门禁：`VERIFY_ALL=PASS`（mcp_scope_drift 103/103、mcp_closure 0 未归类、mcp_param_audit 0 未点名、mcp_smoke 48/48）。
+### 模板可克隆性：schema 把真实模板挡在门外（2026-11-30 续）
+
+上一段记录「`create_scan_template` 正向路径没跑通」，这轮挖到根因并修掉：
+
+```
+生产 9 个模板、126 个 Parameters 模块项里有 7 个是 null（某模块没配参数就是这个形状）
+原类型 map[string]map[string]string → 生成的 schema 是 additionalProperties: {type: object}
+传 {"PassiveScan": null} 直接在校验层被打回：
+  validating /properties/parameters/additionalProperties: type: <invalid reflect.Value> has type "null"
+```
+
+中途踩的第二个坑：把类型换成 `map[string]json.RawMessage`（想“宽松点”）反而更严——
+mcp-go 把 RawMessage 当成 `[]byte`，生成的 schema 变成 `additionalProperties: {type: [null,array], items: integer}`，
+传对象立刻报类型错。**RawMessage 在 jsonschema 生成里等于字节数组，不是“任意 JSON”。**
+
+最终改法：`Parameters map[string]any` + 手写转换（map → map[string]string，null 跳过，字符串则按 JSON 解），
+生成出来的 schema 是 `additionalProperties: true`。
+
+验收（两条路径都走到删除）：
+
+```
+A. template_json 路径：拿现有 deep-dirscan 全量 JSON 改名 → create → id 6b0c459a… → list 可见 → delete → 归零
+B. modules + 带 null 的 parameters 路径：11 个模块 + PassiveScan=null → create → id 6b0c460a… → list 可见 → delete → 归零
+```
+
+`delete_scan_templates` 至此不再是「只有拒绝分支」，两条创建路径都跑完了 create→list→delete→归零。
