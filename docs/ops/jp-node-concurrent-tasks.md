@@ -662,3 +662,31 @@ backups | OK | count=2 newest=backup-20261128-044042.tar.gz age=45h total=6.5GB
 
 **按当前状态，这条会在 5 天后自然变红**——因为它等的是一份不会再来的备份。那不是误报，是真话。
 要不要加计划备份（每份 ~3.4GB，当前磁盘剩余 48.8%）是运维决策，留给 operator 定。
+## 定时任务：`next_run_time` 一直是零值（2026-11-30）
+
+翻库时看到 `scheduled` 集合里三件事：`github_intel_tick`（每分钟）、`Page Monitoring`（每日 16:00Z）、`deduplication`（`0 */3 * * *`）。
+前两条有正常的 `last_run_time` / `next_run_time`，而 `deduplication` 是：
+
+```
+created_at=2026-11-29T18:25Z   last_run_time=0001-01-01   next_run_time=0001-01-01
+```
+
+根因：`executeJob` 只在**跑过一次之后**才写这两个时间；`AddJob` 插库时根本不写 `next_run_time`。
+于是任何读这个字段的地方（配置页、运维巡检、外部告警）都会得出「这个任务永远不会跑」——而它其实排上了。
+
+修法：`AddJob` / `UpdateJob` 在 `scheduler.Cron(...)` 成功后，立刻用 `schedJob.NextRun()` 回写一次；
+`executeJob` 保持原样（它写的是「本次之后的下一跳」，语义正确）。
+
+线上验证：重新保存去重配置后，库里 `next_run_time` 变成未来的具体时刻（本地 03:00，即 `0 */3` 的下一跳）。
+
+### 新哨兵 `scheduled_jobs`
+
+```
+scheduled_jobs | OK | jobs=3 overdue=0 unscheduled=0 next=11-30 02:33
+```
+
+- `unscheduled`：`next_run_time` 是零值 —— 说明没排进调度器；
+- `overdue`：`next_run_time` 早于现在 5 分钟以上 —— 说明调度器停了或 job 丢了；
+- detail 带最近的 `next` 时间与前几个异常 job 名。
+
+这条与 `backups` 一样，属于「看起来在跑、其实没跑」那类问题：修完一次不等于以后不会坏，得有哨兵盯着。
