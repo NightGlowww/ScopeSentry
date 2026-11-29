@@ -91,6 +91,8 @@ gate task_projection python3 scripts/ci/task_projection_fields.py
 gate vuln_fields   python3 scripts/ci/vuln_field_exposure.py
 # 文档里的工具数必须等于代码：文档说谎会让 Agent 漏掉一半能力（110 vs 49 的实测）
 gate docs_count    python3 scripts/ci/docs_tool_count.py
+# 产出报告字段契约：UI / MCP / 运维脚本都在读它，字段被删或改名必须失败
+gate quality_contract python3 scripts/ci/quality_contract.py
 # 死代码：包级函数零引用必须删掉或登记原因（「写好了没人调」是这轮挖出三处断链的共同形态）
 gate dead_code    python3 scripts/ci/dead_code.py
 # 死样式：表格 formatter 的 vnode 不带 scope 标记，写进 <style scoped> 的单元格类名永远匹配不到

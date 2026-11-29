@@ -24,6 +24,8 @@ const getQualityReportToolDesc = `产出质量与吞吐看板，对应 GET /api/
 - vulnerabilities: { total, new24h, byLevel24h, byLevelAll }
 - quarantine: { total, byReason, topTemplates }（自动核验挡下的候选）
 - evidence: { details, withRequest, withResponse }（请求/响应原文完整度）
+- uniqueness: { subdomainTotal, duplicateGroups, duplicateExtra, duplicatePct }
+  同一 host 每次扫描 IP 变了就新插一条 → 子域总数会虚高；这里给出重复率（只测量，不删数据）
 - llm: { confirmed, needsHuman, rejected, unjudged }
 - alerts: 当前活跃的断流告警（watchdog 写入）`
 
