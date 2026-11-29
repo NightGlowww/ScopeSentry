@@ -492,3 +492,26 @@ status=1 的任务 6 条，节点 runningTasks 集合只有 3 条 —— 列表�
 
 `task_throughput.py` 已经把这两个数一起打出来，但任务列表页还没有用 running set 校正。
 正确做法：列表里 status=1 且不在任何节点 running set 里的行，按「排队中」渲染（UI 已有 `queued` 分支）。
+### 「运行中」不再虚高：用节点 runningTasks 集合校正列表
+
+上一段发现的语义缺口：`/api/task/start` 恢复任务时立刻把 status 置 1，而节点要等队列轮到才真正开跑，
+列表于是把还在排队的任务显示成「运行中」。
+
+改法（后端一处，前端零改动）：
+
+```
+repositories/task: NodeRunningIDs(ctx) 扫 node:*:runningTasks 集合，拿到「真在跑」的 id
+services/task:     列表里 status=1 且不在集合里、却仍在 NodeTask:<node> 列表里的行 → Queued=true + QueuePos
+                   集合为空（节点没上报）时不动，避免把真在跑的任务误标成排队
+前端 Task.vue:     已有 (status===1||status===0) && queued 分支 → 显示「排队中（前 N 个）」+ ETA
+```
+
+验收（部署 2.0.410，SMOKE_RESULT=PASS 之后）：
+
+```
+恢复 huntdeck-intigriti-atolls-...-175625（progress 81）后立刻查 /api/task：
+  status=1 queued=True pos=17   ← 不在 running set 里，如实报排队中
+同时刻 running set 里仍是 3 条真在跑的 id，其它 status=1 行没有 queued 字段
+```
+
+这条修正和吞吐脚本是配套的：脚本里「运行中 6 / 运行中集合 3」的矛盾，现在列表页也会如实分开展示。
