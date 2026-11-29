@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/Autumn-27/ScopeSentry/internal/services/assetcollapse"
+	subdomainsvc "github.com/Autumn-27/ScopeSentry/internal/services/assets/subdomain"
 	confSvc "github.com/Autumn-27/ScopeSentry/internal/services/configuration"
 	"github.com/Autumn-27/ScopeSentry/internal/services/intel/versionprobe"
 	"github.com/Autumn-27/ScopeSentry/internal/services/intelfeed"
@@ -193,6 +194,44 @@ func main() {
 		}
 		if scanned > 0 {
 			logger.Info(fmt.Sprintf("backfilled heavyModules for %d finished task(s), %d heavy", scanned, heavy))
+		}
+	}()
+
+	// 泛解析伪资产打标（一次性、幂等）：资产表 96% 集中在 7 个根域（myconnect 5.7 万、
+	// getdelta 4.7 万、coinmarketcap 2.1 万……），每个「发现」出来的伪子域都会被当成扫描目标
+	// 走完整流水线 —— 这是队列排不完的主因，比调线程和并发影响大一个数量级。
+	// 只打 wildcard 标签、不动数据；标记写进 meta 集合，跑过就不再查 DNS。
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Warn(fmt.Sprintf("wildcard sweep panic: %v", r))
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		svc := subdomainsvc.NewWildcardService()
+		done, err := svc.SweepDone(ctx)
+		if err != nil {
+			logger.Warn("wildcard sweep: read flag failed", zap.Error(err))
+			return
+		}
+		if done {
+			return
+		}
+		rep, err := svc.Sweep(ctx, 50, 100, 4)
+		if err != nil {
+			logger.Warn("wildcard sweep failed", zap.Error(err))
+			return
+		}
+		logger.Info("wildcard sweep done",
+			zap.Int("rootsProbed", rep.RootsProbed),
+			zap.Int("wildcardRoots", rep.WildcardRoots),
+			zap.Int64("taggedHosts", rep.TaggedHosts),
+			zap.Int64("totalTagged", rep.TotalTagged),
+			zap.Int64("durationMs", rep.DurationMS),
+			zap.Strings("samples", rep.Samples))
+		if err := svc.MarkSweepDone(ctx); err != nil {
+			logger.Warn("wildcard sweep: mark done failed", zap.Error(err))
 		}
 	}()
 
