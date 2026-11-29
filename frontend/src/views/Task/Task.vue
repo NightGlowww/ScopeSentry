@@ -272,6 +272,20 @@ const taskColums = reactive<TableColumn[]>([
           h('div', { class: 'task-progress-sub is-fail' }, failReason)
         ])
       }
+      // 巡检收尾的任务带 reconcileNote（例如逐目标 100% 但节点没回报完成）。
+      // 不显示的话，用户看到「已完成」不知道它是被巡检收的尾；
+      // 也不能套失败样式——它确实跑完了，颜色说反话比不显示更糟。
+      const reconcileNote = (row.reconcileNote as string) || ''
+      if (row.status === 3 && reconcileNote) {
+        return h('div', { class: 'task-progress-cell' }, [
+          bar,
+          h(
+            'div',
+            { class: 'task-progress-sub', title: reconcileNote },
+            t('task.reconciledHint')
+          )
+        ])
+      }
       const cmdFail = (row.cmdFail as number) || 0
       const failLine =
         cmdFail > 0

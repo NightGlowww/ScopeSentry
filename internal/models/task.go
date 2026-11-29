@@ -93,6 +93,10 @@ type Task struct {
 	QueuedHeavy bool `bson:"-" json:"queuedHeavy,omitempty"`
 	// FailReason 失败原因：巡检判定失败时写入，界面直接显示（否则只看到「失败」两个字）
 	FailReason string `bson:"failReason,omitempty" json:"failReason,omitempty"`
+	// ReconcileNote 巡检收尾说明：任务跑到 100% 但没等到节点完成回执时，
+	// 按完成收尾（status=3）并留下这句话。不暴露出来的话，用户看到「已完成」
+	// 却不知道它是被巡检收的尾、最后的进度停在哪（2026-11-30）。
+	ReconcileNote string `bson:"reconcileNote,omitempty" json:"reconcileNote,omitempty"`
 	// FailCode / FailParams 是同一句话的机器可读形态。
 	// 原因：failReason 是 Go 侧拼出来的中文句子，英文界面里直接显示就是一行中文。
 	// 有了 code + params，前端就能按当前语言渲染，句子还能保持和后端一致的措辞。

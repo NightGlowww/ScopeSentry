@@ -1334,6 +1334,7 @@ export default {
     delURL: '删除URL',
     retest: '重新测试',
     interruptedHint: '已中断 · 需重跑',
+    reconciledHint: '由巡检收尾（悬停看原因）',
     interruptedTip: '任务不在任何节点队列里：巡检把它回退成待开始后没有重新派发，需要手动重试',
     delTask: '删除任务',
     delAsset: '同时删除资产:',

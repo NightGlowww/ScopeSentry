@@ -1351,6 +1351,7 @@ export default {
     delURL: 'URL 삭제',
     retest: '재검사',
     interruptedHint: '중단됨 · 다시 실행 필요',
+    reconciledHint: '순찰로 마감됨(사유는 마우스를 올려 확인)',
     interruptedTip: '어느 노드 대기열에도 없습니다. 대기로 되돌린 뒤 재배포되지 않았으니 다시 실행하세요',
     delTask: '작업 삭제',
     delAsset: '자산도 함께 삭제:',
