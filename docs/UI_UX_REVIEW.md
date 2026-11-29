@@ -301,3 +301,22 @@ DirScan 8   Vulnerability 17            Page Monitoring 4
 4 行数据（与 `vulnerability` 集合 total=4 一致）。
 
 结论：这一面没有新缺陷 —— 上一轮的修复把整个资产面都盖住了，而不是只补了两个页面。
+
+## 第 215 轮：33 条路由全量布局审计（zh-CN）
+
+`scripts/ui-audit.browser.js` 的指标在中文界面下才有意义（「删除」这类按钮按中文匹配），
+所以先把 `localStorage.lang` 切成 `zh-CN`、整页重载，再逐条路由量。33 条全量结果：
+
+```
+pageOverflow / unnamedIconControls / clippedControls
+destructiveEnabledWithoutSelection / paginationWithoutRows  →  全部 0（33/33）
+```
+
+唯一一次非零是我自己的量法错：把 wait 压到 700ms 时 `stat-finger` 还停在骨架屏（tables=0、skeleton=1），
+放宽到 1800ms 就是正常的 20 行。基线文件里记了这句，避免下次有人把它当缺陷。
+
+另一处自我纠正：我在临时脚本里把 `notFound` 判成 `/页面不存在|Page not found|404/`，
+结果 4 条路由误报成「页面不存在」—— 表里本来就有 404 状态码。原脚本只用 `/页面不存在/`，是对的。
+**判定器比被测对象更容易出错**，这类临时脚本必须和原脚本保持同一口径。
+
+基线已按本轮结果刷新（`docs/ui-audit-baseline.json`，33 条路由，zh-CN，wait=700ms）。
