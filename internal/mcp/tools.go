@@ -416,6 +416,11 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, addAssetTag)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "remove_asset_tag",
+		Description: "移除资产标签（add_asset_tag 的反操作）；资产或标签不存在时不报错",
+	}, removeAssetTag)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "list_nodes",
 		Description: "获取扫描节点列表，online_only=true 时仅返回在线节点",
 	}, listNodes)
@@ -1953,6 +1958,29 @@ func addAssetTag(ctx context.Context, _ *mcp.CallToolRequest, input addAssetTagI
 		return errorResult("添加标签失败", err)
 	}
 	return jsonToolResult(ginH{"ok": true, "assetType": index, "id": input.ID, "tag": input.Tag})
+}
+
+// removeAssetTag 移除资产标签（add_asset_tag 的反操作）。
+//
+// 后端 services/assets/common 早就有 DeleteTag，MCP 却只暴露了「加」没有「删」——
+// Agent 给资产打错标签后无法撤销，只能去界面点（2026-11-30 写面闭环审计发现）。
+func removeAssetTag(ctx context.Context, _ *mcp.CallToolRequest, input addAssetTagInput) (*mcp.CallToolResult, any, error) {
+	index, err := normalizeAssetIndex(input.AssetType)
+	if err != nil {
+		return errorResult(err.Error(), nil)
+	}
+	if input.ID == "" || input.Tag == "" {
+		return errorResult("id 和 tag 不能为空", nil)
+	}
+	c := ginContext(ctx)
+	req := &models.TagRequest{Type: index, ID: input.ID, Tag: input.Tag}
+	if err := d.commonService.DeleteTag(c, req); err != nil {
+		if strings.Contains(err.Error(), "no documents in result") {
+			return errorResult(fmt.Sprintf("%s 不存在: %s", index, input.ID), nil)
+		}
+		return errorResult("移除标签失败", err)
+	}
+	return jsonToolResult(ginH{"ok": true, "assetType": index, "id": input.ID, "tag": input.Tag, "removed": true})
 }
 
 type listNodesInput struct {
