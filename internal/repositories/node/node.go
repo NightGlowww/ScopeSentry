@@ -43,24 +43,47 @@ type Repository interface {
 	MemPeaks(ctx context.Context) map[string][2]float64
 	// MemHighMinutes 每个节点连续高压（≥90%）的分钟数
 	MemHighMinutes(ctx context.Context) map[string]int
-	// NodeRuntime 节点此刻在跑哪个任务的哪个模块、多久没产出
+	// NodeRuntime 节点此刻在跑哪个任务的哪个模块、多久没产出（并发时取第一个，兼容旧调用）
 	NodeRuntime(ctx context.Context, name string) models.NodeRuntime
+	// NodeRuntimes 节点此刻并行在跑的全部任务（集合里有几个就有几个）
+	NodeRuntimes(ctx context.Context, name string) []models.NodeRuntime
 }
 
 // runtimeIdle 一遍读出「模块 + 目标 + 模块开始时间 + 最近一次进度写入」。
 // 只认 <module>_start 且没有对应 _end 的模块：有 _end 说明已跑完，不是「卡在」它。
 func (r *repository) NodeRuntime(ctx context.Context, name string) models.NodeRuntime {
-	var out models.NodeRuntime
-	if r.redisClient == nil {
-		return out
+	rts := r.NodeRuntimes(ctx, name)
+	if len(rts) == 0 {
+		return models.NodeRuntime{}
 	}
-	// 并发任务时一个节点有多个运行中 id：取集合里的第一个用于展示，
-	// 只看单值键会漏掉被覆盖的那个任务（2026-11-29）。
+	return rts[0]
+}
+
+// NodeRuntimes 逐个运行中 id 算运行态。
+//
+// 并发节点上「在跑什么」本来就是一个列表，只答一个等于给运维半个真相
+// （2026-11-29：节点跑 2 个任务，列表页与 MCP 都只报 1 个）。
+func (r *repository) NodeRuntimes(ctx context.Context, name string) []models.NodeRuntime {
+	if r.redisClient == nil {
+		return nil
+	}
 	ids := nodetasks.IDsOf(ctx, r.redisClient, name)
 	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]models.NodeRuntime, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, r.runtimeOfID(ctx, id))
+	}
+	return out
+}
+
+// runtimeOfID 单个任务的运行态。
+func (r *repository) runtimeOfID(ctx context.Context, id string) models.NodeRuntime {
+	var out models.NodeRuntime
+	if r.redisClient == nil || id == "" {
 		return out
 	}
-	id := ids[0]
 	out.TaskID = id
 	out.TaskName = r.taskName(ctx, id)
 

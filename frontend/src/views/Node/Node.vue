@@ -118,10 +118,33 @@ const nodeColums = reactive<TableColumn[]>([
       const head = mod ? t('node.currentTaskModule', { module: mod, target: tgt }) : tgt
       const sub = [head, elapsed].filter(Boolean).join(' · ')
       const longRunning = sinceMin >= 480
-      return h('div', { class: 'node-task-cell', title: t('node.currentTaskHint') }, [
+      // 并发节点上「在跑什么」是列表：currentTasks 才是权威，单值字段只报第一个。
+      // 只显示第一个会让运维以为节点没吃饱，转头去乱调并发（2026-11-29 实测 2 个任务只报 1 个）。
+      const tasks: Recordable[] = Array.isArray(row.currentTasks) ? row.currentTasks : []
+      const extraTasks = tasks.length > 1 ? tasks.slice(1) : []
+      const extraTitle = extraTasks
+        .map((one: Recordable) => {
+          const parts = [String(one.name || one.id || '')]
+          if (one.module) parts.push(String(one.module))
+          if (one.target) parts.push(String(one.target))
+          if (Number(one.idleMinutes) >= 1) parts.push(t('node.currentTaskIdle', { n: Number(one.idleMinutes) }))
+          return parts.filter(Boolean).join(' · ')
+        })
+        .join('\n')
+      return h(
+        'div',
+        { class: 'node-task-cell', title: extraTitle ? t('node.currentTaskHint') + '\n' + extraTitle : t('node.currentTaskHint') },
+        [
         tag,
         // 列宽有限，任务名基本都会被省略：把完整名字挂到 title 上，鼠标停一下就能看到
         h('div', { class: 'node-task-name', title: name }, name),
+        extraTasks.length
+          ? h(
+              ElTag,
+              { size: 'small', effect: 'plain', type: 'info', title: extraTitle },
+              () => t('node.currentTaskMore', { n: extraTasks.length })
+            )
+          : null,
         sub
           ? h('div', { class: longRunning ? 'node-task-sub is-long' : 'node-task-sub', title: sub }, sub)
           : null,
@@ -136,7 +159,8 @@ const nodeColums = reactive<TableColumn[]>([
               () => t('node.currentTaskIdle', { n: idle })
             )
           : null
-      ])
+        ]
+      )
     }
   },
   {

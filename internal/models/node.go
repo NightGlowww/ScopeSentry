@@ -44,6 +44,12 @@ type NodeData struct {
 	// 前者一切正常，后者就是队列不动的原因。这个数以前只有 Redis 里能看，
 	// 界面上只能凭 currentSince 自己算，而节点与服务器时区不一致时算出来是负的。
 	CurrentSinceMinutes int `json:"currentSinceMinutes"`
+	// CurrentTasks 本节点此刻并行在跑的全部任务（按 id 去重，顺序不稳定）。
+	//
+	// 2026-11-29：节点开了常并发（MAX_TASKS>1）之后，上面几个单值字段只能报一个，
+	// 第二个任务在接口层直接消失 —— 界面看着「只跑一个」，MCP list_nodes 同样少报，
+	// 运维据此判断「节点没吃饱」就会去乱调并发。单个字段保留兼容，数组是权威。
+	CurrentTasks []NodeRunningTask `json:"currentTasks,omitempty"`
 	// IdleMinutes 当前任务最近一次进度写入距今多少分钟（无任务或未开始写进度为 0）
 	IdleMinutes int `json:"idleMinutes"`
 	// Stalled 超过巡检阈值仍无进度：节点该重启了（阈值与 watchdog 同一口径）
@@ -82,6 +88,18 @@ type NodeData struct {
 	// 被写成「轻任务 1 条」，而 ETA 里它其实走的是 unknown 兜底（2026-11-29 线上实测
 	// 「heavy 4 x 779 min · light 1 x ...」）。三个数分开给，界面才不会张冠李戴。
 	QueueUnknown int `json:"queueUnknown"`
+}
+
+// NodeRunningTask 节点上并行在跑的一个任务。
+type NodeRunningTask struct {
+	ID      string `json:"id"`
+	Name    string `json:"name,omitempty"`
+	Module  string `json:"module,omitempty"`
+	Target  string `json:"target,omitempty"`
+	Since   string `json:"since,omitempty"`
+	// SinceMinutes / IdleMinutes 与单值字段同口径：一个是模块跑了多久，一个是多久没产出。
+	SinceMinutes int `json:"sinceMinutes"`
+	IdleMinutes  int `json:"idleMinutes"`
 }
 
 type Message struct {

@@ -229,6 +229,22 @@ def main():
                '轻任务中位有值就必须有样本支撑',
                'min=%s samples=%s' % (n0.get('queueLightAvgMin'), n0.get('queueLightSamples')))
 
+        # 12b: 并发契约。节点能同时跑多个任务之后，只报一个 currentTaskId 等于少报，
+        # 运维据此判断「节点没吃饱」就会去乱调并发（2026-11-29 生产实测 2 个任务只报 1 个）。
+        tasks = n0.get('currentTasks')
+        if n0.get('currentTaskId'):
+            ok(isinstance(tasks, list) and len(tasks) >= 1,
+               '有在跑任务时必须给 currentTasks 列表',
+               json.dumps(n0)[:200])
+            if isinstance(tasks, list) and tasks:
+                ok(all(isinstance(x, dict) and x.get('id') for x in tasks),
+                   'currentTasks 每条都要有 id', json.dumps(tasks)[:200])
+                ok(any(x.get('id') == n0.get('currentTaskId') for x in tasks if isinstance(x, dict)),
+                   'currentTaskId 必须在 currentTasks 里（单值字段与列表同源）',
+                   'id=%s tasks=%s' % (n0.get('currentTaskId'), json.dumps(tasks)[:160]))
+                ok(all((x.get('idleMinutes') or 0) >= 0 for x in tasks if isinstance(x, dict)),
+                   'currentTasks 的 idleMinutes 不能为负', json.dumps(tasks)[:160])
+
     # 12: 墙钟 vs 扫描时间：两者必须自洽（sampled=false 时 scan+idle≈wall）
     d13, err = call('list_tasks', {'pageIndex': 1, 'pageSize': 10})
     if ok(d13 is not None, 'list_tasks 返回 JSON（墙钟契约）', err or ''):

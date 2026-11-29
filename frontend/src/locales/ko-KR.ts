@@ -1118,6 +1118,7 @@ export default {
     currentTaskModule: '{module} · {target}',
     currentTaskNone: '유휴',
     currentTaskHint: '이 노드가 지금 실행 중인 모듈과 대상입니다. "산출 없음"은 마지막 진행 기록 이후 경과 시간입니다.',
+    currentTaskMore: '추가로 {n}개 작업 실행 중',
     elapsedMinutes: '{n}분째',
     elapsedHours: '{n}시간째',
     stalledBanner:

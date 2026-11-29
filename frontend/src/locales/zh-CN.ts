@@ -1107,6 +1107,7 @@ export default {
     elapsedHours: '已 {n} 小时',
     currentTaskNone: '空闲',
     currentTaskHint: '节点此刻在跑的模块和目标；「无产出」指这个任务多久没写进度',
+    currentTaskMore: '另有 {n} 个任务在跑',
     stalledBanner:
       '节点 {name} 的当前任务已 {n} 分钟没有产出（{module}），队列 {queue} 个任务在等它结束。这个任务八成卡住了，重启节点才能让队列流动。',
     stalledAction: '重启该节点',

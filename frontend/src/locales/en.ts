@@ -1140,6 +1140,7 @@ export default {
     elapsedHours: '{n} h',
     currentTaskNone: 'Idle',
     currentTaskHint: 'The module and target this node is running now; "no output" is how long since it last wrote progress',
+    currentTaskMore: '{n} more task(s) running',
     stalledBanner:
       'Node {name} has produced nothing for {n} minutes ({module}) while {queue} tasks wait behind it. The task is most likely stuck; restarting the node is what unblocks the queue.',
     stalledAction: 'Restart node',

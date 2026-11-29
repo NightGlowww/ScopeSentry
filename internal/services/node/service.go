@@ -223,8 +223,12 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 		}
 		// 「此刻在跑什么、多久没产出」：队列不动的根因就在这里。
 		// 阈值与巡检共用 StalledAfterMinutes()，避免界面说卡住、巡检判正常。
-		rt := s.nodeRepo.NodeRuntime(ctx, nodeData.Name)
-		if rt.TaskID != "" {
+		// 并发节点上「在跑什么」是列表：单值字段只报第一个（兼容），currentTasks 报全量。
+		// 卡死判定取最「不活跃」的那个：只要有一个任务没进度，就该报警，
+		// 而不是被另一个正常推进的任务掩过去（这正是 11-29 队列卡住的那次）。
+		rts := s.nodeRepo.NodeRuntimes(ctx, nodeData.Name)
+		if len(rts) > 0 {
+			rt := rts[0]
 			nodeData.CurrentTaskID = rt.TaskID
 			nodeData.CurrentTaskName = rt.TaskName
 			nodeData.CurrentModule = rt.Module
@@ -233,6 +237,18 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 			nodeData.CurrentSinceMinutes = rt.SinceMinutes
 			nodeData.IdleMinutes = rt.IdleMinutes
 			nodeData.Stalled = rt.IdleMinutes >= watchdog.StalledAfterMinutes()
+			for _, one := range rts {
+				nodeData.CurrentTasks = append(nodeData.CurrentTasks, models.NodeRunningTask{
+					ID: one.TaskID, Name: one.TaskName, Module: one.Module, Target: one.Target,
+					Since: one.Since, SinceMinutes: one.SinceMinutes, IdleMinutes: one.IdleMinutes,
+				})
+				if one.IdleMinutes > nodeData.IdleMinutes {
+					nodeData.IdleMinutes = one.IdleMinutes
+				}
+				if one.IdleMinutes >= watchdog.StalledAfterMinutes() {
+					nodeData.Stalled = true
+				}
+			}
 		}
 		result = append(result, nodeData)
 	}
