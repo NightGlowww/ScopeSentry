@@ -1334,9 +1334,9 @@ type createScanTemplateInput struct {
 	// 用 RawMessage 而不是 map[string]map[string]string：真实模板的 Parameters 里存在 null 模块
 	// （生产 9 个模板 126 个模块项里有 7 个 null），结构化类型会在 schema 校验阶段就把请求打回，
 	// 报错还是 `additionalProperties has type "null"` —— 调用方根本看不出该怎么改（2026-11-30）。
-	Parameters   map[string]json.RawMessage `json:"parameters,omitempty" jsonschema:"可选，覆盖插件运行参数。结构为 模块名->插件hash->参数字符串；某个模块可以传 null 表示不覆盖。不提供时自动使用插件默认参数"`
-	VulList      []string                   `json:"vullist,omitempty" jsonschema:"可选，nuclei POC 模板 ID 列表，仅 VulnerabilityScan 使用 nuclei 时有效"`
-	TemplateJSON string                     `json:"template_json,omitempty" jsonschema:"可选，完整 ScanTemplate JSON。提供时优先于 modules，用于高级自定义"`
+	Parameters   map[string]any `json:"parameters,omitempty" jsonschema:"可选，覆盖插件运行参数。结构为 模块名->插件hash->参数字符串；某个模块可以传 null 表示不覆盖。不提供时自动使用插件默认参数"`
+	VulList      []string       `json:"vullist,omitempty" jsonschema:"可选，nuclei POC 模板 ID 列表，仅 VulnerabilityScan 使用 nuclei 时有效"`
+	TemplateJSON string         `json:"template_json,omitempty" jsonschema:"可选，完整 ScanTemplate JSON。提供时优先于 modules，用于高级自定义"`
 }
 
 func createScanTemplate(ctx context.Context, _ *mcp.CallToolRequest, input createScanTemplateInput) (*mcp.CallToolResult, any, error) {
@@ -1391,14 +1391,28 @@ func buildTemplateFromModules(ctx context.Context, input createScanTemplateInput
 	// 先把调用方的参数覆盖按模块解出来；null 模块直接跳过（真实模板里常见，见字段注释）。
 	override := map[string]map[string]string{}
 	for module, raw := range input.Parameters {
-		if len(raw) == 0 || string(raw) == "null" {
+		if raw == nil {
 			continue
 		}
-		m := map[string]string{}
-		if err := json.Unmarshal(raw, &m); err != nil {
-			return nil, fmt.Errorf("参数覆盖格式无效（模块 %s）：%v", module, err)
+		switch v := raw.(type) {
+		case map[string]any:
+			m := map[string]string{}
+			for k, val := range v {
+				if val == nil {
+					continue
+				}
+				m[k] = fmt.Sprint(val)
+			}
+			override[module] = m
+		case string:
+			m := map[string]string{}
+			if err := json.Unmarshal([]byte(v), &m); err != nil {
+				return nil, fmt.Errorf("参数覆盖格式无效（模块 %s）：%v", module, err)
+			}
+			override[module] = m
+		default:
+			return nil, fmt.Errorf("参数覆盖格式无效（模块 %s）：期望 插件hash->参数 的对象", module)
 		}
-		override[module] = m
 	}
 
 	for module, hashes := range input.Modules {
