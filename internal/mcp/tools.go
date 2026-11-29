@@ -780,6 +780,11 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, createAssetScope)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "delete_asset_scopes",
+		Description: "批量删除资产地契（create_asset_scope 的反操作），需要 confirm=true",
+	}, deleteAssetScopes)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "create_icp_task",
 		Description: createICPTaskToolDesc,
 	}, createICPTask)
@@ -3650,6 +3655,37 @@ type createAssetScopeInput struct {
 	GroupID   string `json:"groupId,omitempty" jsonschema:"归属集团 ObjectID（list_asset_groups 的 id）；留空表示未分组。不接受 unassigned / 0 这类只读过滤标记"`
 }
 
+type deleteAssetScopesInput struct {
+	IDs     []string `json:"ids" jsonschema:"地契 id 列表，必填"`
+	Confirm bool     `json:"confirm" jsonschema:"破坏性操作，必须传 true 才会执行"`
+}
+
+// deleteAssetScopes 批量删除资产地契（create_asset_scope 的反操作）。
+//
+// 后端 assetgroup.DeleteScopes 早就有，MCP 只暴露了「建地契」和「删集团」——
+// 建出来的地契只能去界面删（2026-11-30 写面闭环审计）。
+func deleteAssetScopes(ctx context.Context, _ *mcp.CallToolRequest, input deleteAssetScopesInput) (*mcp.CallToolResult, any, error) {
+	if d.assetGroupService == nil {
+		return errorResult("资产组服务未初始化", nil)
+	}
+	// confirm 先判：缺 confirm 是唯一「什么都没发生」的确定性信号，
+	// 参数错误不该让调用方以为「差一点就删了」（同 delete_asset_groups）。
+	if err := mcpguard.RequireConfirm(input.Confirm, "delete_asset_scopes"); err != nil {
+		return errorResult("拒绝执行", err)
+	}
+	ids, err := mcpguard.NormalizeBatchIDs("ids", input.IDs, 50)
+	if err != nil {
+		return errorResult("参数不合法", err)
+	}
+	n, err := d.assetGroupService.DeleteScopes(ctx, ids)
+	if err != nil {
+		return errorResult("删除地契失败", err)
+	}
+	if n == 0 {
+		return errorResult("地契不存在: "+strings.Join(ids, ","), nil)
+	}
+	return jsonToolResult(ginH{"ok": true, "deleted": n})
+}
 func createAssetScope(ctx context.Context, _ *mcp.CallToolRequest, input createAssetScopeInput) (*mcp.CallToolResult, any, error) {
 	if d.assetGroupService == nil {
 		return errorResult("资产组服务未初始化", nil)

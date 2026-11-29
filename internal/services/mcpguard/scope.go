@@ -182,6 +182,7 @@ var ToolScopes = map[string]string{
 	"create_asset_group":  ScopeAssetWrite,
 	"delete_asset_groups": ScopeAssetWrite,
 	"create_asset_scope":  ScopeAssetWrite,
+	"delete_asset_scopes": ScopeAssetWrite,
 	"create_icp_task":     ScopeICPWrite,
 	"stop_icp_tasks":      ScopeICPWrite,
 }

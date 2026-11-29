@@ -252,6 +252,7 @@ def main():
         ('delete_scan_policies', {'ids': [NOPE]}),
         ('delete_projects', {'ids': [NOPE]}),
         ('remove_asset_tag', {'asset_type': 'asset', 'id': NOPE, 'tag': 'ci-rt-noop'}),
+        ('delete_asset_scopes', {'ids': [NOPE], 'confirm': True}),
         ('delete_scan_templates', {'ids': [NOPE]}),
         ('delete_task', {'ids': [NOPE]}),
         # 归属补录：空 ids 与非法 id 必须在入参/服务层被拒（合法但不存在的 id 返回 updated=0 + note，
