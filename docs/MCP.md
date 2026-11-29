@@ -236,3 +236,39 @@ curl -s http://127.0.0.1:8082/mcp \
 | --- | --- | --- |
 | `get_system_info` | node:read | 版本/启动时间/运行时长/节点在线数/任务数/Mongo+Redis 连接状态，外加 `hostStats`（cpus、load1、磁盘可用字节与占比、可用内存占比）与 `hostWarnings`（disk_free_low / load_high / mem_low）。排障与主机水位检查用 |
 
+
+## MCP 只读工具面全量冒烟（2026-11-30）
+
+`mcp_output_contract.py` 只验证「关键工具的返回形状」，一个工具 schema 在、注册在、但一调就报错，
+它是发现不了的——它根本不调用。于是补了 `scripts/ci/mcp_tool_smoke.py`：
+
+```
+1. tools/list 拿全部 101 个工具；
+2. 只挑读类（list_/get_/search_/count_/preview_/describe_/query_/export_/whoami/health/status/profile），
+   带 save_/add_/create_/delete_/update_/set_/run_/start_/stop_/execute_/patch_ 的一律跳过 → 44 个；
+3. 先跑 list_tasks/list_nodes/list_dictionaries/list_pocs/list_projects/list_scan_templates/...
+   抓一批**真实 id 与名字**，按工具名映射进必填参数（否则只会收到「不能为空」，看起来全绿其实没跑到业务）；
+4. 逐个 tools/call，按 ok / needs_args / no_sample / tool_error / rpc_error 分类。
+```
+
+当前结果：
+
+```
+tools=101 只读目标=44 ok=44 needs_args=0 failed=0
+MCP_SMOKE=PASS (44/44 readonly tools)
+```
+
+已接入门禁 `scripts/ci/verify_all.sh`（有 `SS_MCP_KEY` 才跑，没凭据记 SKIP 不算失败）：
+
+```
+OK   mcp_output   MCP_OUTPUT=PASS (54 checks)
+OK   mcp_smoke    MCP_SMOKE=PASS (44/44 readonly tools)
+VERIFY_ALL=PASS
+```
+
+调试过程中踩到的三个坑（都写进脚本注释了）：
+
+1. 列表类工具返回的是 `{"list": [...]}`，不是 `{"data": ...}`，路径猜错就拿到 None，
+   然后退化成「拿占位符当 id 去调」，报出来的错像是服务端 bug（`invalid id format`），其实是harness 的错；
+2. 取首元素的辅助函数必须「遇到 list 先取 [0]，再按同一个 key 索引」，否则 `first(x,"list","id")` 会把整条对象返回；
+3. 没有真实样本时要**跳过**（记 `no_sample`），不能拿占位符硬调——否则假阳性会淹没真问题。
