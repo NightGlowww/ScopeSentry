@@ -287,15 +287,32 @@ const nodeColums = reactive<TableColumn[]>([
       const avgMin = Number(row.queueAvgMin) || 0
       const heavyMin = Number(row.queueHeavyAvgMin) || 0
       const lightMin = Number(row.queueLightAvgMin) || 0
-      const basis =
-        heavyMin > 0 && lightMin > 0
-          ? t('node.queueEtaBasisMixed', { n: v, k: heavy, heavy: heavyMin, light: lightMin })
-          : avgMin > 0
-            ? t('node.queueEtaBasisSingle', { avg: avgMin, n: v, k: heavy })
-            : ''
+      const lightTotal = Math.max(0, v - heavy)
+      // 样本不足的那一堆不能把兜底值当实测值展示（2026-11-29：轻任务池只有两条 1 分钟的
+      // 冒烟夹具，界面写「轻任务 1 分钟」，读起来像实测结论）。
+      const parts: string[] = []
+      if (heavy > 0) {
+        parts.push(
+          t('node.queueEtaHeavyLine', {
+            k: heavy,
+            min: heavyMin > 0 ? heavyMin : t('node.queueEtaUntrusted')
+          })
+        )
+      }
+      if (lightTotal > 0) {
+        parts.push(
+          t('node.queueEtaLightLine', {
+            k: lightTotal,
+            min: lightMin > 0 ? lightMin : t('node.queueEtaUntrusted')
+          })
+        )
+      }
+      if (row.queueEtaLowConfidence === true) {
+        parts.push(t('node.queueEtaLowConfidence', { avg: avgMin }))
+      }
       return h('div', { class: 'node-queue-cell' }, [
         tag,
-        h('div', { class: 'node-queue-eta', title: basis }, text)
+        h('div', { class: 'node-queue-eta', title: parts.join(' · ') }, text)
       ])
     }
   },

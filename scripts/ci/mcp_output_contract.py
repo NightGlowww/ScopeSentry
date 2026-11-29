@@ -198,6 +198,27 @@ def main():
                    '有在跑任务时必须给 currentSinceMinutes（界面靠它报「这个模块跑了多久」）',
                    json.dumps(n0)[:160])
 
+    # 13: 样本可信度契约（2026-11-29：轻任务池只有两条 1 分钟冒烟夹具，
+    #     界面把 1 分钟当实测基准展示 —— 这道断言专门防它复发）
+    if nodes:
+        n0 = nodes[0]
+        for key in ('queueHeavySamples', 'queueLightSamples'):
+            v = n0.get(key)
+            ok(isinstance(v, int) and v >= 0, '节点带 %s 且为非负整数' % key,
+               json.dumps(n0)[:200])
+        for key in ('queueHeavyAvgMin', 'queueLightAvgMin'):
+            v = n0.get(key) or 0
+            # 少于 2 分钟的任务不是扫描工作，不能成为中位基准
+            ok(v == 0 or v >= 2, '%s 不能出现 1 分钟基准（冒烟夹具）' % key,
+               '%s=%s' % (key, v))
+        ok(isinstance(n0.get('queueEtaLowConfidence'), bool),
+           '节点带 queueEtaLowConfidence（布尔，界面据此标「样本不足」）',
+           json.dumps(n0)[:200])
+        if (n0.get('queueLightAvgMin') or 0) > 0:
+            ok((n0.get('queueLightSamples') or 0) >= 1,
+               '轻任务中位有值就必须有样本支撑',
+               'min=%s samples=%s' % (n0.get('queueLightAvgMin'), n0.get('queueLightSamples')))
+
     # 12: 墙钟 vs 扫描时间：两者必须自洽（sampled=false 时 scan+idle≈wall）
     d13, err = call('list_tasks', {'pageIndex': 1, 'pageSize': 10})
     if ok(d13 is not None, 'list_tasks 返回 JSON（墙钟契约）', err or ''):

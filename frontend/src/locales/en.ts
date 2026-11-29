@@ -1110,10 +1110,11 @@ export default {
     rebalanceDone: 'Moved {n} task(s)',
     queueShort: 'queue {n}',
     queueWithHeavy: '{n} ({k} heavy)',
-    queueEtaBasisMixed:
-      'Estimate: {k} of the {n} queued tasks run nuclei or directory scanning. Heavy ones are counted at {heavy} min each and the rest at {light} min each, from measured durations of recent completed tasks.',
-    queueEtaBasisSingle:
-      'Estimate: {avg} min per task (median of recent completed tasks) x {n} queued. The sample does not separate heavy from light tasks yet, so this runs high while {k} of them are heavy (nuclei or directory scanning); it splits by weight once those finish.',
+    queueEtaHeavyLine: 'heavy {k} x {min} min',
+    queueEtaLightLine: 'light {k} x {min} min',
+    queueEtaUntrusted: 'too few samples',
+    queueEtaLowConfidence:
+      'Too few samples: that class is filled with the overall median {avg} min (runs under 2 minutes are smoke and do not count).',
     cmdFailTip:
       'External tools (subdomain/crawler/dirscan) exited non-zero {total} times, {recent} in last 10 min. Failures silently reduce asset output.',
     cmdFail: 'Tool failures',

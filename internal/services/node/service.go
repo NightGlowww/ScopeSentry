@@ -203,11 +203,16 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 				if unknownN < 0 {
 					unknownN = 0
 				}
-				if m := eta.QueueMinutes(heavyN, lightN, unknownN, samples.heavy, samples.light, samples.unknown, 1, 1440); m > 0 {
-					nodeData.QueueEtaMinutes = m
-				}
-				nodeData.QueueHeavyAvgMin = int(math.Round(estTaskMinutes(samples.heavy, 1, 1440)))
-				nodeData.QueueLightAvgMin = int(math.Round(estTaskMinutes(samples.light, 1, 1440)))
+				est := eta.EstimateQueue(heavyN, lightN, unknownN, samples.heavy, samples.light, samples.unknown, 1, 1440)
+				nodeData.QueueEtaMinutes = est.Minutes
+				// 口径一起下发：轻任务池当时只有两条 1 分钟的冒烟夹具，中位 1 分钟被当成实测值
+				// 展示，看着像「轻任务只要一分钟」（2026-11-29 线上）。样本条数 + 低可信标记
+				// 一起给，界面才能说「样本不足」而不是把轶事当分布。
+				nodeData.QueueEtaLowConfidence = est.LowConfidence
+				nodeData.QueueHeavySamples = est.Heavy.Samples
+				nodeData.QueueLightSamples = est.Light.Samples
+				nodeData.QueueHeavyAvgMin = int(math.Round(est.Heavy.Minutes))
+				nodeData.QueueLightAvgMin = int(math.Round(est.Light.Minutes))
 				nodeData.QueueAvgMinutes = int(math.Round(estTaskMinutes(samples.all(), 1, 1440)))
 			}
 		}

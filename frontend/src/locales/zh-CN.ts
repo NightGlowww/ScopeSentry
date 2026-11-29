@@ -1077,10 +1077,11 @@ export default {
     rebalanceDone: '已迁移 {n} 个任务',
     queueShort: '队列 {n}',
     queueWithHeavy: '{n}（重任务 {k}）',
-    queueEtaBasisMixed:
-      '估算：队列 {n} 条里 {k} 条是重任务（nuclei 或目录扫描），重任务按 {heavy} 分钟/条、其余按 {light} 分钟/条累加（样本来自最近已完成任务的实测耗时）。',
-    queueEtaBasisSingle:
-      '估算：按最近已完成任务的中位 {avg} 分钟/条 × {n} 条；样本还没区分重/轻任务，队列里 {k} 条是重任务时这个数偏大（等它们跑完一轮就会按轻重分开算）。',
+    queueEtaHeavyLine: '重任务 {k} 条 × {min} 分钟',
+    queueEtaLightLine: '轻任务 {k} 条 × {min} 分钟',
+    queueEtaUntrusted: '样本不足',
+    queueEtaLowConfidence:
+      '样本不足：这部分按全部任务中位 {avg} 分钟兜底（少于 2 分钟的冒烟样本不计入基准）。',
     cmdFailTip:
       '外部工具（子域/爬虫/目录扫描）非零退出 {total} 次，其中最近 10 分钟 {recent} 次。失败会静默减少资产产出。',
     cmdFail: '工具失败',

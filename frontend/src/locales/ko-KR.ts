@@ -1105,10 +1105,11 @@ export default {
     rebalanceDone: '{n}개 작업을 이동했습니다',
     queueShort: '대기 {n}',
     queueWithHeavy: '{n} (무거운 작업 {k}건)',
-    queueEtaBasisMixed:
-      '추정: 대기 {n}건 중 {k}건이 nuclei 또는 디렉터리 스캔을 실행합니다. 무거운 작업은 건당 {heavy}분, 나머지는 건당 {light}분으로 누적했습니다(최근 완료 작업의 실측 소요 기준).',
-    queueEtaBasisSingle:
-      '추정: 최근 완료 작업의 중위 소요 {avg}분 x 대기 {n}건. 아직 무거운/가벼운 작업을 구분하지 못한 표본이라 {k}건이 무거운 작업(nuclei 또는 디렉터리 스캔)일 때 값이 크게 나옵니다. 해당 작업이 완료되면 무게별로 나뉘어 계산됩니다.',
+    queueEtaHeavyLine: '무거운 작업 {k}건 x {min}분',
+    queueEtaLightLine: '가벼운 작업 {k}건 x {min}분',
+    queueEtaUntrusted: '표본 부족',
+    queueEtaLowConfidence:
+      '표본이 부족해 이 부분은 전체 작업 중위 {avg}분으로 대체했습니다(2분 미만 스모크 실행은 제외).',
     moreActions: '더보기',
     currentTask: '현재 작업',
     currentTaskIdle: '{n}분째 산출 없음',

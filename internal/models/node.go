@@ -67,6 +67,15 @@ type NodeData struct {
 	// 「2.1 天」，而按最近样本中位 8.4 小时/条算的其实是上限（那批中位里含 nuclei 任务）。
 	// 把口径一起下发，界面才能说清「这个数是怎么来的」。
 	QueueAvgMinutes int `json:"queueAvgMin"`
+	// QueueHeavySamples / QueueLightSamples 两个样本池里「可用样本」的条数（已剔除 <2 分钟的）。
+	//
+	// 为什么要下发条数（2026-11-29 线上）：轻任务池当时只有两条我们自己造的冒烟夹具
+	// （各 1 分钟），中位 1 分钟被界面当成实测基准展示，看着像「轻任务只要 1 分钟」。
+	// 条数一起给，界面才能说「样本不足」，而不是把轶事当分布。
+	QueueHeavySamples int `json:"queueHeavySamples"`
+	QueueLightSamples int `json:"queueLightSamples"`
+	// QueueEtaLowConfidence 参与累加的某一堆没样本或样本不足（<2 条）：ETA 只能当量级看。
+	QueueEtaLowConfidence bool `json:"queueEtaLowConfidence"`
 }
 
 type Message struct {
