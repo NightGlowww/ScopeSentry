@@ -1742,7 +1742,10 @@ func countAssets(ctx context.Context, _ *mcp.CallToolRequest, input countAssetsI
 // mcpIPAssetMaxPageSize IPAsset 单页 IP 数上限。
 // 它按 IP 分页、按 IP×端口×服务 展开，20 个 IP 就可能 195 行 / 99 KB，
 // 再放开只会把调用方上下文撑爆（2026-11-30 实测 pageSize=200 时 689 KB）。
-const mcpIPAssetMaxPageSize = 20
+// 20 个 IP 的展开行在带上长 banner 时能到 100 KB 以上，会触发 jsonToolResultSlim 的 128 KB 预算，
+// 而通用瘦身是按行砍的——砍在某个 IP 中间就会让 ipRowSpan 与实际行数对不上（2026-11-30 实测）。
+// 收敛到 10 个 IP 后单页很少超过预算，代价只是多翻一页。
+const mcpIPAssetMaxPageSize = 10
 
 func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInput) (*mcp.CallToolResult, any, error) {
 	index, err := normalizeAssetIndex(input.AssetType)
@@ -1813,7 +1816,7 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 		out["note"] = "按 IP 分页后按 IP×端口×服务展开，list 行数通常大于 pageSize；total 是 IP 数"
 		if ipCapped {
 			out["pageSizeCapped"] = mcpIPAssetMaxPageSize
-			out["note"] = out["note"].(string) + "；pageSize 已按 IP 数收敛到 20，需要更多请用 filter 精确筛选"
+			out["note"] = out["note"].(string) + "；pageSize 已按 IP 数收敛到 10，需要更多请用 filter 精确筛选"
 		}
 	}
 	aliasAssetRowFields(out)
