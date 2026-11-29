@@ -994,3 +994,26 @@ MCP 里根本没有列 GitHub 任务的工具。它们此前只有拒绝分支�
 
 写往返账本 45 → 50，未归类仍为 0。`create_icp_task` 原来挂在「只验非法入参」注释里——
 `provider=none` 这条本地回读路径本来就存在，只是没人试过；**「需要外部依赖」有时候是自己没读完参数**。
+## 分页口径收尾：最后两个 PENDING 清零（2026-11-30）
+
+`list_sensitive_rules` 与 `list_nuclei_results` 一直是分页契约里挂着的两条。它们的共同症状是「回执不说真话」：
+
+- `list_sensitive_rules` 自己手写 clamp（`ps>200 → 200`），回执只有 `{list,total}`；
+- `list_nuclei_results` 服务层只回 `{list,total}`，工具层把 cap 做了但没往回转。
+
+调用方传 `pageSize=1000` 拿到 200 条，无法判断是「数据就这么点」还是「被服务端砍了」——**静默收敛比报错更难查**。
+两条现在都走 `capPageSize` + `withPagingMeta`：回执带真实生效的 `pageIndex/pageSize`，被收敛时带 `pageSizeCapped` 与 `note`。
+门禁 `PENDING` 清空，6 条带分页的列表工具全部纳入契约。
+
+**prod 运行时门禁实测（临时 key，用完即删）**：
+
+| 门禁 | 结果 |
+| --- | --- |
+| smoke | `tools=106 只读目标=49 ok=49 failed=0`（2 个需要实参，符合预期） |
+| response_budget | 最大返回 109805 bytes（`list_assets(asset)`），预算 204800 |
+| paging | `已接口径 6 个工具；待接：`（空） |
+| rowspan | 127 行 · 46 个端口组 · 截断 IP 0 个，跨度全部一致 |
+| output_contract | 54 项全过（含 `wallClock.wallMinutes`、`scan+idle=wall`） |
+
+之前这些门禁只在本地跑（`verify_all.sh` 里没 env 就 SKIP），等于「逻辑对」但「线上那台真的对」没证据。
+这轮补上了线上证据，顺带确认一件事：**门禁带 SKIP 分支时，必须至少有一次带 env 的实战记录**，否则它只是安慰剂。
