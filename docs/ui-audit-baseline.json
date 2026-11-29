@@ -1,20 +1,22 @@
 {
-  "generatedAt": "2026-11-29T18:17:06.634Z",
+  "generatedAt": "2026-11-29T18:26:54.200Z",
   "version": "2.0.410",
-  "note": "scripts/ui-audit.browser.js 全量路由执行结果（prod 实测，含新增的漏洞隔离区与系统状态页）；除 skeletonVisible 外所有指标应为 0",
+  "note": "scripts/ui-audit.browser.js 全量路由执行结果（prod 实测）；除 skeletonVisible 外所有指标应为 0。clippedControls 量的是「控件承载文字的叶子被裁且无 tooltip」",
   "results": [
     {
       "route": "#/dashboard/index",
       "notFound": false,
       "pageOverflow": 0,
       "tables": 4,
-      "rows": 14,
+      "rows": 12,
       "pagination": 0,
-      "emptyState": 0,
+      "emptyState": 2,
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/index",
@@ -27,7 +29,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/asset-group",
@@ -40,7 +44,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/stat-finger",
@@ -53,7 +59,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/nuclei-result",
@@ -66,7 +74,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/wih",
@@ -79,7 +89,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/http-status",
@@ -92,7 +104,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/service",
@@ -105,7 +119,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/fileleak",
@@ -118,7 +134,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/npoc-service",
@@ -131,7 +149,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/cert",
@@ -144,7 +164,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/cip",
@@ -157,7 +179,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/icp-task",
@@ -170,7 +194,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/fofa",
@@ -183,7 +209,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/policy",
@@ -196,7 +224,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/asset-information/vulnerability-quarantine",
@@ -209,7 +239,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/task-management/ScanTask",
@@ -222,7 +254,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/task-management/ScheduledTask",
@@ -235,7 +269,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/task-management/ScanTemplate",
@@ -248,7 +284,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/plugin-management/index",
@@ -261,7 +299,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/node-management/index",
@@ -274,7 +314,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/project-management/index",
@@ -287,7 +329,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/poc-management/index",
@@ -300,7 +344,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/fingerprint-management/index",
@@ -313,7 +359,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/sensitive-information-rules/index",
@@ -326,7 +374,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/dictionary-management/manage",
@@ -339,7 +389,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/dictionary-management/port",
@@ -352,7 +404,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/configuration/status",
@@ -365,7 +419,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/configuration/system",
@@ -378,7 +434,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/configuration/subfinder",
@@ -391,7 +449,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/configuration/apikey",
@@ -404,7 +464,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/configuration/syslog",
@@ -417,7 +479,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     },
     {
       "route": "#/about/index",
@@ -430,7 +494,9 @@
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
-      "skeletonVisible": 0
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
     }
   ]
 }

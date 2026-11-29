@@ -228,3 +228,19 @@
 
 教训：**布局审计只能保证「没有溢出 / 没有空分页」，保证不了「文字没被切」**。
 像「下拉被截成两个字母」这种事，只有截图或测元素宽度才能发现——后面每次加列都该顺手量一下最窄那格。
+## 审计新增「控件文字被切」指标（2026-11-30）
+
+上一轮靠截图才发现状态列被裁成「Co…」。这件事应该由脚本发现，所以给 `ui-audit.browser.js` 加了 `clippedControls`。
+
+**量什么**：控件里**承载文字的叶子**（`.el-select__placeholder` / `.el-select__selected-item` / `.el-button > span` / `.el-input__inner` / `.el-tag__content`），
+比较 `scrollWidth - clientWidth > 2`。
+
+两次自测都证明这个指标不能想当然：
+
+1. 只量控件外壳（`.el-select`）→ 把下拉压到 48px 也不报，因为 Element Plus 的文本在子元素里，外壳永远 `sw == cw`；
+2. 「有 tooltip 就豁免」→ 把真缺陷一起放过了：Element Plus 给 select 的 wrapper 也挂了 `el-tooltip__trigger`。
+   最终只豁免标签（技术名标签 `max-width: 96px` + 悬停看全称，是设计），下拉/按钮/输入框一律算缺陷。
+
+**验证过它会红**：人为把漏洞表状态列的下拉压到 48px → 报 `over=62`；恢复后 0 处。
+
+顺带量出真实缺口：状态列 130px 时 `.el-select__placeholder` **sw=68 / cw=62**，还差 6px —— 肉眼几乎看不出，但确实裁了最后一点。加到 150 后全站 33 条路由 `clippedControls: 0`。
