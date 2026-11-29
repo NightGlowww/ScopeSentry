@@ -290,3 +290,33 @@ pending: [scan]        <- 只有任务级的 scan 没有 end
 `StartStallWatchdog` 每分钟检查一次，但 `activeTaskID == ""` 时直接 `continue`；
 `activeTaskID` 只在 `markTaskActive`（任务开始时）写入。所以启动阶段加载 14,438 条 POC + 多份字典
 的 6~7 分钟不会被判停滞。这个守卫不要当冗余删掉。
+### 更正：截图超时的真正来源是 AssetMapping 的 httpx，不只是 WebCrawler
+
+上一段把 `Could not take screenshot ... context deadline exceeded` 全记在 WebCrawler 头上，不准确。
+查到的调用点在 `libs/httpx/runner/runner.go:2276`（httpx 库），而打开它的是 **default 模板里 AssetMapping 的参数**：
+
+```
+ScanTemplates{name:"default"}.Parameters.AssetMapping["3a0d994a12305cb15a5cb7104d819623"]
+  before: "-cdncheck true -screenshot true "
+  after : "-cdncheck true -screenshot false"
+```
+
+截图对测绘没有价值：每个不可达目标要等满截图超时（10 秒级），一个含几百个子域的根域就是几十次空等，
+这正是单目标 5~8 分钟的主要成分。
+
+改完之后**任务载荷里立刻带上新参数**（任务在创建时就把模板参数烧进载荷）：
+
+```
+queue 里 payload 的 Parameters.AssetMapping 抽样：
+  map-auto-*（改动前创建）：-screenshot true
+  tplcheck-*（改动后创建）：-screenshot false
+```
+
+### 验收（19:34–19:40 实测）
+
+```
+新任务 tplcheck-1795951347（abem.io）19:34:26 开始，AssetMapping 阶段跑 httpx 抓 abem.io 各子域
+→ 含 abem.io 的截图告警：0 条
+→ 全节点近 5 分钟截图告警：0 条（此前 49 条/4 分钟）
+quiet-cut 正常兜底：hackerone-ext-content.com / remitly.com 各在静默 3 分钟后收尾
+```
