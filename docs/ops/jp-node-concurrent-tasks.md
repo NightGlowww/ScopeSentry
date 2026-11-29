@@ -591,8 +591,20 @@ DecideStaleAction(progress, autoResumeCount, liveNodes, hookReady)   // 纯函�
   `reconcileNote = 对账：节点已不在执行该任务，已重新投回队首继续跑`。
 - 没有存活节点时**不投**：投出去没人领，只会把三次机会烧光。
 
-验证：`go test ./internal/services/task/reconcile/...`（`TestDecideStaleAction` 6 个分支）；
-部署后观察一次发布打断的任务是否变成 `pending + reconcileNote`，而不是 `status=4`。
+验证：
+
+```
+go test ./internal/services/task/reconcile/...                    -> TestDecideStaleAction 6 个分支
+go test -tags integration -run TestFinalizeStaleResumeThenFinalize -> 一条轮次里三种去向各自走对
+  日志：taskreconcile: stale task resumed: it-reconcile-resume-… progress=50 attempts=1
+        taskreconcile: queued->pending=0 orphan->pending=0 stale->resumed=1 stale->failed=2 (queued=0 current=0 live=true)
+TestResumeHookRegistered                                          -> init 真的把 hook 接上了（空 hook 会让任务既不投也不收）
+```
+
+线上：部署 `757a65787` / `7fa2d23a4` 后容器启动日志里没有 `ResumeHook 未注册` 告警，
+说明重投入口在生产进程里是接上的。这次发布本身没有制造出「孤儿任务」——
+被打断的 4 条 `map-auto-1795984216-*` 被节点重新领走并跑到了 100%（`status=3`），
+所以「真被打断 → 重投」这一步由上面那条集成用例证明，不拿线上碰运气。
 
 ### 遗留判断（需要人拍板，未擅自执行）
 
