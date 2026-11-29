@@ -216,6 +216,11 @@ func BuildItems(reqCtx context.Context) (bool, []CheckItem) {
 	if tplWithVulList > 0 && tplNucleiSelected == 0 {
 		vulnDetail += "（这些模板不会产出漏洞：注入分支要求 VulnerabilityScan 含 nuclei 插件）"
 	}
+	// 第二道闸门在节点侧：扫描容器 env 的 SS_SKIP_MODULES 若含 VulnerabilityScan，
+	// 模板勾了也不会执行（线上即如此）。服务端读不到节点 env，只能把这条写进提示里。
+	if tplNucleiSelected > 0 {
+		vulnDetail += "（另需确认节点未在 SS_SKIP_MODULES 里跳过 VulnerabilityScan）"
+	}
 	items = append(items, CheckItem{"vuln_scan", !(tplWithVulList > 0 && tplNucleiSelected == 0), vulnDetail})
 
 	// 7) MCP 访问面：哪些 key 实际是「全权限」，以及有没有过期还挂着的。

@@ -716,3 +716,26 @@ subdomain 194,269 条  →  重复组 22,810，重复多出 29,941 条（15.4%�
 
 要不要跑一轮去重（会删除记录）是运维决定；顺带说明：即使跑了，下次扫描还会继续新增重复，
 根治要改写入端（同 host 更新而不是插入），那是另一件事，需要单独验证不影响「每个任务产出了多少」的统计口径。
+## 更正：漏洞面为空的第一道闸门在节点 env，不在模板（2026-11-30）
+
+之前我把「没有漏洞产出」归因为「模板没勾 nuclei 插件」。翻节点配置后发现更直接的原因：
+
+```
+# /opt/scopesentry/scan/compose.yaml（prod-cb-tyo-app-01）
+# 资产测绘档：尾部三个重模块用 sink 占位关掉（流水线是无条件建链的，只能这样关）
+SS_SKIP_MODULES: "DirScan,WafScan,VulnerabilityScan,WebCrawler"
+```
+
+也就是说：**扫描容器本身就是测绘档**——VulnerabilityScan / DirScan / WafScan / WebCrawler 四个模块被显式跳过。
+即使模板的 `VulnerabilityScan` 里勾了 nuclei 插件、`vullist` 填了清单，节点也不会执行这一段。
+
+完整的两道闸门（缺一不可）：
+
+1. **节点侧**：`SS_SKIP_MODULES` 不能包含 `VulnerabilityScan`（改 compose 后重启容器）；
+2. **模板侧**：`VulnerabilityScan` 数组里要有 nuclei 插件 hash（`ed93b8af…`），`vullist` 决定跑哪些模板。
+
+服务端读不到节点 env，所以自检只能从模板侧判断；这一条已写进 `vuln_scan` 的提示文案：
+「另需确认节点未在 SS_SKIP_MODULES 里跳过 VulnerabilityScan」。
+
+顺带：`WebCrawler` 也被跳过，这解释了部分任务 `url` 产出为 0 —— 不是爬虫没结果，是根本没跑。
+要开漏洞面/爬虫，改 compose 的 `SS_SKIP_MODULES` 并重启 scan 容器，属于投真实扫描，等人拍板。
