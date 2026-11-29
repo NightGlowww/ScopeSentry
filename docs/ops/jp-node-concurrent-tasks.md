@@ -364,3 +364,47 @@ quiet-cut 正常兜底：hackerone-ext-content.com / remitly.com 各在静默 3 
 httpx 的 JARM 指纹并发池在没人接收时不会退出。它们不占 `ModuleRunWg`，所以不影响任务收尾，
 但会在长跑节点上越积越多（每个指纹调用可能留几个）。下一步要么给 httpx 关掉 JARM，要么在
 assetmapping 的 httpx 参数里显式禁用。
+## 第六段（2026-11-29 深夜）：jarm 泄漏的真根因与「恢复阻塞 worker」
+
+### jarm：模板参数是假动作，wrapper 里写死了 true
+
+上一段把 `-jarm false` 加进 default 模板的 AssetMapping 参数，以为关掉了。**没关掉**：
+
+```
+pkg/utils/httpxrun.go:61      Jarm:                      true,
+pkg/utils/requests.go:484     Jarm:                      true,
+```
+
+两处 httpx 包装器把 Jarm 硬编码成 true，模板参数只喂给插件参数，根本走不到这里。
+于是每次 httpx 指纹都会调 `jarm.Jarm()`，而 `httpx/common/hashes/jarm.(*oneTimePool).Run`
+在没有接收方时**永不退出** —— 一次 dump 里 `grep -c jarm` = **528 行**（约 130 个 goroutine）。
+
+改法：两个包装器都改成 `Jarm: false`，并在注释里写清代价（对测绘无价值 + 泄漏无上界）。
+
+验收：
+
+```
+改前 dump: /apps/data/goroutine-dump-1795961695.txt   jarm=528
+改后 dump: /apps/data/goroutine-dump-1795962891.txt   jarm=0
+```
+
+### 启动恢复：从「阻塞 worker」改成「后台恢复 + 任务级互斥」
+
+上一段把「发现本地缓存就恢复」挪到启动阶段串行执行，结果是**恢复一个大任务期间两个 worker 全闲着**，
+队列里十几条任务一条也跑不动（实测：恢复开始后 3 分钟仍无 `Task begin`）。
+
+改法：
+
+1. 恢复放进后台 goroutine，worker 立刻开始取任务；
+2. 进程内 `resumingTasks` 记录正在恢复的任务 id；worker 领到这类任务时把载荷 `RPush` 回队尾、
+   `unmarkRunning`、`sleep 5s` 再 continue —— 既不并发跑两遍，也不阻塞其它任务。
+
+验收（22:41:55 那次启动）：
+
+```
+22:41:55  task dispatcher started: 2 concurrent task loops
+22:41:55  resume cached task on startup: task:6b0be381c3ba5db054705e10   <- 后台
+22:41:59  Task begin: ...map-auto-1795958108-1                            <- 4 秒后 worker 已取任务
+22:42:00  Task begin: ...map-auto-1795959011-0
+重复 begin 统计：每个 id 各 1 次（上一版同一 task 一分钟内 begin 两次）
+```
