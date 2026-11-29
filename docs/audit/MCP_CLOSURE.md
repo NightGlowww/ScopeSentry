@@ -19,7 +19,7 @@
 | `create_asset_scope` | `asset:write` | 拒绝分支 / 写往返 | 在 ci-rt-grp-* 下建 ci-rt-scope-*（scope=ci-rt-*.invalid）→ list_asset_scopes(groupId) total=1 |
 | `create_dictionary` | `asset:write` | 拒绝分支 / 写往返 | 建 ci-rt 字典（2 行）→ list_dictionaries 能查到（total=1） |
 | `create_export_task` | `asset:write` | 拒绝分支 / 写往返 | 建 xlsx 导出（index=subdomain、fields=[host]、quantity=5）→ list_export_records 出现新文件 4fec3d71….xlsx |
-| `create_icp_task` | `icp:write` | 拒绝分支 | 会对外部 ICP 数据源发起查询并起后台 goroutine；只验非法入参 |
+| `create_icp_task` | `icp:write` | 拒绝分支 / 写往返 | 建 ci-rt-icp-*（type=domain、provider=none 不触外部源）→ list_icp_tasks 回读 state=1 且 queries 一致 |
 | `create_project` | `project:write` | 拒绝分支 / 写往返 | 建 ci-rt-prj-*（target=ci-rt-*.invalid）→ list_projects 可见 → delete_projects(默认不删资产) → 列表归零 |
 | `create_scan_policy` | `task:write` | 拒绝分支 / 写往返 | 建 ci-rt 临时策略 → REST policy/list 可见 → 删除 → 列表归零 |
 | `create_scan_task` | `task:write` | 拒绝分支 / 写往返 | 建 ci-rt-task-*（target=ci-rt-*.invalid、node=[node-jp-01]、template=deep-dirscan）→ get_task 回读 status=0、名字一致 |
@@ -31,7 +31,7 @@
 | `delete_dictionary_entries` | `asset:write` | 拒绝分支 / 写往返 | 删 1 行 → preview 从 3 行变 2 行 |
 | `delete_export_files` | `asset:write` | 拒绝分支 / 写往返 | 删除该文件 → deleted=1/filesRemoved=1/recordsRemoved=1，列表里消失；不存在的文件名现在报「导出文件不存在」（修掉了把入参条数当删除数的假成功） |
 | `delete_fingerprints` | `template:write` | 拒绝分支 / 写往返 | 上一条的清理步：按 id 删除后 list_fingerprints 检索归零 |
-| `delete_github_tasks` | `task:write` | 拒绝分支 |  |
+| `delete_github_tasks` | `task:write` | 拒绝分支 / 写往返 | 删除该任务 → deletedTasks=1/removedResults=0，list_github_tasks 按名检索 total=0 |
 | `delete_nodes` | `node:write` | 拒绝分支 | 节点是扫描执行体，误删影响扫面；只验不存在的名字 |
 | `delete_port_dict_entries` | `asset:write` | 拒绝分支 / 写往返 | 上一条的清理步：confirm=true 按 id 删除后条数回到原值 |
 | `delete_projects` | `project:write` | 拒绝分支 / 写往返 | 建 ci-rt-prj-* 临时项目 → list_projects 可见 → delete_projects(默认不删资产) → 列表归零（线上实测 2026-11-30） |
@@ -89,7 +89,7 @@
 | `pause_task_targets` | `task:write` | 拒绝分支 | 需要「运行中且目标尚未全部领取」的任务；线上没有这种样本时只验拒绝分支 |
 | `preview_dictionary` | `asset:read` | 读 |  |
 | `recheck_plugin` | `plugin:write` | 拒绝分支 / 写往返 | 对线上节点 node-jp-01 真调一次（plugin=wayback/URLScan）→ ok=true, action=recheck；不存在的节点 → 「节点不存在: …（当前节点: node-jp-01）」 |
-| `recover_github_tasks` | `task:write` | 拒绝分支 |  |
+| `recover_github_tasks` | `task:write` | 拒绝分支 / 写往返 | 上一条 recover → 回读 state=0 且 nextRunAt 被清空（recovered=1） |
 | `reinstall_plugin` | `plugin:write` | 拒绝分支 / 写往返 | 只验了拒绝分支同上；真重装会改动生产节点插件，需沙盒节点 |
 | `remove_asset_tag` | `asset:write` | 拒绝分支 / 写往返 | 上一条的反操作；不存在的 id 返回「subdomain 不存在: …」（拒绝分支已测） |
 | `remove_ignored_repo` | `asset:write` | 拒绝分支 / 写往返 | 上一条的清理步：移除后名单里查不到（移除不存在的仓库会报错） |
@@ -104,8 +104,8 @@
 | `set_scheduled_task_state` | `task:write` | 拒绝分支 / 写往返 | 计划任务 enabled False→True→False，cycleType 与其余字段不变 |
 | `set_sensitive_rule_state` | `asset:write` | 拒绝分支 / 写往返 | 规则 state True→False→True，列表回读每步都对得上 |
 | `start_task` | `task:write` | 拒绝分支 / 写往返 | 上一条暂停的任务 start → status 2→1（回执 ok），随后再 stop 并 delete 清理，队列与库里无残留 |
-| `stop_github_tasks` | `task:write` | 拒绝分支 |  |
-| `stop_icp_tasks` | `icp:write` | 拒绝分支 |  |
+| `stop_github_tasks` | `task:write` | 拒绝分支 / 写往返 | 建 ci-rt-gh-* 一次性任务（state=0）→ stop → list_github_tasks 回读 state=2（matched=1/updated=1） |
+| `stop_icp_tasks` | `icp:write` | 拒绝分支 / 写往返 | 上一条 stop → updated=1，list_icp_tasks 回读 state=2；随后 REST /api/icp/task/delete 清理（deletedTasks=1/logs=3），列表归零 |
 | `stop_task` | `task:write` | 拒绝分支 / 写往返 | 上一条任务 stop → status 0→2（回执带 prevStatus=0），get_task 复查确认已暂停 |
 | `triage_github_results` | `asset:write` | 拒绝分支 / 写往返 | UpsertHits 造一条 fixture → 研判 ignored → 按 ignored 筛到且 triagedBy=it-mcp |
 | `uninstall_plugin` | `plugin:write` | 拒绝分支 / 写往返 | 只验了拒绝分支同上；真卸载会摘掉生产节点插件，需沙盒节点 |
@@ -120,6 +120,6 @@
 | 工具总数 | 106 |
 | 读路径验证 | 50 |
 | 拒绝分支验证 | 69 |
-| 写往返验证 | 45 |
+| 写往返验证 | 50 |
 | 仅前条件说明 | 0 |
 | 未归类 | 0 |

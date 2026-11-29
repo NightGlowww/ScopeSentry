@@ -72,6 +72,12 @@ WRITE_ROUNDTRIP = {
     'update_fingerprint': '上一条里把 state 改成 false → 读回 false（全量更新漏传 state 会被工具拒绝）',
     'delete_fingerprints': '上一条的清理步：按 id 删除后 list_fingerprints 检索归零',
     'triage_github_results': 'UpsertHits 造一条 fixture → 研判 ignored → 按 ignored 筛到且 triagedBy=it-mcp',
+    # 2026-11-30 补读侧对端 list_github_tasks 之后，这三个写工具才第一次有成功路径证据。
+    'stop_github_tasks': '建 ci-rt-gh-* 一次性任务（state=0）→ stop → list_github_tasks 回读 state=2（matched=1/updated=1）',
+    'recover_github_tasks': '上一条 recover → 回读 state=0 且 nextRunAt 被清空（recovered=1）',
+    'delete_github_tasks': '删除该任务 → deletedTasks=1/removedResults=0，list_github_tasks 按名检索 total=0',
+    'create_icp_task': '建 ci-rt-icp-*（type=domain、provider=none 不触外部源）→ list_icp_tasks 回读 state=1 且 queries 一致',
+    'stop_icp_tasks': '上一条 stop → updated=1，list_icp_tasks 回读 state=2；随后 REST /api/icp/task/delete 清理（deletedTasks=1/logs=3），列表归零',
 }
 
 # 需要前置样本或明确不该自动跑的工具：写清原因，别让「未验证」变成静默
@@ -82,7 +88,6 @@ NOTES = {
     'resume_task_targets': '与 pause 成对，同一前置条件',
     'apply_scan_policy': '策略试算（不写库、不建任务）；需要至少一个真实策略样本，线上无策略时该分支跳过',
     'create_export_task': '会落文件并占磁盘；成功路径由 verify_contract.sh 的 SS_EXPORT_ROUNDTRIP 单独开关跑',
-    'create_icp_task': '会对外部 ICP 数据源发起查询并起后台 goroutine；只验非法入参',
     'export_task_workbook': '会生成 Excel 文件；只验非法入参',
     'delete_nodes': '节点是扫描执行体，误删影响扫面；只验不存在的名字',
 }

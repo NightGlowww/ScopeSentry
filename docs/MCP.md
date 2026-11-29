@@ -982,3 +982,15 @@ MCP 里根本没有列 GitHub 任务的工具。它们此前只有拒绝分支�
 
 审计账本里现在没有「只有写没有读」的 GitHub 任务面了，但这轮真正的教训更普适：
 **写工具的闭环验收，第一步永远是「读侧能不能证明它改了」**。读不到，就只能信回执，而回执说谎我们是踩过的（`delete_export_files` 把入参条数当删除数）。
+**补完读侧之后，成功路径第一次有了证据（2026-11-30 线上实测）**：
+
+| 工具 | 观察到的状态迁移 |
+| --- | --- |
+| `stop_github_tasks` | 建 `ci-rt-gh-*`（state=0）→ stop → `list_github_tasks` 回读 `state=2`，回执 `matched=1/updated=1` |
+| `recover_github_tasks` | recover → 回读 `state=0` 且 `nextRunAt` 被清空（`recovered=1`） |
+| `delete_github_tasks` | 删除 → `deletedTasks=1/removedResults=0`，按名检索 `total=0` |
+| `create_icp_task` | `type=domain`、`provider=none`（不触外部源）→ 回读 `state=1`、queries 一致 |
+| `stop_icp_tasks` | stop → `updated=1`，回读 `state=2`；随后 REST 删除清理（`deletedTasks=1`、`deletedLogs=3`） |
+
+写往返账本 45 → 50，未归类仍为 0。`create_icp_task` 原来挂在「只验非法入参」注释里——
+`provider=none` 这条本地回读路径本来就存在，只是没人试过；**「需要外部依赖」有时候是自己没读完参数**。
