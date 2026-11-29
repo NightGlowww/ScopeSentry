@@ -219,8 +219,9 @@ const crudSchemas = reactive<CrudSchema[]>([
   {
     field: 'status',
     label: t('common.state'),
-    // 100px 时下拉里的「已确认 / 已忽略」被截成「Co…」——状态是这个表最常点的一列，不能省这一格
-    minWidth: 130,
+    // 100px 时下拉里的「已确认 / 已忽略」被截成「Co…」——状态是这个表最常点的一列，不能省这一格。
+    // 130px 仍差 6px（实测 .el-select__placeholder sw=68 / cw=62，「Confirmed」最后一点被裁），150 才够。
+    minWidth: 150,
     columnKey: 'status',
     formatter: (row: Recordable, __: TableColumn, _: number) => {
       if (row.status == null) {
