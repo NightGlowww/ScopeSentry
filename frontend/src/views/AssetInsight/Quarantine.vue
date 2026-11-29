@@ -115,6 +115,48 @@ const handleReset = () => {
   handleSearch()
 }
 
+// 批量选中：85 条候选逐条点太慢，勾选后一次处置（后端单次上限 100）
+const selected = ref<VulnQuarantineRow[]>([])
+const batchLoading = ref(false)
+const handleSelectionChange = (rows: VulnQuarantineRow[]) => {
+  selected.value = rows || []
+}
+const batchTriage = async (action: VulnQuarantineAction) => {
+  const ids = selected.value.map((r) => r.id).filter(Boolean)
+  if (!ids.length) return
+  const tipKey =
+    action === 'confirm'
+      ? 'vulQuarantine.batchConfirmTip'
+      : action === 'reject'
+        ? 'vulQuarantine.batchRejectTip'
+        : 'vulQuarantine.batchReopenTip'
+  try {
+    await ElMessageBox.confirm(t(tipKey, { n: ids.length }), {
+      confirmButtonText: t('common.ok'),
+      cancelButtonText: t('common.cancel'),
+      type: action === 'confirm' ? 'warning' : 'info'
+    })
+  } catch {
+    return
+  }
+  batchLoading.value = true
+  try {
+    const data = (await triageVulnQuarantineApi({ ids, action }))?.data
+    const changed = (data?.confirmed ?? 0) + (data?.rejected ?? 0) + (data?.reopened ?? 0)
+    if (changed === 0) {
+      ElMessage.warning(t('vulQuarantine.noop'))
+    } else {
+      ElMessage.success(t('vulQuarantine.batchDone', { n: changed }))
+    }
+    selected.value = []
+    getList()
+  } catch (e: any) {
+    if (!e?.response) ElMessage.error(e?.message || t('vulQuarantine.triageFailed'))
+  } finally {
+    batchLoading.value = false
+  }
+}
+
 // triage 是所有处置的统一出口：三个动作共用一套确认与回执处理，避免各写一遍。
 const triage = async (row: VulnQuarantineRow, action: VulnQuarantineAction) => {
   const confirmKey =
@@ -155,6 +197,7 @@ const triage = async (row: VulnQuarantineRow, action: VulnQuarantineAction) => {
 }
 
 const columns = reactive<TableColumn[]>([
+  { field: 'selection', type: 'selection', width: 55 },
   { field: 'time', label: t('vulQuarantine.time'), width: 170 },
   {
     field: 'vulname',
@@ -257,6 +300,25 @@ const columns = reactive<TableColumn[]>([
         <ElButton @click="handleReset">{{ t('common.reset') }}</ElButton>
       </ElCol>
     </ElRow>
+    <ElRow v-if="selected.length" :gutter="12" class="filter-row">
+      <ElCol :span="24">
+        <span class="selected-hint">{{ t('vulQuarantine.selectedCount', { n: selected.length }) }}</span>
+        <ElButton
+          type="success"
+          plain
+          :loading="batchLoading"
+          @click="batchTriage('confirm')"
+        >
+          {{ t('vulQuarantine.batchConfirm') }}
+        </ElButton>
+        <ElButton type="danger" plain :loading="batchLoading" @click="batchTriage('reject')">
+          {{ t('vulQuarantine.batchReject') }}
+        </ElButton>
+        <ElButton :loading="batchLoading" @click="batchTriage('reopen')">
+          {{ t('vulQuarantine.batchReopen') }}
+        </ElButton>
+      </ElCol>
+    </ElRow>
     <Table
       :empty-text="listEmptyText"
       v-model:pageSize="pageSize"
@@ -269,6 +331,17 @@ const columns = reactive<TableColumn[]>([
       :resizable="true"
       :pagination="{ total, pageSizes: [10, 20, 50, 100, 200] }"
       @register="tableRegister"
+      @selection-change="handleSelectionChange"
     />
   </ContentWrap>
 </template>
+<style scoped>
+.filter-row {
+  margin-bottom: 12px;
+}
+.selected-hint {
+  margin-right: 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+</style>
