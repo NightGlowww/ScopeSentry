@@ -57,6 +57,13 @@ func updateProject(ctx context.Context, _ *mcp.CallToolRequest, input updateProj
 	if cur == nil {
 		return errorResult("项目不存在: "+id, nil)
 	}
+	// 项目目标不在 project 文档里，而在独立的 targets 集合（GetProjectContent 也是单独取的）。
+	// 所以不能用 cur.Target 当底——它永远是空串，而 REST 的 update 会 UpsertProjectTarget(id, "")，
+	// 等于把项目的目标清单清空（2026-11-30 实测：改一次 tag，target 就没了）。
+	curTarget, terr := d.projectService.GetTarget(c, id)
+	if terr != nil {
+		return errorResult("读取项目目标失败", terr)
+	}
 	// 以库里的现有值为底，只覆盖调用方明确给出的字段：
 	// REST 的 update 是整条替换，直接把它当成「局部更新」用会静默清空别的字段。
 	req := &models.UpdateProject{
@@ -64,7 +71,7 @@ func updateProject(ctx context.Context, _ *mcp.CallToolRequest, input updateProj
 		Name:           cur.Name,
 		Tag:            cur.Tag,
 		Logo:           cur.Logo,
-		Target:         cur.Target,
+		Target:         curTarget,
 		ScheduledTasks: cur.ScheduledTasks,
 		Hour:           cur.Hour,
 		AllNode:        cur.AllNode,
