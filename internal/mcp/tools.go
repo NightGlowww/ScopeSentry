@@ -123,6 +123,21 @@ type deps struct {
 const mcpMaxPageSize = 200
 
 // capPageSize 统一收敛分页参数：页码至少 1，单页不超过 mcpMaxPageSize。
+
+// withPagingMeta 给列表回执补上统一的分页口径。
+//
+// pageIndex/pageSize 是本页**真实生效**的值；请求值更大被收敛时，额外给 pageSizeCapped + note。
+// 为什么必须统一（2026-11-30 分页口径审计）：list_tasks 与 list_pocs 只回 {list,total}，
+// 调用方传 pageSize=1000 只拿到 100 / 200 条，无从判断是被服务端收敛了还是数据就这么点。
+func withPagingMeta(out ginH, reqPageIndex, reqPageSize, effPageIndex, effPageSize int) ginH {
+	out["pageIndex"] = effPageIndex
+	out["pageSize"] = effPageSize
+	if reqPageSize > effPageSize {
+		out["pageSizeCapped"] = effPageSize
+		out["note"] = fmt.Sprintf("pageSize 已收敛到上限 %d；大结果集请分页或用 filter 精确筛选", effPageSize)
+	}
+	return out
+}
 func capPageSize(pageIndex, pageSize *int) {
 	if *pageIndex <= 0 {
 		*pageIndex = 1
@@ -1033,6 +1048,7 @@ type listTasksInput struct {
 }
 
 func listTasks(ctx context.Context, _ *mcp.CallToolRequest, input listTasksInput) (*mcp.CallToolResult, any, error) {
+	reqPageSize := input.PageSize
 	capPageSize(&input.PageIndex, &input.PageSize)
 	c := ginContext(ctx)
 	tasks, total, err := d.taskService.List(c, input.Search, input.PageIndex, input.PageSize, task.ListOptions{
@@ -1043,7 +1059,8 @@ func listTasks(ctx context.Context, _ *mcp.CallToolRequest, input listTasksInput
 	if err != nil {
 		return errorResult("获取任务列表失败", err)
 	}
-	return jsonToolResultSlim(ginH{"list": tasks, "total": total})
+	out := withPagingMeta(ginH{"list": tasks, "total": total}, input.PageIndex, reqPageSize, input.PageIndex, input.PageSize)
+	return jsonToolResultSlim(out)
 }
 
 type getTaskInput struct {
@@ -2222,15 +2239,8 @@ func setPocState(ctx context.Context, _ *mcp.CallToolRequest, input setPocStateI
 }
 
 func listPocs(ctx context.Context, _ *mcp.CallToolRequest, input listPocsInput) (*mcp.CallToolResult, any, error) {
-	if input.PageIndex <= 0 {
-		input.PageIndex = 1
-	}
-	if input.PageSize <= 0 {
-		input.PageSize = 20
-	}
-	if input.PageSize > 200 {
-		input.PageSize = 200
-	}
+	reqPageSize := input.PageSize
+	capPageSize(&input.PageIndex, &input.PageSize)
 	req := &models.PocListRequest{
 		Search:    input.Search,
 		PageIndex: input.PageIndex,
@@ -2242,7 +2252,13 @@ func listPocs(ctx context.Context, _ *mcp.CallToolRequest, input listPocsInput) 
 		return errorResult("获取 POC 列表失败", err)
 	}
 	// 200 条带完整 YAML 实测 12.4MB；列表只回摘要，正文用 get_poc。
-	return jsonToolResult(truncateListFields(res, "content"))
+	trimmed := truncateListFields(res, "content")
+	out := ginH{}
+	if b, e := json.Marshal(trimmed); e == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	out = withPagingMeta(out, input.PageIndex, reqPageSize, input.PageIndex, input.PageSize)
+	return jsonToolResultSlim(out)
 }
 
 type getPocInput struct {
