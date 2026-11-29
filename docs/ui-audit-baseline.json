@@ -1,8 +1,21 @@
 {
-  "generatedAt": "2026-11-29T16:56:24.169Z",
+  "generatedAt": "2026-11-29T18:17:06.634Z",
   "version": "2.0.410",
-  "note": "scripts/ui-audit.browser.js 全量路由执行结果（prod 100.115.186.92:8082 实测）；除 skeletonVisible 外所有指标应为 0，notFound 表示路由不存在",
+  "note": "scripts/ui-audit.browser.js 全量路由执行结果（prod 实测，含新增的漏洞隔离区与系统状态页）；除 skeletonVisible 外所有指标应为 0",
   "results": [
+    {
+      "route": "#/dashboard/index",
+      "notFound": false,
+      "pageOverflow": 0,
+      "tables": 4,
+      "rows": 14,
+      "pagination": 0,
+      "emptyState": 0,
+      "paginationWithoutRows": 0,
+      "destructiveEnabledWithoutSelection": 0,
+      "unnamedIconControls": 0,
+      "skeletonVisible": 0
+    },
     {
       "route": "#/asset-information/index",
       "notFound": false,
@@ -76,19 +89,6 @@
       "rows": 20,
       "pagination": 1,
       "emptyState": 0,
-      "paginationWithoutRows": 0,
-      "destructiveEnabledWithoutSelection": 0,
-      "unnamedIconControls": 0,
-      "skeletonVisible": 0
-    },
-    {
-      "route": "#/dashboard/index",
-      "notFound": false,
-      "pageOverflow": 0,
-      "tables": 4,
-      "rows": 12,
-      "pagination": 0,
-      "emptyState": 2,
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
@@ -193,6 +193,19 @@
       "rows": 0,
       "pagination": 0,
       "emptyState": 1,
+      "paginationWithoutRows": 0,
+      "destructiveEnabledWithoutSelection": 0,
+      "unnamedIconControls": 0,
+      "skeletonVisible": 0
+    },
+    {
+      "route": "#/asset-information/vulnerability-quarantine",
+      "notFound": false,
+      "pageOverflow": 0,
+      "tables": 1,
+      "rows": 9,
+      "pagination": 1,
+      "emptyState": 0,
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
@@ -342,6 +355,19 @@
       "skeletonVisible": 0
     },
     {
+      "route": "#/configuration/status",
+      "notFound": false,
+      "pageOverflow": 0,
+      "tables": 1,
+      "rows": 8,
+      "pagination": 0,
+      "emptyState": 0,
+      "paginationWithoutRows": 0,
+      "destructiveEnabledWithoutSelection": 0,
+      "unnamedIconControls": 0,
+      "skeletonVisible": 0
+    },
+    {
       "route": "#/configuration/system",
       "notFound": false,
       "pageOverflow": 0,
@@ -368,24 +394,11 @@
       "skeletonVisible": 0
     },
     {
-      "route": "#/configuration/rad",
-      "notFound": false,
-      "pageOverflow": 0,
-      "tables": 0,
-      "rows": 0,
-      "pagination": 0,
-      "emptyState": 0,
-      "paginationWithoutRows": 0,
-      "destructiveEnabledWithoutSelection": 0,
-      "unnamedIconControls": 0,
-      "skeletonVisible": 0
-    },
-    {
       "route": "#/configuration/apikey",
       "notFound": false,
       "pageOverflow": 0,
       "tables": 1,
-      "rows": 4,
+      "rows": 3,
       "pagination": 0,
       "emptyState": 0,
       "paginationWithoutRows": 0,
