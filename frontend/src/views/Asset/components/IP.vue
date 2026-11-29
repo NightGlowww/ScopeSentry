@@ -389,7 +389,8 @@ const spanMethod = (param: {
     </ElCol>
     <ElCol ::span="24">
       <ElCard>
-        <!-- 这一页分页数的是「IP」，不是表格行：一个 IP 的多端口/多服务会合并成多行，
+        <!-- 每页 IP 数上限 50 与服务端 maxIPPageSize 同源：单 IP 最多展开 200 行，放开到 1000 IP 会让一页有 20 万行。
+           这一页分页数的是「IP」，不是表格行：一个 IP 的多端口/多服务会合并成多行，
              所以「每页 3 个 IP」可能显示 50 行。不写清楚会被当成翻页坏了（2026-11-28）。 -->
         <div class="ip-page-bar">
           <span class="ip-page-hint">
@@ -398,7 +399,7 @@ const spanMethod = (param: {
           <ElPagination
             v-model:pageSize="pageSize"
             v-model:currentPage="currentPage"
-            :page-sizes="[10, 20, 50, 100, 200, 500, 1000]"
+            :page-sizes="[10, 20, 50]"
             layout="sizes, prev, pager, next, jumper"
             :total="total"
             class="ip-pagination"

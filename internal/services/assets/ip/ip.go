@@ -37,6 +37,11 @@ func (s *service) GetIPAssets(ctx *gin.Context, query models.SearchRequest) (*mo
 	if query.PageSize <= 0 {
 		query.PageSize = 10
 	}
+	// 单个 IP 最多展开 200 行（见 flattenIPAssets 的 maxRowsPerIP），一页 IP 数再放开的话
+	// 1000 个 IP 就可能产生 20 万行、直接把浏览器表格拖死（2026-11-30）。服务端统一收敛到 50。
+	if query.PageSize > maxIPAssetPageIPs {
+		query.PageSize = maxIPAssetPageIPs
+	}
 
 	query.Index = "IPAsset"
 	searchQuery, err := helper.GetSearchQuery(query)
@@ -401,6 +406,10 @@ func expandNestedFilter(filter bson.M) bson.M {
 // 表格就要渲染上千行、接口返回几百 KB，而调用方真正要看的通常只是前几十个端口。
 // 完整端口列表走单 IP 详情（get_asset_profile / 详情接口），列表只保证「前 200 行 + 明确标注」。
 const maxRowsPerIP = 200
+
+// maxIPAssetPageIPs IP 资产（展开视图）单页 IP 数上限。
+// 一个 IP 会被展开成「端口×服务」多行（单 IP 上限 200 行），页大小放开会让行数爆炸。
+const maxIPAssetPageIPs = 50
 
 func flattenIPAssets(assets []models.IPAsset) []models.IPAssetFlat {
 	var rows []models.IPAssetFlat
