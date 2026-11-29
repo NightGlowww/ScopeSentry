@@ -81,7 +81,14 @@ func Export(c *gin.Context) {
 
 	// issue #261：按导出时间范围收窄。放在 PageMonitoring 的 hash 条件之后，
 	// 避免 $and 包装之后再往外层塞条件。
-	searchQuery, err = exportfilter.ApplyTimeRange(searchQuery, req.StartTime, req.EndTime)
+	// 时间字段名从 SearchKey 取（asset_fileleak / asset_npoc_service 只有 insert_time）
+	timeField := "time"
+	if m, ok := helper.SearchKey[req.Index]; ok {
+		if k, has := m["time"]; has && k != "" {
+			timeField = k
+		}
+	}
+	searchQuery, err = exportfilter.ApplyTimeRangeField(searchQuery, req.StartTime, req.EndTime, timeField)
 	if err != nil {
 		response.BadRequest(c, "api.bad_request", err)
 		return

@@ -12,11 +12,20 @@ import (
 // 同格式下字典序即时间序，所以可以直接用字符串比较做范围过滤。
 const TimeLayout = "2006-01-02 15:04:05"
 
-// ApplyTimeRange 把导出时间范围并进查询条件（issue #261）。
+// ApplyTimeRange 把导出时间范围并进查询条件（issue #261），时间字段默认叫 time。
 //
-// start / end 允许只给一边；都为空时原样返回。base 里可能已经有 time 条件
-// （用户自己按时间过滤过），这时用 $and 合并而不是覆盖。
+// 集合的时间字段不都叫 time：asset_fileleak / asset_npoc_service 只有 insert_time。
+// 写死 time 的后果是「筛了就 0 条」——比不筛更糟，因为看起来像数据没了（2026-11-30 实测）。
+// 需要别的字段名时用 ApplyTimeRangeField。
 func ApplyTimeRange(base map[string]interface{}, start, end string) (map[string]interface{}, error) {
+	return ApplyTimeRangeField(base, start, end, "time")
+}
+
+// ApplyTimeRangeField 同 ApplyTimeRange，但时间字段名由调用方指定（空串按 time 处理）。
+func ApplyTimeRangeField(base map[string]interface{}, start, end, field string) (map[string]interface{}, error) {
+	if field == "" {
+		field = "time"
+	}
 	if start == "" && end == "" {
 		return base, nil
 	}
@@ -41,7 +50,7 @@ func ApplyTimeRange(base map[string]interface{}, start, end string) (map[string]
 	if end != "" {
 		rng["$lte"] = end
 	}
-	clause := bson.M{"time": rng}
+	clause := bson.M{field: rng}
 	if len(base) == 0 {
 		return clause, nil
 	}

@@ -37,6 +37,8 @@ type exportSpec struct {
 	Sort bson.D
 	// ExtraMatch find 口径的固定附加条件（例如 asset_site 只导 type=http 的站点资产）。
 	ExtraMatch bson.M
+	// TimeField 时间字段名；空 = time。asset_fileleak / asset_npoc_service 只有 insert_time。
+	TimeField string
 	// Pipeline 聚合口径的管道；counting=true 时只算行数（末尾接 $count），
 	// 供导出前的行数上限判定使用——不能等写了一半响应才发现超限。
 	Pipeline func(match bson.M, fields []string, counting bool) mongo.Pipeline
@@ -88,6 +90,9 @@ var (
 // timeSortDesc 所有 find 口径共用：time 倒序（time 是 "2006-01-02 15:04:05"，
 // 字典序即时间序），索引 {project|taskName, time:-1} 可直接提供顺序。
 var timeSortDesc = bson.D{{Key: "time", Value: -1}}
+
+// exportSpec.TimeField：时间字段名，空 = time。
+// asset_fileleak / asset_npoc_service 只有 insert_time —— 写死 time 会让「按时间筛」稳定返回 0 条。
 
 // exportSpecs type -> 口径。键必须覆盖 models.ExportType* 全集。
 var exportSpecs = map[string]exportSpec{
@@ -192,6 +197,7 @@ var exportSpecs = map[string]exportSpec{
 		Type:       models.ExportTypeFileLeak,
 		Collection: "asset_fileleak",
 		Kind:       kindFind,
+		TimeField:  "insert_time",
 		Fields:     []string{"url", "site", "title", "status_code", "content_length", "insert_time", "update_date"},
 		Sort:       bson.D{{Key: "insert_time", Value: -1}},
 	},
@@ -199,6 +205,7 @@ var exportSpecs = map[string]exportSpec{
 		Type:       models.ExportTypeNpocService,
 		Collection: "asset_npoc_service",
 		Kind:       kindFind,
+		TimeField:  "insert_time",
 		Fields:     []string{"scheme", "host", "port", "target", "insert_time"},
 		Sort:       bson.D{{Key: "insert_time", Value: -1}},
 	},

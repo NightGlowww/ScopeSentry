@@ -3378,7 +3378,9 @@ func createExportTask(ctx context.Context, _ *mcp.CallToolRequest, input createE
 		Filter:           input.Filter,
 	})
 	if err != nil {
-		return errorResult("构建查询条件失败", err)
+		// 报错要能自指：搜索表达式里的比较只支持数值，想按时间筛必须用 startTime/endTime。
+		// 不写这句的话，用户看到「比较值必须是数字」只能猜（2026-11-30 自己就猜了一轮）。
+		return errorResult("构建查询条件失败（时间范围请用 startTime/endTime，表达式的比较运算只支持数值）", err)
 	}
 	fileName := uuid.NewString() + "." + fileType
 	if err := d.exportService.CreateExportTask(ctx, &models.ExportTask{
@@ -3398,7 +3400,14 @@ func createExportTask(ctx context.Context, _ *mcp.CallToolRequest, input createE
 	if input.Index == "PageMonitoring" {
 		searchQuery["hash"] = map[string]interface{}{"$size": 2}
 	}
-	searchQuery, err = exportfilter.ApplyTimeRange(searchQuery, strings.TrimSpace(input.StartTime), strings.TrimSpace(input.EndTime))
+	// 时间字段名从 SearchKey 取：这两张节点侧表只有 insert_time，写死 time 会「筛了就 0 条」。
+	timeField := "time"
+	if m, ok := helper.SearchKey[input.Index]; ok {
+		if k, has := m["time"]; has && k != "" {
+			timeField = k
+		}
+	}
+	searchQuery, err = exportfilter.ApplyTimeRangeField(searchQuery, strings.TrimSpace(input.StartTime), strings.TrimSpace(input.EndTime), timeField)
 	if err != nil {
 		return errorResult("导出时间范围不合法", err)
 	}

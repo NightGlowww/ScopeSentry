@@ -221,7 +221,7 @@ func (s *batchService) plan(ctx context.Context, req models.BatchExportRequest, 
 	if err != nil {
 		return nil, err
 	}
-	match, err := buildMatch(req, spec.ExtraMatch)
+	match, err := buildMatch(req, spec.ExtraMatch, spec.TimeField)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +274,7 @@ func tooManyRowsErr(matched int64) error {
 
 // buildMatch 拼过滤条件：project / taskName 精确匹配 + 时间范围（可只给一边）。
 // extra 是 type 级别的固定条件（asset_site 的 type=http）。
-func buildMatch(req models.BatchExportRequest, extra bson.M) (bson.M, error) {
+func buildMatch(req models.BatchExportRequest, extra bson.M, timeField string) (bson.M, error) {
 	base := bson.M{}
 	if req.Project != "" {
 		base["project"] = req.Project
@@ -282,7 +282,7 @@ func buildMatch(req models.BatchExportRequest, extra bson.M) (bson.M, error) {
 	if req.TaskName != "" {
 		base["taskName"] = req.TaskName
 	}
-	filtered, err := exportfilter.ApplyTimeRange(base, req.StartTime, req.EndTime)
+	filtered, err := exportfilter.ApplyTimeRangeField(base, req.StartTime, req.EndTime, timeField)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
 	}

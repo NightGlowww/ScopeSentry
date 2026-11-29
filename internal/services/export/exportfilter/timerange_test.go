@@ -79,3 +79,28 @@ func TestApplyTimeRangeRejectsBadInput(t *testing.T) {
 		t.Fatal("expected error when start is after end")
 	}
 }
+
+func TestApplyTimeRangeFieldUsesGivenField(t *testing.T) {
+	got, err := ApplyTimeRangeField(nil, "2026-01-01 00:00:00", "", "insert_time")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, has := got["time"]; has {
+		t.Fatalf("不应再写死 time: %+v", got)
+	}
+	rng, ok := got["insert_time"].(bson.M)
+	if !ok || rng["$gte"] != "2026-01-01 00:00:00" {
+		t.Fatalf("insert_time 条件不对: %+v", got)
+	}
+}
+
+// 空字段名按 time 处理（ApplyTimeRange 的老行为不能变）
+func TestApplyTimeRangeFieldDefaultsToTime(t *testing.T) {
+	got, err := ApplyTimeRangeField(nil, "2026-01-01 00:00:00", "", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, ok := got["time"].(bson.M); !ok {
+		t.Fatalf("空字段名应当退回 time: %+v", got)
+	}
+}
