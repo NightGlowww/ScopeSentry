@@ -3343,7 +3343,7 @@ type createExportTaskInput struct {
 	Fields           []string                 `json:"fields" jsonschema:"要导出的字段列表，可先用 get_export_fields 查询"`
 	FileType         string                   `json:"fileType,omitempty" jsonschema:"文件类型：xlsx/json，默认 xlsx（csv 会被导出文件名校验拒绝）"`
 	Quantity         int                      `json:"quantity,omitempty" jsonschema:"导出行数上限，默认 1000，最大 200000"`
-	SearchExpression string                   `json:"searchExpression,omitempty" jsonschema:"搜索表达式，语法同列表页搜索框（>= 只支持数值比较；时间范围请用 startTime/endTime）"`
+	SearchExpression string                   `json:"searchExpression,omitempty" jsonschema:"搜索表达式，语法同列表页搜索框。注意：大于等于只支持数值比较，时间范围请用 startTime 与 endTime"`
 	StartTime        string                   `json:"startTime,omitempty" jsonschema:"导出时间范围起点 YYYY-MM-DD HH:MM:SS（含），可只给一边"`
 	EndTime          string                   `json:"endTime,omitempty" jsonschema:"导出时间范围终点 YYYY-MM-DD HH:MM:SS（含）"`
 	Filter           map[string][]interface{} `json:"filter,omitempty" jsonschema:"字段过滤条件"`

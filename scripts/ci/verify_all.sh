@@ -38,8 +38,8 @@ gate mcp_closure  python3 scripts/ci/mcp_closure.py --strict
 # 成对性：create_/add_/start_ 类工具必须有反操作或显式登记不可逆（防「只能建不能删」）
 gate mcp_pairing  python3 scripts/ci/mcp_tool_pairing.py
 gate mcp_schema_strict python3 scripts/ci/mcp_schema_strictness.py
-# jsonschema tag 里的等号会让 MCP 工具静默消失（2026-11-29 实测），先扫出来再说
-python3 scripts/ci/jsonschema_tag_check.py | sed 's/^/  /'
+# jsonschema tag 第一个 token 里的等号会让 go-sdk panic、工具静默消失（2026-11-29 与 11-30 各踩一次）
+gate jsonschema_tag python3 scripts/ci/jsonschema_tag_check.py
 
 # Go 侧：能编译 + vet 干净（不跑需要 Mongo 的集成测试）
 GO_OUT=$(go build ./... 2>&1); GO_RC=$?
@@ -61,6 +61,8 @@ fi
 
 # MCP 输出契约：读类工具「返回的东西和库里一致」——需要真实 key，没有就跳过
 if [ -n "${SS_MCP_KEY:-}" ]; then
+  # 声明 vs 实际注册：注册期 panic 会让工具静默消失（2026-11-30 create_export_task 就是这么没的）
+  gate mcp_registry python3 scripts/ci/mcp_tool_registry.py
   gate mcp_output python3 scripts/ci/mcp_output_contract.py
   # 只读工具面全量冒烟：44 个读类工具逐个真调一次（喂真实 id），比契约脚本更能捞出死工具
   gate mcp_smoke python3 scripts/ci/mcp_tool_smoke.py
