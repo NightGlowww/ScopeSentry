@@ -3990,6 +3990,9 @@ func deleteAssetsBySearch(ctx context.Context, _ *mcp.CallToolRequest, input del
 			return errorResult("不支持的资产集合: "+index, nil)
 		case errors.Is(err, assetCommon.ErrNeedConfirmAll):
 			return errorResult("search 与 filter 都为空等于清空整个集合；确认要删就传 confirmAll=true", nil)
+		case errors.Is(err, assetCommon.ErrSearchIgnored):
+			// 给了条件却一条也没解析出来：字段名写错/语法不支持。此时绝不能退化成「删全部」。
+			return errorResult("搜索/筛选条件没有解析出任何条件（字段名或语法不支持），已拒绝执行；先用 count_assets 同条件确认能查到数据再删", nil)
 		default:
 			return errorResult("按条件删除资产失败", err)
 		}

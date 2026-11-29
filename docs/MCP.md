@@ -763,7 +763,33 @@ delete_assets_by_search(search=domain=<marker>) → deleted>=2，库里 0 条
 ```
 
 线上只跑拒绝分支（不拿生产资产做实验）：`delete_assets(index=no_such_index)`、`confirm=false`、
-`delete_assets_by_search` 空条件，三条都进了 sweep 的 GUARD。
+`delete_assets_by_search` 空条件、以及下面那条「条件解析不出来」，都进了 sweep 的 GUARD。
+### 顺手修掉一条真实的清库路径
+
+线上探针时发现：`delete_assets_by_search(index=subdomain, search="zzz=1")` 的报错是
+「search 与 filter 都为空」——说明**这个表达式根本没解析出条件**，helper 对不存在的字段名
+安静地返回空 map。而原来的判断是「空过滤 + 没有 confirmAll 才拦」，于是：
+
+```
+search="zzz=1" + confirmAll=true  →  filter 为空 → deleteMany({}) → 整个集合清空
+```
+
+一次拼写错误、一个不在白名单的 filter key，就能把 17 万条资产删干净。改法（服务层，REST 与 MCP 同时受益）：
+
+```
+if len(filter) == 0 {
+    if search 非空 || filter 非空 → ErrSearchIgnored（拒绝，绝不退化成「全部」）
+    if !confirmAll                → ErrNeedConfirmAll
+}
+```
+
+钉住它的用例（`TestDeleteBySearchGuards`，真库里先插一条再断言它还在）：
+
+```
+search=zzz=1 + confirmAll=true     → 拒绝，deleted=0，插入的文档仍在
+filter={no_such_key:[x]} + confirmAll=true → 拒绝，deleted=0
+```
+
 
 ## 新门禁：写面成对性（MCP_TOOL_PAIRING）
 

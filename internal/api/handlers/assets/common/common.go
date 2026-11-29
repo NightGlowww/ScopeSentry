@@ -80,6 +80,9 @@ func DeleteBySearch(c *gin.Context) {
 			response.NotFound(c, "api.not_found", err)
 		case common.ErrNeedConfirmAll:
 			response.BadRequest(c, "api.bad_request", err)
+		case common.ErrSearchIgnored:
+			// 条件写错 ≠ 没条件：必须报错，不能让「筛选没生效」被当成「清空集合」执行
+			response.BadRequest(c, "api.invalid_params", errors.New("搜索/筛选条件没有解析出任何条件（字段名或语法不支持），已拒绝执行"))
 		default:
 			logger.Error(fmt.Sprintf("delete_by_search error: %v", err))
 			response.InternalServerError(c, "api.error", err)

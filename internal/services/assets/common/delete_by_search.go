@@ -2,6 +2,7 @@ package common
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
@@ -52,8 +53,16 @@ func (s *service) DeleteBySearch(ctx *gin.Context, req *models.DeleteBySearchReq
 	if err != nil {
 		return 0, err
 	}
-	if len(filter) == 0 && !req.ConfirmAll {
-		return 0, ErrNeedConfirmAll
+	if len(filter) == 0 {
+		// 给了条件却解析不出任何条件 = 筛选没生效。绝不能走到 deleteMany({})：
+		// 一个写错的字段名（zzz=1）或不在白名单的 filter key，helper 都是安静返回空 map，
+		// 那时候 confirmAll=true 会真的把整个集合清空（2026-11-30 线上探针实测到这条退化路径）。
+		if strings.TrimSpace(req.Search) != "" || len(req.Filter) > 0 {
+			return 0, ErrSearchIgnored
+		}
+		if !req.ConfirmAll {
+			return 0, ErrNeedConfirmAll
+		}
 	}
 
 	query := bson.M(filter)

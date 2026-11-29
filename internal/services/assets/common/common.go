@@ -264,6 +264,13 @@ var (
 	ErrNoValidIDs         = errors.New("no valid ids")
 	ErrNoDocumentsDeleted = errors.New("no documents deleted")
 	ErrNeedConfirmAll     = errors.New("empty filter requires confirmAll")
+	// ErrSearchIgnored 调用方给了 search / filter，但一条条件都没解析出来。
+	//
+	// 这不是「空筛选」，而是「筛选完全没生效」：字段名写错、filter key 不在白名单、
+	// 表达式语法对不上，helper 都会安静地返回空 map。若此时按「空筛选 + confirmAll=true」
+	// 放行，执行的其实是 deleteMany({}) —— 一次拼写错误就把整个集合清空。
+	// 所以这类情况一律拒绝，且永不退化成「全部」。
+	ErrSearchIgnored = errors.New("search expression matched no conditions")
 )
 
 // ---------------------------------------------

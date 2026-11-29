@@ -267,6 +267,9 @@ def main():
         ('delete_assets', {'index': 'no_such_index', 'ids': [NOPE], 'confirm': True}),
         # 空筛选等于清空整个集合：必须显式 confirmAll，否则拒绝
         ('delete_assets_by_search', {'index': 'subdomain'}),
+        # 条件写错 ≠ 没条件：字段名不存在时 helper 安静返回空 map，
+        # 老逻辑会按「空筛选 + confirmAll=true」执行 deleteMany({})，一次拼写错误清空集合。
+        ('delete_assets_by_search', {'index': 'subdomain', 'search': 'zzz=1', 'confirmAll': True}),
         ('delete_scan_templates', {'ids': [NOPE]}),
         ('delete_task', {'ids': [NOPE]}),
         # 归属补录：空 ids 与非法 id 必须在入参/服务层被拒（合法但不存在的 id 返回 updated=0 + note，
