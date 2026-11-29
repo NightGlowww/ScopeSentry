@@ -186,6 +186,8 @@ export default {
       '记录还在，但导出文件已不在磁盘上（例如容器重建/手工清理）。可重新导出，或删除这条记录',
     batchTab: '批量导出',
     inheritTimeHint: '已继承页面「发现时间」筛选；清空时间即导出全部',
+    fieldLoadFailed: '字段清单加载失败：该数据类型的导出字段未配置，请联系管理员',
+    noFieldSelected: '至少勾选一个字段才能导出',
     clearedTimeHint: '时间已清空：将导出全部数据，不受页面时间筛选限制',
     batchProjectPlaceholder: '项目（可选）',
     batchTaskPlaceholder: '任务名（可选）',

@@ -301,9 +301,24 @@ const delSelect = async () => {
   }
 }
 const fields = ref([]) as Ref<string[]>
+// 字段清单拉不到时必须说出来。之前这里没有 try/catch：index 不在可选字段表里就 500，
+// res.data 直接抛 TypeError，字段区空白、Create 点了才被后端 400 拒（fields cannot be empty）。
+// IP 资产页（IPAsset）与页面监控（PageMonitoring）就长期是这种状态，2026-11-30 补了后端字段表。
+const fieldError = ref('')
 const getField = async () => {
-  const res = await getFieldApi(props.index)
-  fields.value = res.data.field || []
+  fieldError.value = ''
+  try {
+    const res = await getFieldApi(props.index)
+    fields.value = res?.data?.field || []
+  } catch (error) {
+    fields.value = []
+    checkedField.value = []
+    checkAll.value = false
+    fieldError.value = t('export.fieldLoadFailed')
+    ElMessage.error(fieldError.value)
+    console.error('Error loading export fields:', error)
+    return
+  }
   // 默认全选：字段为空时后端直接 400（fields cannot be empty），
   // 用户不勾任何框就点 Create 必然失败——这里给一个可直接用的默认值。
   if (checkedField.value.length === 0) {
@@ -379,6 +394,11 @@ const filetype = ref('xlsx')
               {{ field }}
             </ElCheckbox>
           </ElCheckboxGroup>
+          <!-- 字段拉不到 / 一个都没勾时，按钮直接禁用：不让用户点了才看到 400 -->
+          <div v-if="fieldError" class="field-error">{{ fieldError }}</div>
+          <div v-else-if="checkedField.length === 0" class="field-error">
+            {{ t('export.noFieldSelected') }}
+          </div>
         </ElFormItem>
         <ElFormItem :label="t('export.fileType')">
           <ElRadioGroup v-model="filetype">
@@ -392,6 +412,7 @@ const filetype = ref('xlsx')
             @click="create"
             style="left: 40%; position: relative"
             :loading="createLoading"
+            :disabled="checkedField.length === 0"
           >
             Create
           </ElButton>
@@ -456,5 +477,14 @@ const filetype = ref('xlsx')
   font-size: 12px;
   line-height: 1.6;
   color: var(--el-text-color-secondary);
+}
+
+/* 字段区的问题要用错误色，不能和「继承时间范围」那条提示同一个灰 */
+.field-error {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-color-danger);
 }
 </style>

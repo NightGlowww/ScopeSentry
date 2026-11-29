@@ -212,6 +212,8 @@ export default {
     inheritTimeHint:
       '페이지의 발견 시간 필터를 그대로 이어받았습니다. 시간을 비우면 전체를 내보냅니다',
     clearedTimeHint: '시간을 비웠습니다. 페이지 필터와 무관하게 전체 데이터를 내보냅니다',
+    fieldLoadFailed: '필드 목록을 불러오지 못했습니다: 이 데이터 유형의 내보내기 필드가 설정되지 않았습니다',
+    noFieldSelected: '내보내려면 필드를 하나 이상 선택하세요',
     batchProjectPlaceholder: '프로젝트(선택)',
     batchTaskPlaceholder: '작업 이름(선택)',
     batchStartPlaceholder: '시작 시간',

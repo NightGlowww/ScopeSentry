@@ -186,6 +186,8 @@ export default {
       'The record exists but the file is gone from disk (container rebuild / manual cleanup). Export again, or delete this record.',
     batchTab: 'Batch export',
     inheritTimeHint: 'Inherited the page-time filter; clear the time to export everything',
+    fieldLoadFailed: 'Failed to load the field list: export fields are not configured for this data type',
+    noFieldSelected: 'Select at least one field to export',
     clearedTimeHint: 'Time cleared: everything will be exported regardless of the page filter',
     batchProjectPlaceholder: 'Project (optional)',
     batchTaskPlaceholder: 'Task name (optional)',

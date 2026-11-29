@@ -93,6 +93,7 @@ gate task_projection python3 scripts/ci/task_projection_fields.py
 # 漏洞溯源字段：谁确认的 / 自动还是人工 / 从哪儿放回来的 —— 写库不算，模型声明了才看得见
 gate vuln_fields   python3 scripts/ci/vuln_field_exposure.py
 gate export_spec   python3 scripts/ci/export_spec_fields.py
+gate style_syntax  python3 scripts/ci/style_syntax.py
 # 文档里的工具数必须等于代码：文档说谎会让 Agent 漏掉一半能力（110 vs 49 的实测）
 gate docs_count    python3 scripts/ci/docs_tool_count.py
 # 产出报告字段契约：UI / MCP / 运维脚本都在读它，字段被删或改名必须失败
