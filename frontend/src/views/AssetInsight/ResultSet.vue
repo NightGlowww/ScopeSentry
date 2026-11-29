@@ -22,6 +22,16 @@ const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detail = ref<ResultSetDetail | null>(null)
 
+// 后端返回的是 RFC3339（2026-11-30T04:58:50.493+08:00），直接显示又长又难读；
+// 列表和详情统一成 YYYY-MM-DD HH:mm:ss（与任务列表、导出记录一致）。
+const fmtTime = (v?: string) => {
+  if (!v) return '-'
+  const d = new Date(v)
+  if (Number.isNaN(d.getTime())) return v
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 const { tableRegister, tableState, tableMethods } = useTable({
   fetchDataApi: async () => {
     const res = await listResultSetApi()
@@ -79,7 +89,7 @@ const columns = reactive<TableColumn[]>([
     field: 'createdAt',
     label: t('resultSet.createdAt'),
     width: 180,
-    formatter: (row: ResultSetMeta) => row.createdAt || '-'
+    formatter: (row: ResultSetMeta) => fmtTime(row.createdAt)
   },
   {
     field: 'type',
@@ -148,7 +158,7 @@ const columns = reactive<TableColumn[]>([
         <div class="rs-meta">
           <ElTag size="small" type="info">{{ detail.type || t('resultSet.noType') }}</ElTag>
           <span>{{ t('resultSet.total') }}: {{ detail.total }}</span>
-          <span>{{ detail.createdAt }}</span>
+          <span>{{ fmtTime(detail.createdAt) }}</span>
         </div>
         <div v-if="detail.note" class="rs-note">{{ detail.note }}</div>
         <ElButton size="small" @click="copyItems">{{ t('resultSet.copyAll') }}</ElButton>
