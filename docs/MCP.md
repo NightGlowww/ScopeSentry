@@ -1379,3 +1379,11 @@ UrlScan 支持按 id 解析，其余类型明确提示不支持）；管理页�
 
 REST 面（同一仓库）：`POST /api/result-set`、`GET /api/result-set/list`、`GET /api/result-set/:id`、
 `POST /api/result-set/delete`（需 confirm=true）。
+
+`POST /api/task/add` 也认 `resultSetId`（与 MCP 的 `create_scan_task(resultSetId)` 同一条路）：
+handler 把 items 拼成 `target`、`targetSource` 置 `general`，与 `target` 互斥。
+`models.Task` 里的 `ResultSetID` 是 `bson:"-"` —— 只是入参，不落库。
+
+线上实测（2026-11-30）：`POST /api/task/add {resultSetId}` → 建出的任务 `taskNum=2`，
+`get_task.target` = `"ci-rs-a.invalid\nci-rs-b.invalid"`；同时传 `target` 返回 400。
+注意**任务列表不返回 target**（详情才 join 出来）—— 验证要看 `get_task`，别用列表项判空。
