@@ -59,6 +59,46 @@ def written_anywhere(key):
     return False
 
 
+# 字段清单（对外可选/可导出）也必须带上溯源字段。
+# 背景（2026-11-30 第二次踩）：模型声明了、接口也返回了，但 models.Field 的
+# vulnerability 清单没跟上 —— get_export_fields 返回的还是旧 13 个字段，
+# 用户在导出界面根本选不到 confirmedBy。声明 -> 返回 -> 可选，三段都要成立。
+EXPOSURE = ["statusSource", "confirmedBy", "confirmedAt", "verifyState"]
+
+
+def block_tokens(path, opener):
+    """取 opener 开始到紧随其后的第一个右花括号之间的所有双引号字面量。"""
+    if not path.exists():
+        return None
+    text = path.read_text(encoding="utf-8")
+    i = text.find(opener)
+    if i < 0:
+        return None
+    j = text.find("}", i)
+    if j < 0:
+        return None
+    return re.findall(r'"([^"]+)"', text[i:j])
+
+
+def exposure_gaps():
+    """返回 (清单名, 缺哪些字段) 列表。"""
+    gaps = []
+    lists = [
+        ("models.Field[vulnerability]",
+         block_tokens(ROOT / "internal/models/field.go", '"vulnerability": {')),
+        ("export vulnerabilityFields",
+         block_tokens(ROOT / "internal/services/export/schema.go", "vulnerabilityFields = []string{")),
+    ]
+    for name, tokens in lists:
+        if tokens is None:
+            gaps.append((name, ["<清单不存在>"]))
+            continue
+        lack = [k for k in EXPOSURE if k not in tokens]
+        if lack:
+            gaps.append((name, lack))
+    return gaps
+
+
 def main():
     text = model_text()
     missing, dead = [], []
@@ -67,6 +107,7 @@ def main():
             missing.append(key)
         if not written_anywhere(key):
             dead.append(key)
+    gaps = exposure_gaps()
     if missing:
         print("写库但模型里没声明的溯源字段（接口会静默丢掉）：")
         for k in missing:
@@ -76,10 +117,14 @@ def main():
         print("模型里声明了但没有任何写入方（门禁在保护死字段，应删掉或补写入）：")
         for k in dead:
             print("  ? " + k)
-    if missing or dead:
-        print("VULN_FIELDS=FAIL (missing=%d dead=%d)" % (len(missing), len(dead)))
+    for name, lack in gaps:
+        print("字段清单缺溯源字段（导出/可选清单里看不到）：%s -> %s" % (name, ", ".join(lack)))
+        print("  修法：把字段名补进该清单；export/schema.go 与 models/field.go 要一起改")
+    if missing or dead or gaps:
+        print("VULN_FIELDS=FAIL (missing=%d dead=%d 清单缺口=%d)"
+              % (len(missing), len(dead), len(gaps)))
         return 1
-    print("溯源字段 %d 个：写入方与模型声明一致" % len(PROVENANCE))
+    print("溯源字段 %d 个：写入方、模型声明、两条字段清单一致" % len(PROVENANCE))
     print("VULN_FIELDS=PASS")
     return 0
 

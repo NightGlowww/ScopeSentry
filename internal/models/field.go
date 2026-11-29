@@ -36,6 +36,10 @@ var Field = map[string][]string{
 	"vulnerability": {
 		"url", "vulnid", "vulname", "matched", "project", "level", "time",
 		"request", "response", "taskName", "rootdomain", "tags", "status",
+		// 确认来路（与 services/export/schema.go 的 vulnerabilityFields 保持一致）：
+		// 导出的字段清单必须能选到「谁确认的、人工还是自动」，否则导出表格里又看不到。
+		// 这一条由 scripts/ci/vuln_field_exposure.py 守：模型声明 / 接口返回 / 可选清单 三段都得在。
+		"statusSource", "confirmedBy", "confirmedAt", "verifyState",
 	},
 	"httpAsset": {
 		"time", "lastScanTime", "tls", "hash", "cdnname", "port", "url", "title",
