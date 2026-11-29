@@ -53,3 +53,30 @@ lansweeper.com     -> []                                             # 未见泛
 1. 后台任务：按根域探测泛解析 → 给命中的子域打 `wildcard` 标签（用现有 tags 字段，界面已有按标签筛选，不需要改 schema）；
 2. 把 `wildcard` 标签的子域排除在「新目标入队」之外，这是吞吐的真正开关；
 3. 存量 17 万条先打标再看比例，避免一次删数据。
+## 六、补充：泛解析发生在子层级，不是根域（2026-11-29 复查）
+
+把 myconnect.com.au 的 57,310 条按 type / taskName 拆开看：
+
+```
+type 分布：CNAME 56,908 / A 398 / UNKNOWN 3 / SOA 1
+task 分布：huntdeck-bugcrowd-origin-energy-20261121-084515 -> 56,794
+          huntdeck-bugcrowd-origin-energy-20261121-084515-2 -> 516
+样本：tehran.portal.myconnect.com.au  CNAME  3.163.24.54 / .19 / .9 / .95
+      version.portal.myconnect.com.au CNAME  同上（顺序不同）
+      sailor.portal.myconnect.com.au  CNAME  13.249.74.123 / .41 / .40 / .83
+```
+
+也就是说：**泛解析在 `*.portal.myconnect.com.au` 这一层，不在根域**。
+节点侧的探测函数 `wildcardDNSRecords(target)` 只查 `<随机>.<target>`（即 `<随机>.myconnect.com.au`），
+这个层级的随机名字不解析，于是「没有泛解析」，过滤直接跳过 —— 字典/证书源产出的
+`<任意词>.portal.myconnect.com.au` 全部被当成真实资产收下，56,794 条来自同一个任务。
+
+这解释了为什么：
+
+1. 服务端 DNS 探测（`wildcard.Detect`）在根域上只能确认 9 个根域，抓不全；
+2. 服务端按「同一地址集 ≥200 主机」的簇规则反而更准（89,438 条），因为它看的是数据本身；
+3. 节点侧的过滤几乎不起作用 —— 它只保护了根域这一层。
+
+**结论**：节点侧要真正止血，探测必须按「正在爆破的父后缀」做（`<随机>.portal.myconnect.com.au`），
+而不是只查根域。这是下一轮在扫描 agent 里要改的地方（`modules/subdomainscan/ksubdomain`）——
+改完要重新构建 JP 节点镜像并重启容器。
