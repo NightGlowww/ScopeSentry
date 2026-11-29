@@ -625,3 +625,24 @@ t-mobile.com   subdomain=96  asset=46
 顺带修好一处长期隐患：`scripts/ci/unit_tests.sh` 只看前端 vitest，运维脚本的纯函数从来没进过门禁。
 现在它也跑 `scripts/ops/test_mapping_feeder.py`（10 个用例），输出 `FEEDER_TESTS=PASS`。
 这些判据写错属于「静默少扫」，比跑挂更难发现。
+## 「现在快不快」有了数字，以及一个 14 倍的假 P90（2026-11-30）
+
+`quality-report` 之前只有任务/漏洞计数，没有耗时——「扫得快不快」全靠感觉。这次补 `throughput`，并接到界面上：
+
+```
+finished24h=81 failed24h=11 median=69.2min p90=117.1min tasksPerHour=3.4
+assets24h=10950 subdomains24h=17308 stragglers24h=18 sampled=63
+```
+
+口径有两处必须写清楚，否则数字会骗人：
+
+1. **墙钟 = `creatTime` → `endTime`（含排队）**：这是用户真实等待时间；只算扫描时长会显得比体感乐观。
+2. **耗时只统计「24h 内创建」的任务**。第一版没加这个限制，线上首测 `p90=8602 分钟`（≈143 小时）——
+   那一批是「24h 内收尾、但几天前创建」的老任务（排队 + 巡检延迟收尾），把 P90 拉到几天量级，
+   看起来像「每个任务都要几小时」。修正后 `p90=117.1 分钟`，**差 73 倍**。
+   这类任务单独统计成 `stragglers24h=18`：它说明积压正在被消化，但不该混进本期耗时。
+
+`finished24h`(81) 与 `sampled`(63) 的差额就是 stragglers —— 两个数字互相解释，不用猜。
+
+同一个报告也开放给 Agent（MCP `get_quality_report`，`system:read`），与 Web 端共用 `BuildQualityReport`。
+实测两边返回值逐字相同（`same: True`）；工具总数 109→110，读路径 52→53。
