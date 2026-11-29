@@ -1185,3 +1185,28 @@ delete_export_files([fileName])
 一个自查纠错：我先前用 `grep -r RateLimit internal/mcp internal/api/handlers` 得出「限速没接线」的结论——**是错的**。
 它接在 `internal/api/middleware/apikey.go` 里（`CheckRateLimit(keyID, limit)`），我 grep 的目录没覆盖到。
 **「搜不到」不等于「没实现」**，这次靠实跑 `[200,200,429,429]` 才发现自己的结论错了。
+## `update_project`：补上「只能建不能改」，以及它自己踩的一个坑（2026-11-30）
+
+MCP 此前只有 `create_project` / `delete_projects`：改名、加标签、换模板都得走 Web 端，
+或者「删了再建」——后者会把项目 ID 换掉，任务归属与绑定关系全部要重接。
+
+新增 `update_project`（`project:write`），关键设计是**局部更新**：
+REST 的 `/api/project/update` 是整条替换，只传 name 会把 tag/target/ignore 清空，
+所以工具先读当前项目、再合并调用方明确给出的字段（指针类型区分「没传」与「传空串」），最后回读返回。
+
+**上线后第一次自测就抓到我自己的 bug**：只改 tag，项目的 `target` 就没了。
+根因是「项目目标不在 project 文档里」——它在独立的 targets 集合（`GetProjectContent` 也是单独取的），
+所以 `models.Project.Target` 永远是空串；而 REST 的 `UpdateProject` 会 `UpsertProjectTarget(id, "")`，
+空串等于清空。修法：用 `projectService.GetTarget(id)` 取当前目标当底值。
+
+修复后线上验证（合成项目，验证完已删除）：
+
+```
+create → 从 list_projects 的标签树里拿到 id
+update tag      → tag=after-tag，name 不变，target 仍在（ci-rt-….invalid）
+rename + tag="" → 名字变、tag 真被清空、target 仍保留
+不存在的 id      → ERR（拒绝分支）
+```
+
+工具总数 110 → **111**（读 53 / 拒绝 71 / 写往返 52 / 未归类 0）。
+这条也说明了「写工具必须回读验证」：只回 `ok` 的话，这次的目标清空根本发现不了。
