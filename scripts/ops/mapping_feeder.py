@@ -137,6 +137,80 @@ def wildcard_by_data(n, ips):
     return n >= 5000 and per_ip >= 20
 
 
+
+# ---- 低产根域记忆（2026-11-30）----
+#
+# 实测（近 43 个 map-auto 任务）：6 个任务 stats.asset=0，其中 5 个连子域都只有 1~4 条 ——
+# 这些根域解析得到，但基本没有资产面，白占一个并发槽位（节点 MAX_TASKS=3，一个槽位 ~20 分钟）。
+# 记忆规则：任务跑完统计 asset<=0 且 subdomain<=2，就把它记进「低产」名单，默认 7 天内不再补。
+#
+# 为什么不是永久拉黑：根域会变（新上线、DNS 修好、泛解析撤掉），永久拉黑等于自己把房源删了。
+def is_low_yield(asset, subdomain, inventory=None):
+    """产出是否低到「不值得再排一次」。
+
+    必须同时满足两条：本次任务零产出（asset<=0 且 subdomain<=2），
+    **并且**该根域在库里的整体库存也很小（inventory 很小）。
+
+    只按任务产出判断是错的（2026-11-30 实测）：atlassian.com 那次任务 stats 是 asset=0/sub=1，
+    但库里这个根域有 64 条子域 / 107 个资产 —— 数据是别的任务发现的，这次只是「没有新增」。
+    映射的价值正在于「过一段时间再扫能发现新东西」，把这类根域拉黑等于自断房源。
+
+    缺数据不算低产：stats 没冻结时 asset/subdomain 是 None，按「不知道」处理；
+    inventory 未知时同样不下结论。误拉黑一个真房源，比多跑一次贵得多。
+    """
+    if asset is None or subdomain is None:
+        return False
+    try:
+        a = int(asset)
+        s = int(subdomain)
+    except (TypeError, ValueError):
+        return False
+    if a > 0 or s > 2:
+        return False
+    if inventory is None:
+        return False
+    try:
+        inv = int(inventory)
+    except (TypeError, ValueError):
+        return False
+    return inv <= 5
+
+
+def low_yield_roots(days=7):
+    """近 N 天内跑过、且产出落在低产形状的根域 → 原因说明。
+
+    统计口径用任务冻结快照 stats（不是实时计数）：快照是任务收尾时算的，
+    而实时计数会随去重/清理漂移，同一根域两次判断结果不同就没法解释。
+    """
+    since = (time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time() - days * 86400)))
+    # 只认「已收尾且冻结过 stats」的任务：没跑完的任务 stats 是缺的，
+    # 缺数据会被 n() 折成 0，看起来就像「零产出」——2026-11-30 实测就这么把
+    # amazonaws.com / visa.com / temu.com 这些大站在投递几分钟后误判成低产。
+    js = ("db.task.find({creatTime:{$gte:'%s'},name:/^map-/,status:3,stats:{$exists:true}}).forEach(function(t){"
+          "var s=t.stats||{};"
+          "function n(v){if(v&&typeof v==='object'&&v.low!==undefined)return v.low;return v||0;}"
+          "var root=((t.target||'').split('\\n')[0]||'').trim().toLowerCase();"
+          "var inv=root?db.subdomain.countDocuments({rootDomain:root}):0;"
+          "if(root)print('L|'+root+'|'+n(s.asset)+'|'+n(s.subdomain)+'|'+(t.creatTime||'')+'|'+inv);"
+          "});" % since)
+    out = {}
+    for line in mongo_eval(js).splitlines():
+        s = line.strip()
+        if not s.startswith('L|'):
+            continue
+        parts = s.split('|')
+        if len(parts) != 6:
+            continue
+        root = parts[1].strip().lower()
+        try:
+            asset, sub, inv = int(parts[2]), int(parts[3]), int(parts[5])
+        except ValueError:
+            continue
+        if root and is_low_yield(asset, sub, inv):
+            out[root] = 'asset=%d sub=%d inventory=%d last=%s' % (asset, sub, inv, parts[4].strip())
+    return out
+
+
 def read_roots_file(path):
     if not path or not os.path.exists(path):
         return []
@@ -211,6 +285,10 @@ def main():
                     help='节点队列积压达到这个数就不再补任务（默认 5）')
     ap.add_argument('--roots-file', default=None,
                     help='外部根域清单，默认脚本同目录 roots.txt')
+    ap.add_argument('--low-yield-days', type=int, default=7,
+                    help='低产根域的记忆窗口（天，默认 7；0 表示不记忆）')
+    ap.add_argument('--include-low-yield', action='store_true',
+                    help='无视低产记忆，照常排队（临时验证某个根域是否已恢复）')
     args = ap.parse_args()
     global SSH, LOCAL
     if args.local:
@@ -230,6 +308,9 @@ def main():
     ext_roots = read_roots_file(roots_path)
     scanned, stats = scanned_and_stats()
     ipstat = ip_condensation()
+    # 低产记忆：最近跑过、产出落在「零资产 + 几乎零子域」的根域，短期内不再占槽位。
+    # 6/43 的实测比例意味着每天有一两个槽位被这类根域吃掉，而槽位只有 3 个。
+    low_yield = {} if args.low_yield_days <= 0 else low_yield_roots(args.low_yield_days)
     print('roots-file=%d scanned=%d known-roots=%d queue=%d' % (len(ext_roots), len(scanned), len(stats), depth))
 
     # 大根域单独放一条慢车道：已知子域 >=300 的根域，单个任务要跑几十分钟到几小时，
@@ -238,9 +319,14 @@ def main():
     # 新根域通常只有几条到几十条子域，跑得快、产出密度高，应该优先。
     GIANT = 300
     giants = [(r, stats[r][0]) for r in ext_roots if r not in scanned and stats.get(r, (0, 0))[0] >= GIANT]
+    skipped_low = 0
     picked = []
     for root in ext_roots:
         if root in scanned:
+            continue
+        if not args.include_low_yield and root in low_yield:
+            print('skip low-yield root: %s (%s)' % (root, low_yield[root]))
+            skipped_low += 1
             continue
         n, wc = stats.get(root, (0, 0))
         if n >= GIANT:
@@ -268,6 +354,10 @@ def main():
                 break
             if root in scanned or any(p[0] == root for p in picked):
                 continue
+            if not args.include_low_yield and root in low_yield:
+                print('skip low-yield root: %s (%s)' % (root, low_yield[root]))
+                skipped_low += 1
+                continue
             if n and wc / float(n) >= 0.5:
                 continue
             ips = ipstat.get(root, (0, 0))[0]
@@ -290,6 +380,7 @@ def main():
             picked.append((root, n))
             break
 
+    print('low-yield memory: %d root(s) known, %d skipped in this round' % (len(low_yield), skipped_low))
     print('picked:', picked)
     if args.dry_run or not picked:
         return 0

@@ -597,3 +597,31 @@ vuln_scan | False | templates_with_vullist=6 nuclei_selected=0
 
 **要开漏洞面，正确做法**：在模板的 `VulnerabilityScan` 阶段勾上 nuclei 插件（同时 `vullist` 填具体模板或 `All Poc`），
 然后重投任务。这会让真实目标开始跑 nuclei 模板，属于投真实扫描，仍然等人拍板，不自作主张。
+## 低产记忆：一个被实测否掉的假设（2026-11-30）
+
+出发点：近 43 个 `map-auto` 任务里 6 个 `stats.asset=0`，看着像「槽位被空靶吃掉」。于是想给 feeder 加一条低产记忆
+（跑完零产出就 7 天内不再排）。实现过程中被自己的实测否掉了两次，记下来：
+
+**否掉 1：没跑完的任务看起来也像零产出。** 第一版只按 `stats.asset<=0 && stats.subdomain<=2` 判断，
+结果刚投递几分钟的任务（stats 还没冻结）被 `n()` 折成 0，`amazonaws.com` / `visa.com` / `temu.com` 这些大站
+全被标成低产。修法：只认 `status=3` 且 `stats` 存在的任务。
+
+**否掉 2（关键）：任务没产出 ≠ 根域没价值。** 修完还剩 4 个：`atlassian.com`（asset=0/sub=1）、`t-mobile.com`、`posti.fi`、`amazonaws.com`。
+去库里对一下库存就露馅了：
+
+```
+atlassian.com  subdomain=64  asset=107
+posti.fi       subdomain=300 asset=171
+t-mobile.com   subdomain=96  asset=46
+```
+
+数据是别的任务发现的，这次只是「没有新增」。而映射的价值正在于**过一段时间再扫能发现新东西**——
+把这类根域拉黑等于自断房源。最终判据加了一条：该根域在库里的整体库存也必须很小（`inventory<=5`）才算低产。
+
+**结论**：按修正后的判据，当前线上候选是 **0 个**——这个假设不成立，6 个零产出任务的根域都有存量资产。
+功能保留（判据有单测钉住，包含 atlassian.com 这组真实数据的回归用例），命中时会打日志；
+`--include-low-yield` 可临时绕过。
+
+顺带修好一处长期隐患：`scripts/ci/unit_tests.sh` 只看前端 vitest，运维脚本的纯函数从来没进过门禁。
+现在它也跑 `scripts/ops/test_mapping_feeder.py`（10 个用例），输出 `FEEDER_TESTS=PASS`。
+这些判据写错属于「静默少扫」，比跑挂更难发现。

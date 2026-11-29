@@ -63,5 +63,45 @@ class TestParseOfMongoOutput(unittest.TestCase):
         self.assertEqual(got, ["example.com", "bar.io"])
 
 
+class TestLowYield(unittest.TestCase):
+    """低产记忆的判据：只认「零资产 + 几乎零子域」这种极端形状。
+
+    实测（2026-11-30，近 43 个 map-auto 任务）：6 个任务 stats.asset=0，
+    其中 5 个连子域都只有 1~4 条 —— 这些根域挪走了一个并发槽位却几乎没有产出。
+    判据放得太宽会误伤真房源（比如只有子域、没有 HTTP 的根域仍有价值），所以卡在 asset<=0 且 sub<=2。
+    """
+
+    def test_zero_asset_and_tiny_subdomain_is_low(self):
+        # 任务零产出 + 根域在库里也几乎没有库存 → 才算低产
+        self.assertTrue(f.is_low_yield(0, 1, 0))
+        self.assertTrue(f.is_low_yield(0, 2, 5))
+        self.assertTrue(f.is_low_yield(0, 0, 3))
+
+    def test_real_root_with_existing_inventory_is_not_low(self):
+        # 线上实测（2026-11-30）：atlassian.com 那次任务 stats=asset0/sub1，
+        # 但库里这个根域有 64 条子域、107 个资产 —— 数据是别的任务发现的，这次只是没新增。
+        # 把「本次任务没产出」当成「根域没价值」会直接砍掉房源。
+        self.assertFalse(f.is_low_yield(0, 1, 64))
+        self.assertFalse(f.is_low_yield(0, 2, 300))
+        self.assertFalse(f.is_low_yield(0, 0, 6))
+
+    def test_subdomains_alone_are_worth_keeping(self):
+        # 本次就扫出几十条子域说明根域是活的，仍然值得再来一次（仓里有过 48 条子域 0 资产的样本）
+        self.assertFalse(f.is_low_yield(0, 3, 0))
+        self.assertFalse(f.is_low_yield(0, 48, 0))
+
+    def test_any_asset_keeps_it(self):
+        self.assertFalse(f.is_low_yield(1, 0, 0))
+        self.assertFalse(f.is_low_yield(794, 580, 0))
+
+    def test_bad_input_never_marks_low(self):
+        # 统计字段缺失/类型异常时按「不知道」处理：误拉黑一个真根域比多跑一次贵得多
+        self.assertFalse(f.is_low_yield("n/a", "?", 0))
+        self.assertFalse(f.is_low_yield(None, None, 0))
+        self.assertFalse(f.is_low_yield(None, 0, 0))   # stats 没冻结 ≠ 零产出
+        self.assertFalse(f.is_low_yield(0, None, 0))
+        self.assertFalse(f.is_low_yield(0, 0, None))   # 库存未知也不下结论
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
