@@ -115,3 +115,27 @@
 1. 打开已登录页面，执行 `scripts/ui-audit.browser.js` 的 `uiAudit(routes)`；
 2. 确认 `notFound=false`，且除 `skeletonVisible` 外所有指标为 0；
 3. 结果更新到 `docs/ui-audit-baseline.json`。
+## 列表加载失败态：从「空表格」到「加载失败，请点击重试」（2026-11-30，v2.0.410）
+
+问题不在样式，在口径：`useTable` 以前把 `fetchDataApi` 的异常吞进 `console.log`，界面拿到的是一张空表格。
+于是接口 500、网关超时、token 过期，在用户眼里全是「暂无数据」——他以为筛空了，实际是请求挂了。
+
+**改法**（三层，缺一层就还是假绿）：
+
+1. `useTable` 暴露 `fetchError`：`getList` 开始置 `null`，`catch` 里置错误对象并保留 `console.error`，同时给出 `retry()`；
+2. `useEmptyHint` 增加可选 `isLoadFailed`，计算时**先判失败**再判筛选，失败时返回 `common.loadFailed`；
+3. 所有 `Table` 绑 `:empty-text="listEmptyText"`。已有富提示（`emptyHint` / `smartEmpty`）的视图不覆盖它，而是在计算属性首行插失败分支——
+   「筛选过窄」那层解释必须留着，否则用户会收到更差的第二版提示。
+
+**三个坑，都在这一次里踩到了**：
+
+- 静态写死的 `:empty-text="t('common.noData')"` 看着像已接线，实际照样把 500 显示成空——这类一律改指 `listEmptyText`；
+- 已有 `:empty-text` 的视图再加一行就是同一个 prop 两个绑定，`vue-tsc` 报 `TS1117`（模板编译成属性对象，重名即重复 key）。必须替换不能追加；
+- `useI18n(namespace)` 会给 key 加前缀，`t('common.noData')` in `github` 命名空间会去查 `github.common.noData`——命名空间化的视图要另取一个无 namespace 的 `t`。
+
+**门禁收紧**：`scripts/ci/ui_list_error_state.py` 的判据从「出现 empty-text」改成「必须读 `fetchError`」，`BASELINE_MISSING` 固定 `0`，
+覆盖 `53/53` 个 useTable 视图。新建列表页不接失败态直接失败，不会再靠人工回忆补。
+
+**prod 实测（不是看代码猜的）**：在已登录页面把 `XMLHttpRequest.prototype.open` 里 `/api/github/task/list` 改写成不存在的路径，
+进入 GitHub 监控页 → 表格空态显示 `Failed to load, please retry`；`location.reload()` 后补丁随页面销毁，同一页恢复渲染真实行。
+一失败一成功两次观察，才算证明这条链路是活的。
