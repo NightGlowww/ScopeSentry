@@ -578,3 +578,45 @@ SS_MCP_KEY=<有效>  → 7 道门禁全绿，VERIFY_ALL=PASS（含 mcp_output 54
 
 顺手记一个实现细节：`mcp_output_contract.py` 原本没有 `urllib`（它靠 subprocess 调 curl），
 加探针时需要补 `import urllib.error/request`——否则探针自己先 NameError，反而更难查。
+## 把「看得到」变成「测得着」：截断提示的判定抽成纯函数 + 前端单测进门禁（2026-11-30）
+
+上一轮想给「端口已按单 IP 上限截断」标签做像素级验证，卡在浏览器自动化上：
+
+```
+1. 合成 input 事件驱动 el-autocomplete 无效（列表不动）；
+2. 改用 CDP 可信事件（page_click + type_text）能输入，但搜索不触发；
+3. 换成滚动到分页器再翻页时，标签页直接 CDP_TIMEOUT 被 quarantine（100+ 行的表格太重）。
+```
+
+与其在自动化上继续磨，不如把「该不该显示」这个判断从 template 里抽出来变成可测的纯函数：
+
+```
+frontend/src/utils/ipRowHint.ts
+  shouldShowPortsTruncated(row)  只有 portsTruncated === true 才提示（false/null/undefined 一律不提示）
+  portsTruncatedTotal(row)       数字直接用、浮点取整、字符串数字解析、缺失/非法回 0（不让 NaN 进文案）
+frontend/src/utils/ipRowHint.spec.ts   4 个用例覆盖上述边界
+```
+
+### 顺带修掉一条一直是红的前端单测
+
+跑全量 vitest 时发现 `failReason.spec.ts` 里「登记的 code 与后端写入方一致」这条一直失败：
+`watchdog/pipeline.go:266` 会写 `stalledNoProgress`，前端 FAIL_CODES 和三语文案都有它，
+**只有这条测试里的期望列表漏了**——也就是说这个码是有人加写入方、加了文案，却忘了同步测试。
+补进列表后 150 个用例全绿。
+
+### 前端单测终于进门禁
+
+150 个用例此前只在手工 `npx vitest run` 时跑过（上面那条红的就是证据：没进门禁的测试等于没有）。
+新增 `scripts/ci/unit_tests.sh`（输出 `UNIT_TESTS=PASS/FAIL`）并接进 `verify_all.sh`：
+
+```
+OK   unit_tests         UNIT_TESTS=PASS
+OK   i18n_keys          I18N_KEYS=PASS
+...（7 道 MCP 门禁全绿）
+VERIFY_ALL=PASS
+```
+
+### 遗留
+
+像素级验证没做成，但性质变了：现在缺的只是「Vue 把 true 渲染成标签」这一步，判断逻辑与边界都有单测兜底。
+真要补，得挑一张轻一点的页面或换 Playwright（CDP 在 100+ 行表格上超时是环境问题，不是代码问题）。
