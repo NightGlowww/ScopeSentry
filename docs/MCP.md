@@ -1017,3 +1017,32 @@ MCP 里根本没有列 GitHub 任务的工具。它们此前只有拒绝分支�
 
 之前这些门禁只在本地跑（`verify_all.sh` 里没 env 就 SKIP），等于「逻辑对」但「线上那台真的对」没证据。
 这轮补上了线上证据，顺带确认一件事：**门禁带 SKIP 分支时，必须至少有一次带 env 的实战记录**，否则它只是安慰剂。
+## 漏洞隔离区：从「只有一个总数」到可读可处置（2026-11-30）
+
+自动核验把证据不成立的候选挪进 `vulnerabilityQuarantine` 之后，这条链路就断了：**只有写入方，没有读者**。
+界面能在 quality-report 看到一个总数（线上 85 条），MCP 侧一个工具都没有——人和 Agent 都只能看数字，
+既不能判断「是真误报还是证据没取到」，也不能处置。
+
+补上的三件东西：
+
+| 面 | 入口 |
+| --- | --- |
+| REST | `POST /api/assets/vulnerability/quarantine/list`、`POST /api/assets/vulnerability/quarantine/triage` |
+| MCP | `list_vulnerability_quarantine`（asset:read）、`triage_vulnerability_quarantine`（asset:write） |
+| UI | 「漏洞隔离区」页（`/asset-information/vulnerability-quarantine`），默认只看待复核 |
+
+处置语义（都可逆，全部写 operator 与时间）：`confirm` 放回看板（status=5、statusSource=human、按 hash 去重）、
+`reject` 标记已处理（status=6，保留 reason）、`reopen` 回到待复核（status=1）。
+
+**上线后抓到的两个 bug，都是「看起来成功了其实没动」**：
+
+1. 列表返回库里原样的 `_id`（ObjectID），前端读的是 `row.id`（undefined）→ 请求体 `ids=[null]` →
+   服务端跳过空 id、三项计数全 0 → 界面提示「已经是该状态」，列表一条没少。
+   修法：`ListQuarantine` 统一补 `id`（`ObjectID.Hex()`），REST / MCP / 前端同名字段；
+   并且「一条都没匹配」时直接报错，不再回一堆 0 让调用方误解。
+2. 浏览器还在跑旧 bundle（index.html 被缓存），所以修好之后第一轮验证仍然「没变化」。
+   用 `?cb=<ts>` 绕过缓存重载、并核对 `script[src]` 的 hash 与本地构建一致，才拿到真实结论——
+   **部署成功不等于用户拿到新代码**。
+
+线上实测：隔离区 85 条（`evidence-unverified-20261124` 76 / `no http block matcher satisfied` 6 / `template excluded` 2 / `jev: false_positive` 1；
+状态分布 待复核 9 + 已忽略 76）。界面上点「忽略」→ 行数 9→8、total 8、提示 Updated；按 status=6 筛到 1 条；后台 `reopen` 复位后回到 9/0。
