@@ -48,6 +48,32 @@ const checkLabel = (name: string) => {
   const key = CHECK_LABEL_KEYS[name]
   return key ? t(key) : name
 }
+// 测绘效率：把「现在快不快」变成数字。口径是 creatTime→endTime 的墙钟（含排队），
+// 也就是用户实际等待的时长；纯扫描时长会显得比体感乐观。
+type Throughput = {
+  finished24h: number
+  failed24h: number
+  medianMinutes: number
+  p90Minutes: number
+  tasksPerHour: number
+  assets24h: number
+  subdomains24h: number
+  sampled: number
+}
+const thr = ref<Throughput | null>(null)
+const thrLoading = ref(false)
+const loadThroughput = async () => {
+  thrLoading.value = true
+  try {
+    const res: any = await request.get({ url: '/api/system/quality-report' })
+    thr.value = (res?.data?.throughput || null) as Throughput | null
+  } catch {
+    thr.value = null
+  } finally {
+    thrLoading.value = false
+  }
+}
+
 const loadChecks = async () => {
   checksLoading.value = true
   try {
@@ -134,6 +160,7 @@ const depTag = (dep?: { connected: boolean; latencyMs: number; error?: string })
 onMounted(() => {
   load()
   loadChecks()
+  loadThroughput()
   loadStorage()
   const { isLeader: statusLeader } = useSingleTabLeader('system-status')
   useVisibleInterval(() => {
@@ -178,6 +205,44 @@ onMounted(() => {
         <span class="check-name">{{ checkLabel(item.name) }}</span>
         <span class="check-detail" :title="item.detail">{{ item.detail }}</span>
       </div>
+    </ElCard>
+
+    <ElCard shadow="never" class="mb-12px">
+      <template #header>
+        <div class="check-header">
+          <span>{{ t('thrTitle') }}</span>
+          <ElButton size="small" :loading="thrLoading" @click="loadThroughput">
+            {{ t('refresh') }}
+          </ElButton>
+        </div>
+      </template>
+      <ElRow v-if="thr" :gutter="12">
+        <ElCol :span="4">
+          <div class="stat-label">{{ t('thrFinished') }}</div>
+          <div class="stat-value">{{ thr.finished24h }} / {{ thr.failed24h }}</div>
+        </ElCol>
+        <ElCol :span="4">
+          <div class="stat-label">{{ t('thrMedian') }}</div>
+          <div class="stat-value">{{ thr.medianMinutes }} {{ t('thrMinutes') }}</div>
+        </ElCol>
+        <ElCol :span="4">
+          <div class="stat-label">{{ t('thrP90') }}</div>
+          <div class="stat-value">{{ thr.p90Minutes }} {{ t('thrMinutes') }}</div>
+        </ElCol>
+        <ElCol :span="4">
+          <div class="stat-label">{{ t('thrPerHour') }}</div>
+          <div class="stat-value">{{ thr.tasksPerHour }}</div>
+        </ElCol>
+        <ElCol :span="4">
+          <div class="stat-label">{{ t('thrAssets') }}</div>
+          <div class="stat-value">{{ thr.assets24h }}</div>
+        </ElCol>
+        <ElCol :span="4">
+          <div class="stat-label">{{ t('thrSubs') }}</div>
+          <div class="stat-value">{{ thr.subdomains24h }}</div>
+        </ElCol>
+      </ElRow>
+      <div v-else class="hint">{{ t('thrEmpty') }}</div>
     </ElCard>
 
     <ElRow :gutter="12" class="mb-12px">

@@ -827,6 +827,11 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, stopICPTasks)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "get_quality_report",
+		Description: getQualityReportToolDesc,
+	}, getQualityReport)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "get_config_check",
 		Description: getConfigCheckToolDesc,
 	}, getConfigCheck)

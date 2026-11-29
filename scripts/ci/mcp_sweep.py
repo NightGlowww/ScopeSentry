@@ -196,6 +196,7 @@ def main():
         ('list_github_tasks', {'pageIndex': 1, 'pageSize': 2}),
         ('list_vulnerability_quarantine', {'pageIndex': 1, 'pageSize': 2}),
         ('get_config_check', {}),
+        ('get_quality_report', {}),
         ('list_github_results', {'pageIndex': 1, 'pageSize': 2}),
         ('list_ignored_repos', {}),
         ('list_icp_tasks', {'pageIndex': 1, 'pageSize': 2}),

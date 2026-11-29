@@ -170,12 +170,13 @@ var ToolScopes = map[string]string{
 	// 语义上这四项都是「资产模型 / 资产来源 / 资产操作痕迹」，归 asset 面成立。
 	// 若将来确需把审计日志单独授权（它能读到其他账号的路径与 IP），
 	// 再加 audit:read 并在 ApiKey.vue 里补选项，见 docs/audit/MCP_TOOLS_V2.md。
-	"list_asset_groups": ScopeAssetRead,
-	"list_asset_scopes": ScopeAssetRead,
-	"list_icp_tasks":    ScopeAssetRead,
-	"list_audit_logs":   ScopeAssetRead,
-	"get_config_check":  ScopeSystemRead,
-	"get_system_info":   ScopeNodeRead,
+	"list_asset_groups":  ScopeAssetRead,
+	"list_asset_scopes":  ScopeAssetRead,
+	"list_icp_tasks":     ScopeAssetRead,
+	"list_audit_logs":    ScopeAssetRead,
+	"get_config_check":   ScopeSystemRead,
+	"get_quality_report": ScopeSystemRead,
+	"get_system_info":    ScopeNodeRead,
 
 	// 写侧第一批（v2.0.88）：只做 5 个，其余写操作（资产组编辑/重排、地契改删移动、
 	// ICP 重启/恢复/删除、结果入库与地契同步）仍需人工走 Web 端。

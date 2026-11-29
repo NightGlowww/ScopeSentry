@@ -11,6 +11,7 @@ package system
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/api/response"
@@ -18,15 +19,23 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 // QualityReport 只读统计，不改任何数据。
 func QualityReport(c *gin.Context) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	response.Success(c, BuildQualityReport(c.Request.Context()), "api.success")
+}
+
+// BuildQualityReport 产出质量数字（handler 与 MCP get_quality_report 共用）。
+//
+// 共用同一份实现的原因与 config-check 一样：同一套口径写两遍，
+// 迟早出现「界面上是一个数、Agent 拿到另一个数」，还都自称按同一规则算的。
+func BuildQualityReport(reqCtx context.Context) gin.H {
+	ctx, cancel := context.WithTimeout(reqCtx, 10*time.Second)
 	defer cancel()
 	if mongodb.DB == nil {
-		response.Success(c, gin.H{"error": "db not ready"}, "api.success")
-		return
+		return gin.H{"error": "db not ready"}
 	}
 	cutoff := time.Now().Add(-24 * time.Hour).Format("2006-01-02 15:04:05")
 	vuln := mongodb.DB.Collection("vulnerability")
@@ -152,7 +161,81 @@ func QualityReport(c *gin.Context) {
 	}
 	out["alerts"] = alertRows
 
-	response.Success(c, out, "api.success")
+	// 3.6) 吞吐与延迟：回答「现在快不快」，而不是靠感觉。
+	//
+	// 用 creatTime→endTime 的墙钟（含排队）：这条数就是用户实际等待的时长，
+	// 比「纯扫描时长」更接近体感。排队过期被标记失败的任务不计入（它们没跑过）。
+	var durs []float64
+	finishedOK, failed24 := 0, 0
+	if cur, err := task.Find(ctx, bson.M{
+		"endTime":    bson.M{"$gte": cutoff},
+		"status":     bson.M{"$in": []int{3, 4}},
+		"failReason": bson.M{"$not": bson.M{"$regex": "^排队超过"}},
+	}, options.Find().SetProjection(bson.M{"creatTime": 1, "endTime": 1, "status": 1})); err == nil {
+		var rows []bson.M
+		_ = cur.All(ctx, &rows)
+		_ = cur.Close(ctx)
+		const layout = "2006-01-02 15:04:05"
+		for _, r := range rows {
+			if intOf(r["status"]) == 3 {
+				finishedOK++
+			} else {
+				failed24++
+			}
+			cs, _ := r["creatTime"].(string)
+			es, _ := r["endTime"].(string)
+			t0, e0 := time.ParseInLocation(layout, cs, time.Local)
+			t1, e1 := time.ParseInLocation(layout, es, time.Local)
+			if e0 == nil && e1 == nil && t1.After(t0) {
+				durs = append(durs, t1.Sub(t0).Minutes())
+			}
+		}
+	}
+	sort.Float64s(durs)
+	median, p90 := 0.0, 0.0
+	if n := len(durs); n > 0 {
+		median = durs[n/2]
+		idx := int(float64(n) * 0.9)
+		if idx >= n {
+			idx = n - 1
+		}
+		p90 = durs[idx]
+	}
+	assets24 := mustCount(ctx, mongodb.DB.Collection("asset"), bson.M{"time": bson.M{"$gte": cutoff}})
+	subs24 := mustCount(ctx, mongodb.DB.Collection("subdomain"), bson.M{"time": bson.M{"$gte": cutoff}})
+	out["throughput"] = gin.H{
+		"finished24h":   finishedOK,
+		"failed24h":     failed24,
+		"medianMinutes": round1(median),
+		"p90Minutes":    round1(p90),
+		"tasksPerHour":  round1(float64(finishedOK) / 24.0),
+		"assets24h":     assets24,
+		"subdomains24h": subs24,
+		"sampled":       len(durs),
+	}
+
+	return out
+}
+
+// intOf 把 bson 里拿到的数字转 int（status 可能是 int32 / int64 / float64）。
+func intOf(v interface{}) int {
+	switch x := v.(type) {
+	case int:
+		return x
+	case int32:
+		return int(x)
+	case int64:
+		return int(x)
+	case float64:
+		return int(x)
+	default:
+		return -1
+	}
+}
+
+// round1 保留一位小数：看板上 "12.3 分钟" 比 "12.34567" 好读。
+func round1(v float64) float64 {
+	return float64(int(v*10+0.5)) / 10
 }
 
 func mustCount(ctx context.Context, coll *mongo.Collection, filter bson.M) int64 {
