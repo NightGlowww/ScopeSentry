@@ -1114,3 +1114,16 @@ dict_refs | OK | refs=17 dictionaries=28 port_dicts=3
 自检现在 10 项：`templates` / `vuln_scan` / `mcp_keys` / `backups` / `scheduled_jobs` / `dict_refs` /
 `subfinder_providers` / `github_monitor` / `nodes` / `llm`。每一项都是「配置存在但消费者可能没接上」的形状，
 全部同时出现在 Web 端「配置自检」卡片与 MCP `get_config_check`（同一份 `BuildItems`）。
+## 产出报告的字段契约（2026-11-30）
+
+质量报告现在有三处消费：系统状态页（测绘效率 / 数据唯一性）、MCP `get_quality_report`、运维脚本。
+以前改字段没有任何保护——**删掉一个键，界面只是少一行、MCP 只是少一个字段，谁都不报错**。
+
+新增门禁 `quality_contract`：静态检查 `quality.go` 里的 `gin.H` 键是否覆盖「下游确实在读」的清单
+（顶层 8 个 + `throughput` / `uniqueness` 两组嵌套）。只放确实被读的键；新增字段不用改它，删或改名才会红。
+
+验证过会红：删掉 `"stragglers24h"` → `throughput 缺少：stragglers24h` / `QUALITY_CONTRACT=FAIL`；恢复后 PASS。
+
+本地门禁现在 **25 道**。这一轮之后，「加字段忘接线」这类问题在四个层面都有拦截：
+任务列表 projection（`task_projection`）、漏洞模型字段（`vuln_fields`）、工具数文档（`docs_count`）、
+报告字段契约（`quality_contract`）。
