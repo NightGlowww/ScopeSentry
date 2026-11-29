@@ -72,6 +72,7 @@ func (r *repository) FindWithPagination(ctx context.Context, query bson.M, opts 
 
 	return results, nil
 }
+
 // RootStat 一个根域及其子域条数（泛解析探测的输入）。
 type RootStat struct {
 	Root  string `bson:"_id" json:"root"`
@@ -119,7 +120,7 @@ func (r *repository) MarkWildcardTag(ctx context.Context, root string, ips []str
 			"ip.0":       bson.M{"$exists": true},
 			"ip":         bson.M{"$not": bson.M{"$elemMatch": bson.M{"$nin": ips}}},
 		},
-		bson.M{"$addToSet": bson.M{"tags": tag}})
+		bson.A{bson.M{"$set": bson.M{"tags": bson.M{"$setUnion": bson.A{bson.M{"$ifNull": bson.A{"$tags", bson.A{}}}, bson.A{tag}}}}}})
 	if err != nil {
 		return 0, fmt.Errorf("failed to mark wildcard tag: %w", err)
 	}
@@ -169,7 +170,7 @@ func (r *repository) MarkIPSet(ctx context.Context, cluster WildcardCluster, tag
 	}
 	res, err := r.collection.UpdateMany(ctx,
 		bson.M{"rootDomain": cluster.Root, "ip": bson.M{"$size": len(cluster.IPs), "$all": cluster.IPs}},
-		bson.M{"$addToSet": bson.M{"tags": tag}})
+		bson.A{bson.M{"$set": bson.M{"tags": bson.M{"$setUnion": bson.A{bson.M{"$ifNull": bson.A{"$tags", bson.A{}}}, bson.A{tag}}}}}})
 	if err != nil {
 		return 0, fmt.Errorf("failed to mark ip set: %w", err)
 	}

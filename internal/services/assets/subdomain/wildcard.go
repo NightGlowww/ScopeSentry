@@ -22,7 +22,7 @@ const WildcardTag = "wildcard"
 // sweepFlagCollection / sweepFlagID 一次性回填的幂等标记。
 const (
 	sweepFlagCollection = "meta"
-	sweepFlagID         = "wildcardSweep2" // v2：DNS 精确匹配对 CDN 泛解析无效，改按地址集簇打标
+	sweepFlagID         = "wildcardSweep3" // v3：v2 因 tags 为 null 打标全失败，改用管道更新
 )
 
 // WildcardReport 一轮泛解析扫描的结果（写日志 + 便于以后接 API）。
