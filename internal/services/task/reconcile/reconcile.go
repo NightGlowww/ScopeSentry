@@ -165,18 +165,6 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 	}
 	demotedOrphan = int(res.ModifiedCount)
 
-	// progressFresh 判断这个任务最近是否还在写进度（收尾窗口内不能回退）。
-	//
-	// 依据是节点每次完成目标都会刷新 TaskInfo:time:<id>，键有 TTL；
-	// 键还在 = 最近几分钟写过。宁可多等一轮，也不要把正在收尾的任务回退掉。
-	func progressFresh(ctx context.Context, id primitive.ObjectID) bool {
-		if redisc.Client == nil {
-			return false
-		}
-		n, err := redisc.Client.Exists(ctx, "TaskInfo:time:"+id.Hex()).Result()
-		return err == nil && n > 0
-	}
-
 	// 关键：清掉被回退任务的进度临时键。
 	// TaskProgress 看到 TaskInfo:tmp:<id> 存在就认为「节点在写进度」，把待开始的任务翻成运行中——
 	// 这正是「33 个运行中、实际 1 个在跑」反复复发的真正来源（2026-11-25 定位）。
@@ -364,4 +352,17 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 		}
 	}
 	return finalized, cur.Err()
+}
+
+// progressFresh 判断这个任务最近是否还在写进度（收尾窗口内不能回退）。
+//
+// 依据是节点每完成一个目标就会刷新 TaskInfo:time:<id>，键有 TTL；
+// 键还在 = 最近几分钟写过。宁可多等一轮，也不要把正在收尾的任务回退掉
+// （2026-11-29：节点先 SREM 运行中集合再上报完成，这个窗口里回退会把完成结果丢掉）。
+func progressFresh(ctx context.Context, id primitive.ObjectID) bool {
+	if redisc.Client == nil {
+		return false
+	}
+	n, err := redisc.Client.Exists(ctx, "TaskInfo:time:"+id.Hex()).Result()
+	return err == nil && n > 0
 }
