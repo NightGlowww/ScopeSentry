@@ -567,3 +567,33 @@ feeder 用的 `default` 模板里 `VulnerabilityScan` 与 `DirScan` 都是**空�
 
 另：隔离区还有 85 条候选（`evidence-unverified-20261124` 76 条为主），
 它们是历史证据不足被挡下的，不是新链路问题。
+## 漏洞面为什么是空的：机制说清楚（2026-11-30 更正）
+
+上一轮我给的结论是「线上没有任何模板启用 VulnerabilityScan，所以不跑漏洞扫描」。方向对，机制说得不准，这里更正并固化。
+
+真实链路（`services/task/common.GetScanTemplate`）：
+
+```
+if len(template.VulList) != 0 {
+    if contains(template.VulnerabilityScan, PluginNuclei) {   // ← 关键闸门
+        把 VulList 拼成 "-t a.yaml,b.yaml" 注入 Parameters.VulnerabilityScan
+    }
+}
+```
+
+也就是说：**`vullist` 只决定「跑哪些模板」，真正的执行闸门是 `VulnerabilityScan` 数组里有没有 nuclei 插件 hash**。
+线上实测：9 个模板里 6 个 `vullist=["All Poc"]`（或具体清单），但 `VulnerabilityScan` **全部为空** →
+注入分支整段跳过 → 任务照跑、日志不报错、看板上只表现为「没有新漏洞」。
+
+这种「配了清单但没勾插件」的错配，光看模板文档和界面都看不出来，所以补了一条自检：
+
+```
+vuln_scan | False | templates_with_vullist=6 nuclei_selected=0
+         设置了清单但没勾 nuclei 插件: default,artex-recon-light-20261116,...（这些模板不会产出漏洞）
+```
+
+同时把 `config-check` 搬到界面上（系统状态页「配置自检」卡片）——这个接口此前只有 API，没有页面消费，
+问题只能靠 curl 才看得见。卡片按项列出 通过/待处理 + 详情，可手动刷新；自检项名有中英韩三语标签。
+
+**要开漏洞面，正确做法**：在模板的 `VulnerabilityScan` 阶段勾上 nuclei 插件（同时 `vullist` 填具体模板或 `All Poc`），
+然后重投任务。这会让真实目标开始跑 nuclei 模板，属于投真实扫描，仍然等人拍板，不自作主张。
