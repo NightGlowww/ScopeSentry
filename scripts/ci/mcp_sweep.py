@@ -180,6 +180,8 @@ def main():
         ('get_console_info', {}),
         ('get_dashboard_stats', {}),
         ('get_export_fields', {'index': 'asset'}),
+        # 导出预演：只读、不落文件。用 asset 类型 + 1 行级筛选，线上几百毫秒。
+        ('preview_batch_export', {'type': 'asset', 'project': ''}),
         ('get_system_info', {}),
         ('intel_for_assets', {'limit': 1}),
         ('list_asset_groups', {}),
@@ -275,6 +277,8 @@ def main():
         ('pause_task_targets', {'taskId': NOPE, 'targets': ['x.invalid']}),
         ('resume_task_targets', {'taskId': NOPE, 'targets': ['x.invalid']}),
         ('export_task_workbook', {'taskId': NOPE, 'format': 'xlsx'}),
+        # 未知导出类型必须报错：静默回退成某个集合会让预演结果骗人
+        ('preview_batch_export', {'type': 'no_such_export_type'}),
         ('recheck_plugin', {'node': 'no-such-node-sweep', 'hash': 'abc', 'module': 'x'}),
         ('restart_node', {'node': 'no-such-node-sweep'}),
         ('set_port_dict_entry', {'name': '', 'value': '80'}),

@@ -90,6 +90,7 @@
 | `list_vulnerability_quarantine` | `asset:read` | 读 |  |
 | `list_wih_results` | `asset:read` | 读 |  |
 | `pause_task_targets` | `task:write` | 拒绝分支 | 需要「运行中且目标尚未全部领取」的任务；线上没有这种样本时只验拒绝分支 |
+| `preview_batch_export` | `asset:read` | 读 / 拒绝分支 |  |
 | `preview_dictionary` | `asset:read` | 读 |  |
 | `recheck_plugin` | `plugin:write` | 拒绝分支 / 写往返 | 对线上节点 node-jp-01 真调一次（plugin=wayback/URLScan）→ ok=true, action=recheck；不存在的节点 → 「节点不存在: …（当前节点: node-jp-01）」 |
 | `recover_github_tasks` | `task:write` | 拒绝分支 / 写往返 | 上一条 recover → 回读 state=0 且 nextRunAt 被清空（recovered=1） |
@@ -114,6 +115,8 @@
 | `triage_vulnerability_quarantine` | `asset:write` | 拒绝分支 / 写往返 | 对 1 条真实隔离记录 reject → 回执 rejected=1、按 status=6 筛到 1 条 → reopen → 回到 status=1、status=6 归零；不存在的 id 与非法 action 都返回 isError。探针后该记录复位到改前状态（首轮误复位成 3，用改前分布 {1:9,3:76} 对比发现并纠正） |
 | `uninstall_plugin` | `plugin:write` | 拒绝分支 / 写往返 | 只验了拒绝分支同上；真卸载会摘掉生产节点插件，需沙盒节点 |
 | `update_fingerprint` | `template:write` | 拒绝分支 / 写往返 | 上一条里把 state 改成 false → 读回 false（全量更新漏传 state 会被工具拒绝） |
+| `update_project` | `project:write` | 拒绝分支 |  |
+| `update_scan_template` | `template:write` | 拒绝分支 |  |
 | `update_scheduled_task` | `task:write` | 拒绝分支 / 写往返 | 上一条只改 name → 读回新名且 allNode/scheduledTasks 未被冲掉 |
 | `update_sensitive_rule` | `template:write` | 拒绝分支 / 写往返 | 上一条里把 state 改成 false → 读回 false（漏传 state 会被工具拒绝） |
 
@@ -121,9 +124,9 @@
 
 | 维度 | 数量 |
 | --- | --- |
-| 工具总数 | 110 |
-| 读路径验证 | 53 |
-| 拒绝分支验证 | 70 |
+| 工具总数 | 113 |
+| 读路径验证 | 54 |
+| 拒绝分支验证 | 73 |
 | 写往返验证 | 52 |
 | 仅前条件说明 | 0 |
 | 未归类 | 0 |

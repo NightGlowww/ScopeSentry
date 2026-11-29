@@ -756,6 +756,13 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, getExportFields)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name: "preview_batch_export",
+		Description: "导出预演：返回该类数据的实际列名（fields）、全部可选字段（availableFields）、" +
+			"前 20 行内容与命中总数 total。批量导出前先跑一次，确认列和量级再花钱导。" +
+			"availableFields 与 get_export_fields 是两条独立清单，两者都应包含你需要的字段。",
+	}, previewBatchExport)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "create_export_task",
 		Description: "创建数据导出任务（异步生成文件），返回文件名用于后续下载/删除",
 	}, createExportTask)
@@ -3245,6 +3252,45 @@ func getExportFields(ctx context.Context, _ *mcp.CallToolRequest, input getExpor
 		return errorResult("获取导出字段失败", err)
 	}
 	return jsonToolResult(ginH{"index": input.Index, "fields": fields})
+}
+
+type previewBatchExportInput struct {
+	Type      string   `json:"type" jsonschema:"导出类型，如 asset/subdomain/url/ip/vulnerability/sensitive/asset_site/cip"`
+	Project   string   `json:"project,omitempty" jsonschema:"只导该项目（项目名）"`
+	TaskName  string   `json:"taskName,omitempty" jsonschema:"只导该任务的产出（任务名，不是任务 ID）"`
+	StartTime string   `json:"startTime,omitempty" jsonschema:"起始时间 YYYY-MM-DD HH:MM:SS（含）"`
+	EndTime   string   `json:"endTime,omitempty" jsonschema:"结束时间 YYYY-MM-DD HH:MM:SS（含）"`
+	Fields    []string `json:"fields,omitempty" jsonschema:"限定列；留空用该类数据默认列"`
+}
+
+// previewBatchExport 把 /export/preview 这条只读链路补到 MCP。
+// 没有它，调用方只能盲导：不知道列名对不对、不知道命中多少行，
+// 也看不到 availableFields（导出清单的第二份来源）。
+func previewBatchExport(ctx context.Context, _ *mcp.CallToolRequest, input previewBatchExportInput) (*mcp.CallToolResult, any, error) {
+	exportType := strings.TrimSpace(input.Type)
+	if exportType == "" {
+		return errorResult("type 不能为空", nil)
+	}
+	res, err := export.NewBatchService().Preview(ctx, models.BatchExportRequest{
+		Type:      exportType,
+		Project:   strings.TrimSpace(input.Project),
+		TaskName:  strings.TrimSpace(input.TaskName),
+		StartTime: strings.TrimSpace(input.StartTime),
+		EndTime:   strings.TrimSpace(input.EndTime),
+		Fields:    input.Fields,
+	})
+	if err != nil {
+		return errorResult("导出预演失败", err)
+	}
+	return jsonToolResult(ginH{
+		"type":            res.Type,
+		"collection":      res.Collection,
+		"fields":          res.Fields,
+		"availableFields": res.AvailableFields,
+		"rows":            res.Rows,
+		"total":           res.Total,
+		"limit":           res.Limit,
+	})
 }
 
 type createExportTaskInput struct {

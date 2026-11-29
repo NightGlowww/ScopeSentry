@@ -109,9 +109,16 @@ curl -s http://127.0.0.1:8082/mcp \
 `get_export_fields`（asset:read）某类数据可导出的字段列表
 `create_export_task`（asset:write）异步创建导出任务，返回 `fileName`
 `delete_export_files`（asset:write）删除导出文件与记录
+`preview_batch_export`（asset:read）导出预演：实际列名 + 全部可选字段 + 前 20 行 + 命中总数（2026-11-30 补）
 
 > `fileType` 只支持 `xlsx` / `json`：导出文件名校验（`IsValidFileName`）不接受 `csv`，传 csv 会在删除阶段被拒。
 > `quantity` 是导出条数上限（`SetLimit`），默认 1000，最大 200000；`fields` 必填，可先用 `get_export_fields` 查。
+>
+> `preview_batch_export` 补的是 REST `/export/preview` 那条只读链路。没有它，MCP 调用方只能盲导：
+> 不知道列对不对、不知道命中多少行，也看不到 `availableFields`——那是导出字段清单的**第二份来源**
+>（第一份是 `get_export_fields` 读的 `models.Field`）。两份清单都要有你需要的字段。
+> 线上实测：`preview_batch_export(type=vulnerability)` → `fields` 17 列（含 `statusSource/confirmedBy/confirmedAt/verifyState`）；
+> `type=no_such_export_type` → isError（不会静默回退成某个集合）。
 
 ## 工具总数
 
@@ -243,7 +250,7 @@ curl -s http://127.0.0.1:8082/mcp \
 它是发现不了的——它根本不调用。于是补了 `scripts/ci/mcp_tool_smoke.py`：
 
 ```
-1. tools/list 拿全部 112 个工具；
+1. tools/list 拿全部 113 个工具；
 2. 只挑读类（list_/get_/search_/count_/preview_/describe_/query_/export_/whoami/health/status/profile），
    带 save_/add_/create_/delete_/update_/set_/run_/start_/stop_/execute_/patch_ 的一律跳过 → 44 个；
 3. 先跑 list_tasks/list_nodes/list_dictionaries/list_pocs/list_projects/list_scan_templates/...
@@ -727,7 +734,7 @@ scripts/ci/mcp_tool_pairing.py
   4. IRREVERSIBLE 必须写清「为什么没有反操作、该用什么清理」。
 ```
 
-当前登记（112 个工具里的 18 个建/加/启类）：
+当前登记（113 个工具里的 18 个建/加/启类）：
 
 ```
 16 对：create_asset_group↔delete_asset_groups、create_asset_scope↔delete_asset_scopes、
@@ -1241,6 +1248,11 @@ create OK  → before: vullist=[All Poc] sub=2 url=2
 update OK  → after : name=…-v2 vullist=[All Poc] sub=2 url=2（未列出的模块保持）
 不存在的 id → ERR；delete → deleted=1
 ```
+
+工具 112 → **113**：补 `preview_batch_export`。起因是排查「导出界面选不到 `confirmedBy`」时发现
+两条字段清单（`models.Field` 与 `export/schema.go`）会各自漂移，而 MCP 侧只有前者可见、后者完全看不见。
+同一轮的根因是 `models.Field["vulnerability"]` 没跟 `models.Vulnerability` 一起加溯源字段，
+所以 `get_export_fields` 一直返回旧 13 列。两处都补上，并让 `vuln_fields` 门禁同时守两条清单（负向测试过）。
 
 ## 顺带补的一个大洞：Go 单测从来没进门禁
 

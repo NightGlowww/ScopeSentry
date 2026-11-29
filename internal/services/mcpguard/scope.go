@@ -155,6 +155,7 @@ var ToolScopes = map[string]string{
 	"delete_port_dict_entries":  ScopeAssetWrite,
 	"list_export_records":       ScopeAssetRead,
 	"get_export_fields":         ScopeAssetRead,
+	"preview_batch_export":      ScopeAssetRead,
 	"create_export_task":        ScopeAssetWrite,
 	"export_task_workbook":      ScopeAssetWrite,
 	"delete_export_files":       ScopeAssetWrite,
