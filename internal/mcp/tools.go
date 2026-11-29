@@ -1897,17 +1897,15 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 	// port=1023 portRowSpan=3 实际 2 行 —— 表格整片错位。这里先按整组裁并重算跨度，slim 就不会再动它。
 	if index == "IPAsset" {
 		if list, ok := out["list"].([]interface{}); ok {
-			// 先做与 slim 相同的长串瘦身，再按缩进后的真实字节数判断要不要裁 ——
-			// 否则会「估值说放得下、slim 那边照样超预算」，白改一场。
-			slimLongStrings(out, mcpSlimStringRunes)
-			overBudget := false
-			if b, e := json.MarshalIndent(out, "", "  "); e == nil {
-				overBudget = len(b) > mcpResultByteBudget
-			}
+			// 只有真的超预算才动数据：小页的 banner 不该被截（那是上一版遗留的行为回退）。
+			// 顺序与 slim 一致 —— 先按缩进量真实大小，超了先瘦长串，还超才按组裁行。
 			kept, dropped, changed := list, 0, false
-			if overBudget {
-				kept, dropped, changed = trimRowsByGroupBudget(
-					list, "ip", []string{"ipRowSpan", "portRowSpan"}, mcpResultByteBudget-(24<<10))
+			if est, e := json.MarshalIndent(out, "", "  "); e == nil && len(est) > mcpResultByteBudget {
+				slimLongStrings(out, mcpSlimStringRunes)
+				if est2, e2 := json.MarshalIndent(out, "", "  "); e2 == nil && len(est2) > mcpResultByteBudget {
+					kept, dropped, changed = trimRowsByGroupBudget(
+						list, "ip", []string{"ipRowSpan", "portRowSpan"}, mcpResultByteBudget-(24<<10))
+				}
 			}
 			if changed {
 				out["list"] = kept
