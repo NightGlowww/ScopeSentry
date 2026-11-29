@@ -84,7 +84,7 @@ func TestTrimRowsByGroupBudget_NoTrim(t *testing.T) {
 // 线上那一例：整组放不下 → 按行截断，ipRowSpan 必须跟着实际行数走。
 func TestTrimRowsByGroupBudget_ClampsIpSpan(t *testing.T) {
 	rows := append(ipRows("194.156.202.140", "1023", 200, 200), ipRows("9.9.9.9", "80", 5, 200)...)
-	one, _ := json.Marshal(rows[0])
+	one, _ := json.MarshalIndent(rows[0], "", "  ")
 	kept, _, changed := trimRowsByGroupBudget(rows, "ip", []string{"ipRowSpan", "portRowSpan"}, (len(one)+2)*40)
 	if !changed {
 		t.Fatalf("应当发生裁剪")
@@ -102,7 +102,7 @@ func TestTrimRowsByGroupBudget_ClampsIpSpan(t *testing.T) {
 func TestTrimRowsByGroupBudget_PortSpanOnCut(t *testing.T) {
 	rows := append(ipRows("3.3.3.3", "443", 2, 90), ipRows("3.3.3.3", "8443", 4, 90)...)
 	rows = append(rows, ipRows("5.5.5.5", "22", 3, 90)...)
-	one, _ := json.Marshal(rows[0])
+	one, _ := json.MarshalIndent(rows[0], "", "  ")
 	kept, dropped, changed := trimRowsByGroupBudget(rows, "ip", []string{"ipRowSpan", "portRowSpan"}, (len(one)+2)*3)
 	if !changed {
 		t.Fatalf("应当发生裁剪")

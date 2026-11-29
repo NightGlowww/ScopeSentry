@@ -1897,8 +1897,18 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 	// port=1023 portRowSpan=3 实际 2 行 —— 表格整片错位。这里先按整组裁并重算跨度，slim 就不会再动它。
 	if index == "IPAsset" {
 		if list, ok := out["list"].([]interface{}); ok {
-			kept, dropped, changed := trimRowsByGroupBudget(
-				list, "ip", []string{"ipRowSpan", "portRowSpan"}, mcpResultByteBudget-(16<<10))
+			// 先做与 slim 相同的长串瘦身，再按缩进后的真实字节数判断要不要裁 ——
+			// 否则会「估值说放得下、slim 那边照样超预算」，白改一场。
+			slimLongStrings(out, mcpSlimStringRunes)
+			overBudget := false
+			if b, e := json.MarshalIndent(out, "", "  "); e == nil {
+				overBudget = len(b) > mcpResultByteBudget
+			}
+			kept, dropped, changed := list, 0, false
+			if overBudget {
+				kept, dropped, changed = trimRowsByGroupBudget(
+					list, "ip", []string{"ipRowSpan", "portRowSpan"}, mcpResultByteBudget-(24<<10))
+			}
 			if changed {
 				out["list"] = kept
 				out["rowsTrimmed"] = true

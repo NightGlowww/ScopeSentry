@@ -16,8 +16,11 @@ func trimRowsByGroupBudget(list []any, groupKey string, spanKeys []string, budge
 		return list, 0, false
 	}
 
+	// 必须与 jsonToolResultSlim 用同一个口径（MarshalIndent）：
+	// 第一版用紧凑 Marshal 估大小，185 行紧凑约 60 KB、缩进后却是 140 KB ——
+	// 估值说「放得下」，slim 那边照样超预算并把 IP 组砍断（2026-11-30 实测同一页仍不一致）。
 	rowSize := func(row any) int {
-		b, err := json.Marshal(row)
+		b, err := json.MarshalIndent(row, "", "  ")
 		if err != nil {
 			return 256 // 估个常数，别让一行 marshal 失败就整页不裁
 		}
