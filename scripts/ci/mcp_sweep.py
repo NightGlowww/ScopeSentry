@@ -261,6 +261,10 @@ def main():
         ('delete_projects', {'ids': [NOPE]}),
         ('remove_asset_tag', {'asset_type': 'asset', 'id': NOPE, 'tag': 'ci-rt-noop'}),
         ('delete_asset_scopes', {'ids': [NOPE], 'confirm': True}),
+        # POC 增改删（2026-11-30）：写工具必须至少被一个拒绝分支点名
+        ('add_poc', {'template': 'not-a-template'}),
+        ('update_poc', {'id': NOPE, 'template': 'id: it-sweep\ninfo:\n  name: x\n'}),
+        ('delete_pocs', {'ids': [NOPE], 'confirm': True}),
         # 资产删除（2026-11-30 补）：三种拒绝分支都要真的拒 ——
         # 缺 confirm 不能执行、非法集合名不能当成某个默认集合、不存在的 id 不能假成功
         ('delete_assets', {'index': 'subdomain', 'ids': [NOPE], 'confirm': False}),

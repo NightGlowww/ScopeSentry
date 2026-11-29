@@ -33,6 +33,7 @@ PAIRS = {
     "create_scheduled_task": "delete_scheduled_tasks",
     "add_asset_tag": "remove_asset_tag",
     "add_fingerprint": "delete_fingerprints",
+    "add_poc": "delete_pocs",
     "add_ignored_repo": "remove_ignored_repo",
     "add_sensitive_rule": "delete_sensitive_rules",
     "append_dictionary_lines": "delete_dictionary_entries",

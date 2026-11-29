@@ -462,6 +462,22 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 		Description: "批量停用/启用 nuclei 模板：停用后该模板不会被任务载荷引用（显式 vulList 也会被剔除），返回实际命中条数",
 	}, setPocState)
 
+	// POC 的增改删（2026-11-30 写面闭环审计）：REST /api/poc/add|update|delete 一直在用，
+	// MCP 只有 list/get/set_poc_state —— 扫出候选漏洞后想补一条模板规则，agent 只能等人。
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "add_poc",
+		Description: "新增一条 nuclei 模板（template 为 YAML 原文，必须有 id 与 info.name）。同 id 已存在会报错并提示改用 update_poc；没有 id 的模板会被回滚，不会留在库里变成扫不起来的死记录。",
+	}, addPoc)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "update_poc",
+		Description: "全量替换一条模板的内容（id 支持库内 ObjectID 或 nuclei 模板 id）。YAML 解析失败会被拒且不半更新；改完回读 name/level 作为生效证据。",
+	}, updatePoc)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "delete_pocs",
+		Description: "按 id 批量删除 nuclei 模板，需要 confirm=true；返回真实 deleted 条数（0 表示这些 id 都不存在，不回假成功）。",
+	}, deletePocs)
 	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "list_fingerprints",
 		Description: "分页查询 Web 指纹规则",
@@ -2371,6 +2387,102 @@ func setPocState(ctx context.Context, _ *mcp.CallToolRequest, input setPocStateI
 	return jsonToolResult(ginH{"updated": n, "state": state})
 }
 
+
+type addPocInput struct {
+	Template string `json:"template" jsonschema:"nuclei 模板 YAML 原文，必填；必须含 id 与 info.name（与界面「新增模板」粘贴的内容一致）"`
+}
+
+// addPoc 新增一条 nuclei 模板。
+//
+// 2026-11-30 写面闭环审计：REST /api/poc/add 一直在用，MCP 只有 list_pocs / get_poc /
+// set_poc_state —— 自动扫出候选漏洞后想补一条模板规则，agent 只能等人去界面粘。
+func addPoc(ctx context.Context, _ *mcp.CallToolRequest, input addPocInput) (*mcp.CallToolResult, any, error) {
+	if d.pocService == nil {
+		return errorResult("POC 服务未初始化", nil)
+	}
+	content := strings.TrimSpace(input.Template)
+	if content == "" {
+		return errorResult("template 不能为空", nil)
+	}
+	id, err := d.pocService.AddPoc(ctx, &models.PocAddRequest{Content: content})
+	if err != nil {
+		if strings.Contains(err.Error(), "already exists") {
+			return errorResult("同 id 的模板已存在；改内容请用 update_poc(id, template)", nil)
+		}
+		return errorResult("新增模板失败", err)
+	}
+	// 读回校验：nuclei 模板缺 id 就是一条永远扫不起来的死记录。
+	// REST 的 AddPoc 不做这个校验（界面粘错就粘错了），MCP 这边必须自己兜住 ——
+	// 一个 agent 批量灌模板时，脏数据比一条报错贵得多。
+	detail, derr := d.pocService.GetPocDetail(ginContext(ctx), &models.PocDetailRequest{ID: id})
+	if derr != nil || detail == nil || strings.TrimSpace(detail.TemplateId) == "" {
+		_, _ = d.pocService.DeletePoc(ginContext(ctx), &models.PocDeleteRequest{IDs: []string{id}})
+		return errorResult("模板缺少 id 字段（nuclei 模板必须有 id 与 info.name），已回滚，未写入", nil)
+	}
+	return jsonToolResult(ginH{"ok": true, "id": id, "templateId": detail.TemplateId, "name": detail.Name, "level": detail.Level})
+}
+
+type updatePocInput struct {
+	ID       string `json:"id" jsonschema:"模板标识：库内 ObjectID（list_pocs 的 id）或 nuclei 模板 id（如 CVE-2021-44228），两者都支持"`
+	Template string `json:"template" jsonschema:"新的模板 YAML 原文，全量替换；YAML 写错会被拒且不会半更新"`
+}
+
+// updatePoc 全量替换模板内容（与 REST /api/poc/update 同一条服务路径）。
+func updatePoc(ctx context.Context, _ *mcp.CallToolRequest, input updatePocInput) (*mcp.CallToolResult, any, error) {
+	if d.pocService == nil {
+		return errorResult("POC 服务未初始化", nil)
+	}
+	id := strings.TrimSpace(input.ID)
+	content := strings.TrimSpace(input.Template)
+	if id == "" || content == "" {
+		return errorResult("id 与 template 都不能为空", nil)
+	}
+	c := ginContext(ctx)
+	if err := d.pocService.UpdatePoc(c, &models.PocUpdateRequest{ID: id, Content: content}); err != nil {
+		switch {
+		case errors.Is(err, poc.ErrInvalidTemplate):
+			return errorResult("模板 YAML 解析失败（未做任何改动）", err)
+		case errors.Is(err, poc.ErrPocNotFound):
+			return errorResult("模板不存在: "+id, nil)
+		default:
+			return errorResult("更新模板失败", err)
+		}
+	}
+	// 回读 name/level：这是「改到了」而不是「服务说改好了」的证据
+	detail, derr := d.pocService.GetPocDetail(c, &models.PocDetailRequest{ID: id})
+	if derr != nil || detail == nil {
+		return jsonToolResult(ginH{"ok": true, "id": id, "note": "已更新，但回读失败；请用 get_poc 复核"})
+	}
+	return jsonToolResult(ginH{"ok": true, "id": detail.ID.Hex(), "templateId": detail.TemplateId,
+		"name": detail.Name, "level": detail.Level})
+}
+
+type deletePocsInput struct {
+	IDs     []string `json:"ids" jsonschema:"要删除的模板 id 列表（库内 ObjectID），至少一个"`
+	Confirm bool     `json:"confirm" jsonschema:"破坏性操作，必须传 true 才会执行"`
+}
+
+// deletePocs 批量删除模板（add_poc 的反操作）。
+func deletePocs(ctx context.Context, _ *mcp.CallToolRequest, input deletePocsInput) (*mcp.CallToolResult, any, error) {
+	if d.pocService == nil {
+		return errorResult("POC 服务未初始化", nil)
+	}
+	if err := mcpguard.RequireConfirm(input.Confirm, "delete_pocs"); err != nil {
+		return errorResult("拒绝执行", err)
+	}
+	ids, err := mcpguard.NormalizeBatchIDs("ids", input.IDs, 200)
+	if err != nil {
+		return errorResult("参数不合法", err)
+	}
+	n, err := d.pocService.DeletePoc(ginContext(ctx), &models.PocDeleteRequest{IDs: ids})
+	if err != nil {
+		return errorResult("删除模板失败", err)
+	}
+	if n == 0 {
+		return errorResult("模板不存在: "+strings.Join(ids, ","), nil)
+	}
+	return jsonToolResult(ginH{"ok": true, "requested": len(ids), "deleted": n})
+}
 func listPocs(ctx context.Context, _ *mcp.CallToolRequest, input listPocsInput) (*mcp.CallToolResult, any, error) {
 	reqPageSize := input.PageSize
 	capPageSize(&input.PageIndex, &input.PageSize)

@@ -86,6 +86,10 @@ WRITE_ROUNDTRIP = {
     # 往返证据在本地集成用例（真 Mongo + 真 MCP 协议栈），不在 prod 上删真资产：
     'delete_assets': '集成用例 TestDeleteAssetsRoundTrip：插 2 条 subdomain → delete_assets(confirm=true) 回 deleted=2 且库里 0 条 → 再删一次幂等回 deleted=0；缺 confirm 在 schema 层被拒、confirm=false 被 RequireConfirm 拒（2026-11-30）',
     'delete_assets_by_search': '同一用例第 4 段：按 search=domain=<marker> 批量删 → deleted>=2、库里 0 条；空筛选不带 confirmAll 返回 isError（不静默清库）',
+    # POC 增改删（2026-11-30）：证据同样在本地集成用例（真 Mongo + 真 MCP 协议栈），不往生产模板库里写东西
+    'add_poc': '集成用例 TestPocWriteRoundTrip：贴一份带 id 的模板 → 回 id/templateId/name；同 id 再 add 报错并指向 update_poc；缺 id 的模板被回滚（库里查不到 no-id-template）',
+    'update_poc': '同一用例：全量替换后回读 name=it-poc-updated / level=high；再灌一份非法 YAML 被拒且内容没被改坏',
+    'delete_pocs': '同一用例收尾：缺 confirm 在 schema 层被拒、confirm=false 被 RequireConfirm 拒 → confirm=true 回 deleted=1，随后 get_poc 报「不存在」',
 }
 
 # 需要前置样本或明确不该自动跑的工具：写清原因，别让「未验证」变成静默

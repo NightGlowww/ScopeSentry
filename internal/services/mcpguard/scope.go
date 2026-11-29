@@ -98,6 +98,11 @@ var ToolScopes = map[string]string{
 	"get_poc":   ScopeAssetRead,
 	// 模板停用/启用的副作用是「改变后续扫描的载荷」，不是改资产，因此单列 template:write。
 	"set_poc_state":                   ScopeTemplateWrite,
+	// POC 的增改删（2026-11-30）：模板就是扫描载荷，改模板等于改扫描能力，
+	// 归 template:write 与 set_poc_state 一致。
+	"add_poc":    ScopeTemplateWrite,
+	"update_poc": ScopeTemplateWrite,
+	"delete_pocs": ScopeTemplateWrite,
 	"create_scheduled_task":           ScopeTaskWrite,
 	"update_scheduled_task":           ScopeTaskWrite,
 	"delete_scheduled_tasks":          ScopeTaskWrite,

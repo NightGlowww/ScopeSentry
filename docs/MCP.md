@@ -257,7 +257,7 @@ curl -s http://127.0.0.1:8082/mcp \
 它是发现不了的——它根本不调用。于是补了 `scripts/ci/mcp_tool_smoke.py`：
 
 ```
-1. tools/list 拿全部 120 个工具；
+1. tools/list 拿全部 123 个工具；
 2. 只挑读类（list_/get_/search_/count_/preview_/describe_/query_/export_/whoami/health/status/profile），
    带 save_/add_/create_/delete_/update_/set_/run_/start_/stop_/execute_/patch_ 的一律跳过 → 44 个；
 3. 先跑 list_tasks/list_nodes/list_dictionaries/list_pocs/list_projects/list_scan_templates/...
@@ -791,6 +791,44 @@ filter={no_such_key:[x]} + confirmAll=true → 拒绝，deleted=0
 ```
 
 
+## 补 add_poc / update_poc / delete_pocs：模板库在 MCP 侧只能读（2026-11-30）
+
+和资产删除同一个形状的不对称：REST 的 `/api/poc/add|update|delete` 一直在用，
+MCP 只有 `list_pocs` / `get_poc` / `set_poc_state`。也就是说自动扫出候选漏洞后，
+想补一条 nuclei 模板规则，agent 只能等人去界面粘——而这恰好是「扫到什么就补什么」的闭环断点。
+
+三个工具都登记 `template:write`（与 `set_poc_state` 一致：模板就是扫描载荷）：
+
+```
+add_poc(template)
+  · 服务端 AddPoc 只做 YAML 解析；同 id 已存在时原样回 "poc already exists"，
+    MCP 翻成「改用 update_poc」，而不是让调用方对着 500 猜
+  · 读回校验：nuclei 模板缺 id 就是一条永远扫不起来的死记录。
+    检测到 templateId 为空 → 立刻 DeletePoc 回滚 + 报错（REST 不做这个兜底，界面粘错就粘错了；
+    agent 批量灌模板时脏数据比一条报错贵得多）
+update_poc(id, template)
+  · id 支持库内 ObjectID 或 nuclei 模板 id（GetPocDetail 两条路都认）
+  · ErrInvalidTemplate → 明确「未做任何改动」；改完回读 name/level 作为生效证据
+delete_pocs(ids, confirm)
+  · confirm 先判；NormalizeBatchIDs(200)；deleted=0 直接报「模板不存在」，不回假成功
+```
+
+证据（`TestPocWriteRoundTrip`，真 Mongo + 真 MCP 协议栈）：
+
+```
+add_poc(带 id 的模板)        → id/templateId/name 都对
+同 id 再 add                 → isError，提示改用 update_poc
+add_poc(没有 id 的模板)      → isError，且库里查不到那条 no-id-template（已回滚）
+update_poc(全量替换)         → 回读 name=it-poc-updated / level=high
+update_poc(非法 YAML)        → isError，且内容没被改坏
+delete_pocs 缺 confirm       → schema 层拒：required: missing properties: ["confirm"]
+delete_pocs(confirm=false)   → RequireConfirm 拒
+delete_pocs(confirm=true)    → deleted=1，随后 get_poc 报「不存在」
+```
+
+线上只跑拒绝分支（`add_poc` 喂 `not-a-template`、`update_poc` 喂不存在的 id、`delete_pocs` 喂不存在的 id），
+三条都在 sweep 的 GUARD 里——不往生产模板库写测试数据。
+
 ## 新门禁：写面成对性（MCP_TOOL_PAIRING）
 
 连续两轮的单向工具（`add_asset_tag`、`create_asset_scope`）都是靠人工审计才发现的，
@@ -804,7 +842,7 @@ scripts/ci/mcp_tool_pairing.py
   4. IRREVERSIBLE 必须写清「为什么没有反操作、该用什么清理」。
 ```
 
-当前登记（120 个工具里的 20 个建/加/启/删类）：
+当前登记（123 个工具里的 20 个建/加/启/删类）：
 
 ```
 16 对：create_asset_group↔delete_asset_groups、create_asset_scope↔delete_asset_scopes、

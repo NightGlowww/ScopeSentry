@@ -9,6 +9,7 @@
 | `add_asset_tag` | `asset:write` | 拒绝分支 / 写往返 | 给 subdomain 打 ci-rt-tag-* → list_assets(filter tags) total 1 → remove_asset_tag → total 0（成对往返） |
 | `add_fingerprint` | `template:write` | 拒绝分支 / 写往返 | 建 it-mcp-fp 规则 → list_fingerprints 检索读回（state=true）；同名再 add 走更新不产生第二条 |
 | `add_ignored_repo` | `asset:write` | 拒绝分支 / 写往返 | 把 it-mcp-ignored/repo 加入黑名单 → list_ignored_repos 能查到 |
+| `add_poc` | `template:write` | 拒绝分支 / 写往返 | 集成用例 TestPocWriteRoundTrip：贴一份带 id 的模板 → 回 id/templateId/name；同 id 再 add 报错并指向 update_poc；缺 id 的模板被回滚（库里查不到 no-id-template） |
 | `add_sensitive_rule` | `template:write` | 拒绝分支 / 写往返 | 建 it-mcp-sr 规则 → list_sensitive_rules 检索读回（state=true） |
 | `append_dictionary_lines` | `asset:write` | 拒绝分支 / 写往返 | 追加 1 行 → preview_dictionary 从 2 行变 3 行 |
 | `apply_scan_policy` | `task:read` | 读 / 拒绝分支 | 策略试算（不写库、不建任务）；需要至少一个真实策略样本，线上无策略时该分支跳过 |
@@ -36,6 +37,7 @@
 | `delete_fingerprints` | `template:write` | 拒绝分支 / 写往返 | 上一条的清理步：按 id 删除后 list_fingerprints 检索归零 |
 | `delete_github_tasks` | `task:write` | 拒绝分支 / 写往返 | 删除该任务 → deletedTasks=1/removedResults=0，list_github_tasks 按名检索 total=0 |
 | `delete_nodes` | `node:write` | 拒绝分支 | 节点是扫描执行体，误删影响扫面；只验不存在的名字 |
+| `delete_pocs` | `template:write` | 拒绝分支 / 写往返 | 同一用例收尾：缺 confirm 在 schema 层被拒、confirm=false 被 RequireConfirm 拒 → confirm=true 回 deleted=1，随后 get_poc 报「不存在」 |
 | `delete_port_dict_entries` | `asset:write` | 拒绝分支 / 写往返 | 上一条的清理步：confirm=true 按 id 删除后条数回到原值 |
 | `delete_projects` | `project:write` | 拒绝分支 / 写往返 | 建 ci-rt-prj-* 临时项目 → list_projects 可见 → delete_projects(默认不删资产) → 列表归零（线上实测 2026-11-30） |
 | `delete_result_set` | `asset:write` | 拒绝分支 | 上一条往返的清理步：deleted=1/missing=[]，删后 get_result_set 返回错误；不存在的 id 走 missing 而不是假成功 |
@@ -122,6 +124,7 @@
 | `triage_vulnerability_quarantine` | `asset:write` | 拒绝分支 / 写往返 | 对 1 条真实隔离记录 reject → 回执 rejected=1、按 status=6 筛到 1 条 → reopen → 回到 status=1、status=6 归零；不存在的 id 与非法 action 都返回 isError。探针后该记录复位到改前状态（首轮误复位成 3，用改前分布 {1:9,3:76} 对比发现并纠正） |
 | `uninstall_plugin` | `plugin:write` | 拒绝分支 / 写往返 | 只验了拒绝分支同上；真卸载会摘掉生产节点插件，需沙盒节点 |
 | `update_fingerprint` | `template:write` | 拒绝分支 / 写往返 | 上一条里把 state 改成 false → 读回 false（全量更新漏传 state 会被工具拒绝） |
+| `update_poc` | `template:write` | 拒绝分支 / 写往返 | 同一用例：全量替换后回读 name=it-poc-updated / level=high；再灌一份非法 YAML 被拒且内容没被改坏 |
 | `update_project` | `project:write` | 拒绝分支 |  |
 | `update_scan_template` | `template:write` | 拒绝分支 |  |
 | `update_scheduled_task` | `task:write` | 拒绝分支 / 写往返 | 上一条只改 name → 读回新名且 allNode/scheduledTasks 未被冲掉 |
@@ -131,9 +134,9 @@
 
 | 维度 | 数量 |
 | --- | --- |
-| 工具总数 | 120 |
+| 工具总数 | 123 |
 | 读路径验证 | 55 |
-| 拒绝分支验证 | 79 |
-| 写往返验证 | 55 |
+| 拒绝分支验证 | 82 |
+| 写往返验证 | 58 |
 | 仅前条件说明 | 0 |
 | 未归类 | 0 |
