@@ -176,16 +176,30 @@ def main():
     if depth >= args.max_queue:
         print('queue depth %d >= %d, skip feeding' % (depth, args.max_queue))
         return 0
+    # 只补到队列上限为止：limit 8 + 空队列一次灌 8 条会让队列瞬间越过上限，
+    # 之后 15 分钟都因为越限而停摆（2026-11-29 实测 queue 9 -> 13）。
+    headroom = args.max_queue - depth
+    if args.limit > headroom:
+        print('limit %d -> %d (queue headroom)' % (args.limit, headroom))
+        args.limit = headroom
     roots_path = args.roots_file or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'roots.txt')
     ext_roots = read_roots_file(roots_path)
     scanned, stats = scanned_and_stats()
     print('roots-file=%d scanned=%d known-roots=%d queue=%d' % (len(ext_roots), len(scanned), len(stats), depth))
 
+    # 大根域单独放一条慢车道：已知子域 >=300 的根域，单个任务要跑几十分钟到几小时，
+    # 一旦两个并发槽位都被它占住，整条流水线的完成数就归零（2026-11-29 实测：
+    # telenor.se 627 条 + nubank.com.br 239 条同时开跑，一小时零任务完成、资产增长停滞）。
+    # 新根域通常只有几条到几十条子域，跑得快、产出密度高，应该优先。
+    GIANT = 300
+    giants = [(r, stats[r][0]) for r in ext_roots if r not in scanned and stats.get(r, (0, 0))[0] >= GIANT]
     picked = []
     for root in ext_roots:
         if root in scanned:
             continue
         n, wc = stats.get(root, (0, 0))
+        if n >= GIANT:
+            continue
         if n and wc / float(n) >= 0.5:
             print('skip wildcard-tagged root: %s (%d/%d)' % (root, wc, n))
             continue
@@ -211,6 +225,17 @@ def main():
                 print('skip wildcard root:', root)
                 continue
             picked.append((root, n))
+
+    # 慢车道：只有在队列快见底（余量 >= 一半上限）时才放一个大根域进去占坑，
+    # 让「空闲的并发槽位」被大根域吃掉，而不是让它把两条车道都堵死。
+    if len(picked) < args.limit and giants and args.max_queue - depth >= max(2, args.max_queue // 2):
+        for root, n in giants:
+            if is_wildcard(root):
+                print('skip wildcard giant:', root)
+                continue
+            print('slow lane giant:', root, '(known subs %d)' % n)
+            picked.append((root, n))
+            break
 
     print('picked:', picked)
     if args.dry_run or not picked:
