@@ -337,3 +337,30 @@ B. modules + 带 null 的 parameters 路径：11 个模块 + PassiveScan=null �
 ```
 
 `delete_scan_templates` 至此不再是「只有拒绝分支」，两条创建路径都跑完了 create→list→delete→归零。
+## 新门禁：MCP 入参 schema 严格度（MCP_SCHEMA_STRICT）
+
+两次翻车都出在「Go 类型合法、生成的 jsonschema 却把真实输入挡在门外」这条线上，于是把它做成静态门禁：
+`scripts/ci/mcp_schema_strictness.py` 扫 `internal/mcp/tools.go` 里 68 个 `*Input` 结构，
+凡是会让 schema 比「任意 JSON」更严的字段类型就报出来，要求改类型或写明豁免理由。
+
+被拦的类型与原因（脚本里的 RISKY 表）：
+
+```
+json.RawMessage        → 当成 []byte：schema 变 bytes 数组，对象/字符串都会被拒
+[]byte                 → 同上，base64 字符串会被拒
+map[string]map[...]    → 嵌套 map：additionalProperties 只接受对象，null 被拒
+map[string]Struct/*T   → schema 只接受该形状，null 被拒
+```
+
+明确**不拦**的：`map[string]any`（生成 additionalProperties:true）、`map[string]string/int/bool`（只约束值类型，不挡对象）。
+
+首轮扫描出的 6 处里，4 处是 `map[string][]string` 的过滤条件（键→值列表）——那是业务语义的一部分，
+null 用「省略该键」表达即可，写进 ALLOW 并注明理由；真正需要改的 `parameters` 已在上一轮改成 `map[string]any`。
+
+```
+MCP_SCHEMA_STRICT=PASS（68 个 Input 结构，0 处过严类型）
+VERIFY_ALL=PASS
+```
+
+这条门禁的价值不在今天（当前 0 处），而在于下次有人为了让代码「写起来顺手」把入参改回 `json.RawMessage` 或嵌套 map 时，
+CI 会直接拦住，并且报出的是「schema 会拒掉什么」，而不是等到线上调用方传真实数据才发现。

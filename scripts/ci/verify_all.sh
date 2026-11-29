@@ -30,6 +30,7 @@ gate feedback     python3 scripts/ci/feedback_guard.py
 gate payload      python3 scripts/ci/frontend_payload_contract.py
 gate scope_drift  python3 scripts/ci/mcp_scope_drift.py
 gate mcp_closure  python3 scripts/ci/mcp_closure.py --strict
+gate mcp_schema_strict python3 scripts/ci/mcp_schema_strictness.py
 # jsonschema tag 里的等号会让 MCP 工具静默消失（2026-11-29 实测），先扫出来再说
 python3 scripts/ci/jsonschema_tag_check.py | sed 's/^/  /'
 

@@ -1331,7 +1331,7 @@ func getScanTemplate(ctx context.Context, _ *mcp.CallToolRequest, input getScanT
 type createScanTemplateInput struct {
 	Name    string              `json:"name" jsonschema:"模板名称，必填"`
 	Modules map[string][]string `json:"modules,omitempty" jsonschema:"模块到插件 hash 列表的映射。key 为模块名(用 list_plugin_modules 获取)，value 为该模块下要启用的插件 hash 数组(用 list_plugins 获取，按数组顺序执行)。例 {\"SubdomainScan\":[\"d60ba73c...\"]}"`
-	// 用 RawMessage 而不是 map[string]map[string]string：真实模板的 Parameters 里存在 null 模块
+	// 用 map[string]any 而不是 map[string]map[string]string：真实模板的 Parameters 里存在 null 模块
 	// （生产 9 个模板 126 个模块项里有 7 个 null），结构化类型会在 schema 校验阶段就把请求打回，
 	// 报错还是 `additionalProperties has type "null"` —— 调用方根本看不出该怎么改（2026-11-30）。
 	Parameters   map[string]any `json:"parameters,omitempty" jsonschema:"可选，覆盖插件运行参数。结构为 模块名->插件hash->参数字符串；某个模块可以传 null 表示不覆盖。不提供时自动使用插件默认参数"`
