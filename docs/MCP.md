@@ -752,3 +752,33 @@ MCP_TOOL_PAIRING=FAIL (1 处)
 ```
 
 `verify_all` 现在有 8 道 MCP 门禁：closure / pairing / schema_strict / output / smoke / budget / rowspan / param_audit，`VERIFY_ALL=PASS`。
+## 列表加载失败不再显示成「空表格」（2026-11-30）
+
+UX 审计抓到一个全局性问题：`useTable` 的 getList 里，失败分支只写了一句 `console.log('fetchDataApi error')`。
+结果任何列表请求失败，界面表现都和「确实没有数据」一模一样——用户只会以为没数据，不会想到重试。
+
+改法（一处修，11 个视图受益）：
+
+```
+useTable.ts   · 新增 fetchError ref：getList 开始清空、catch 里写入（console.error 保留给开发排查）
+              · tableState 里暴露 fetchError，返回值加 retry()（失败态可以原地重试，不用刷新整页）
+useEmptyHint  · 第二个参数接受「是否加载失败」的取值函数，失败时优先返回 common.loadFailed
+              · 用取值函数而不是直接传 Ref，避免 <script setup> 里声明顺序造成的 TDZ
+11 个资产视图（APP/Crawler/MP/SubdomainTakeover/RootDomain/vul/DirScan/IP/URL/PageMonitoring/SensitiveInformation）
+              · 解构出 fetchError 并传给 useEmptyHint
+i18n          · common.loadFailed = 加载失败，请点击重试 / Failed to load, please retry / 불러오지 못했습니다. 다시 시도하세요
+```
+
+验收：
+
+```
+单测  src/hooks/web/useEmptyHint.spec.ts  3 个用例（失败优先 / 筛选优先级 / 未传取值函数不误报）
+全量  Test Files 23 passed · Tests 153 passed
+类型  pnpm ts:check 通过
+部署  commit=82791a4b，SMOKE_RESULT=PASS；服务端 index 引用 assets/index-fo9K6C2Q.js（与本地构建一致），
+      zh-CN-BnKVeDRW.js 内含新文案
+门禁  UNIT_TESTS / I18N_KEYS / UI_API_CLOSURE 全绿，VERIFY_ALL=PASS
+```
+
+还剩一处同类问题没修：Task.vue 等页面没用 useEmptyHint，仍走 Table 默认的「暂无数据」。
+那批页面要在各自页面里绑 `:empty-text`，属于逐个接线的收尾工作。
