@@ -469,3 +469,35 @@ list_assets(search="ip=194.156.202.140") →
 
 单测 `internal/services/assets/ip/flatten_cap_test.go` 覆盖两条不变量：
 `IPRowSpan` 必须等于实际行数；超大 IP 必须被截到 200 以内且端口组完整。
+## 行跨度不变量门禁 + IP 列表截断提示（2026-11-30）
+
+### 门禁：ipRowSpan / portRowSpan 必须等于实际行数
+
+前端的 `el-table` 合并单元格直接吃 `row.ipRowSpan` / `row.portRowSpan`，这两个数一和实际行数脱节，
+表格就错位——而且错得很隐蔽：数据都在，只是格子跨错行。历史上踩过两次（一次是自己裁剪砍了 payload，
+一次是单 IP 端口过多触发上限）。`scripts/ci/mcp_rowspan_invariant.py` 把两条不变量钉住：
+
+```
+1. 每个 IP 的 ipRowSpan == 该 IP 在本页的行数
+2. 每个 (ip, port) 连续段的 portRowSpan == 该段行数
+3. portsTruncated=true 的 IP 必须带 portsTotal，且 portsTotal > 实际行数
+```
+
+抽样 3 页结果：`359 行 · 110 个端口组 · 截断 IP 0 个，跨度全部一致` → `MCP_ROWSPAN=PASS`。
+
+MCP 相关门禁现在有 7 道：closure / schema_strict / output / smoke / budget / rowspan / param_audit，
+`VERIFY_ALL=PASS`。
+
+### UI：截断要让人看得见
+
+服务端已经把单 IP 端口行截到 200，但列表页如果什么都不说，用户会以为这个 IP 就只有这些端口。
+IP 列表的 IP 单元格现在带一个 warning 标签（仅 `portsTruncated=true` 时出现），tooltip 说明原始行数并指向单 IP 详情：
+
+```
+zh-CN  端口已按单 IP 上限截断 / 该 IP 共 {total} 行端口×服务，列表只显示前 200 行；完整端口请看单 IP 详情
+en     Ports truncated / This IP has {total} port×service rows; the list shows the first 200...
+ko-KR  포트 목록 잘림 / 이 IP는 포트×서비스 {total}행이며, 목록은 앞 200행만 표시합니다...
+```
+
+验收：`pnpm ts:check` 通过、`pnpm build:pro` 成功、产物同步进 `cmd/main/static`，
+部署后线上 `GET /assets/zh-CN-BINP0S0G.js` 返回 200 且能 grep 到该文案；`I18N_KEYS=PASS`（三语键齐）。
