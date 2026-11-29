@@ -3,6 +3,8 @@ package watchdog
 import (
 	"testing"
 	"time"
+
+	"go.mongodb.org/mongo-driver/bson"
 )
 
 // stallDecision 是「活着的节点卡在某个模块」这条判定的唯一口径，
@@ -45,5 +47,30 @@ func TestStalledAfterEnv(t *testing.T) {
 	t.Setenv("WATCHDOG_STALLED_AFTER_MIN", "")
 	if got := stalledAfter(); got != 60*time.Minute {
 		t.Fatalf("默认窗口 = %v, want 60m", got)
+	}
+}
+// 跑到 100% 的任务必须收成「完成」：100% 意味着每个目标都写了 *_end、资产已落库，
+// 缺的只是节点的完成回执。判成失败会在列表里留下「进度 100% / 失败」（2026-11-30 实测 9 条）。
+func TestTerminalSetProgress(t *testing.T) {
+	now := time.Date(2026, 11, 30, 2, 0, 0, 0, time.Local)
+	failed := terminalSet(80, "跑不动了", "phantomNoProgress", bson.M{"since": "2h"}, now)
+	if failed["status"] != 4 || failed["failReason"] != "跑不动了" || failed["failCode"] != "phantomNoProgress" {
+		t.Fatalf("progress<100 must be failure: %#v", failed)
+	}
+	if failed["endTime"] != "2026-11-30 02:00:00" {
+		t.Fatalf("terminal write must carry endTime: %#v", failed)
+	}
+	done := terminalSet(100, "已跑满", "phantomNoProgress", bson.M{"since": "2h"}, now)
+	if done["status"] != 3 {
+		t.Fatalf("progress=100 must be completion: %#v", done)
+	}
+	if _, ok := done["failCode"]; ok {
+		t.Fatalf("completed task must not carry failCode: %#v", done)
+	}
+	if _, ok := done["failReason"]; ok {
+		t.Fatalf("completed task must not carry failReason: %#v", done)
+	}
+	if done["reconcileNote"] != "已跑满" {
+		t.Fatalf("completed task should keep the note: %#v", done)
 	}
 }

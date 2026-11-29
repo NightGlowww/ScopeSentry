@@ -40,6 +40,53 @@ import (
 
 func ts(t time.Time) string { return t.Format("2006-01-02 15:04:05") }
 
+// terminalSet 统一的终态写入：跑到 100% 的任务按「完成」收尾，其余按「失败」。
+//
+// 100% 的含义是每个目标都写了 *_end、资产已逐目标落库，缺的只有节点的完成回执；
+// 把它记成失败会在列表里留下「进度 100% / 失败」这种自相矛盾的记录
+// （2026-11-30 实测：24h 内 25 条失败里有 9 条是 100% 被收成失败的）。
+// 完成路径不写 failCode/failParams —— 界面上一个「失败码」配一个「已完成」是两句话打架。
+func terminalSet(progress int, reason, code string, params bson.M, now time.Time) bson.M {
+	if progress >= 100 {
+		return bson.M{"status": 3, "endTime": ts(now), "reconcileNote": reason}
+	}
+	set := bson.M{"status": 4, "failReason": reason, "endTime": ts(now)}
+	if code != "" {
+		set["failCode"] = code
+	}
+	if params != nil {
+		set["failParams"] = params
+	}
+	return set
+}
+
+// bsonInt 把 bson.M 里拿到的数值转成 int（Find 出来是 int32/int64，直接断言会 panic）。
+func bsonInt(v interface{}) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int32:
+		return int(n)
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	default:
+		return 0
+	}
+}
+
+// taskProgress 读任务当前进度（0-100）。拿不到就按 0 处理：宁可判失败也不要把没跑完的标成完成。
+func taskProgress(ctx context.Context, task *mongo.Collection, id primitive.ObjectID) int {
+	var row struct {
+		Progress int `bson:"progress"`
+	}
+	if err := task.FindOne(ctx, bson.M{"_id": id}, options.FindOne().SetProjection(bson.M{"progress": 1})).Decode(&row); err != nil {
+		return 0
+	}
+	return row.Progress
+}
+
 // str 把 bson 解出来的 interface{} 转成字符串（任务名为空时 Freeze 会拒绝统计）。
 func str(v interface{}) string {
 	s, _ := v.(string)
@@ -414,12 +461,12 @@ func reconcilePhantomRunning(ctx context.Context, task *mongo.Collection) []stri
 			continue
 		}
 		elapsed := now.Sub(last).Round(time.Minute).String()
+		progress := bsonInt(r["progress"])
 		reason := fmt.Sprintf("任务标记为运行中，但没有任何节点在跑、也不在队列里，且 %s 没有进度写入；判定为失败，可 retest 重跑", elapsed)
-		phantomSet := bson.M{
-			"status": 4, "failReason": reason, "endTime": ts(now),
-			"failCode":   "phantomNoProgress",
-			"failParams": bson.M{"since": elapsed},
+		if progress >= 100 {
+			reason = fmt.Sprintf("逐目标进度已达 %d%%，但没有任何节点在跑、也不在队列里（%s 无进度写入）；各目标已完成、产出已落库，按完成收尾", progress, elapsed)
 		}
+		phantomSet := terminalSet(progress, reason, "phantomNoProgress", bson.M{"since": elapsed}, now)
 		phantomSet = taskstats.Merge(phantomSet, taskstats.Freeze(ctx, str(r["name"])))
 		if res, uerr := task.UpdateOne(ctx, bson.M{"_id": r["_id"], "status": 1}, bson.M{"$set": phantomSet}); uerr == nil && res.ModifiedCount > 0 {
 			taskstats.NotifyTerminal(str(r["name"]), phantomSet)
@@ -527,15 +574,12 @@ func reconcileZombieNodes(ctx context.Context, task *mongo.Collection, queued in
 				name, upd, StaleAfter)
 			if oid, e := primitive.ObjectIDFromHex(cur); e == nil {
 				// 这里只有任务 id：用 FreezeByID 读名字再冻结（终态路径必须一致）
-				zombieSet := bson.M{
-					"status": 4, "failReason": reason, "endTime": ts(now),
-					"failCode": "nodeHeartbeatStale",
-					"failParams": bson.M{
-						"node":  name,
-						"at":    upd,
-						"after": StaleAfter.String(),
-					},
-				}
+				progress := taskProgress(ctx, task, oid)
+				zombieSet := terminalSet(progress, reason, "nodeHeartbeatStale", bson.M{
+					"node":  name,
+					"at":    upd,
+					"after": StaleAfter.String(),
+				}, now)
 				zombieSet = taskstats.Merge(zombieSet, taskstats.FreezeByID(ctx, oid))
 				if res, uerr := task.UpdateOne(ctx, bson.M{"_id": oid, "status": 1}, bson.M{"$set": zombieSet}); uerr == nil && res.ModifiedCount > 0 {
 					taskstats.NotifyTerminal(name, zombieSet)

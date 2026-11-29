@@ -278,6 +278,26 @@ func StaleFinalizeReason(progress int, lastEnd time.Time) string {
 		lastEnd.Format(progressTimeLayout), progress)
 }
 
+// StaleCompleteNote 跑到 100% 却没等到节点回报完成时的收尾说明。
+//
+// 100% 的含义很具体：每个目标都写了各自的 *_end 时间，资产也已经逐目标落库；
+// 没发生的只有「节点把完成回执发回来」这一步（节点重启、更新、SREM 与回报之间掉线）。
+// 把它记成失败是自相矛盾的记录 —— 列表里会出现「进度 100% / 失败」，
+// 于是失败率虚高、用户去重跑已经跑完的任务（2026-11-30 实测 24h 内 9 条）。
+func StaleCompleteNote(progress int, lastEnd time.Time) string {
+	return fmt.Sprintf("reconciled: 逐目标进度已达 %d%%，节点在回报完成前掉线或重启；各目标已完成、产出已落库，按完成收尾（最后进度写入 %s）",
+		progress, lastEnd.Format(progressTimeLayout))
+}
+
+// TerminalStatusForProgress 判定僵死任务该收成哪个终态：跑满 100% 算完成，其余算失败。
+// 抽成纯函数是为了能被单测直接钉住——这条判定错了，界面上的成功率就是错的。
+func TerminalStatusForProgress(progress int) int {
+	if progress >= 100 {
+		return 3
+	}
+	return 4
+}
+
 // lastProgressEnd 扫一个任务的逐目标进度 hash，取最大的 *_end 时间。
 func lastProgressEnd(ctx context.Context, taskID string) time.Time {
 	keys, err := redisc.Client.Keys(ctx, "TaskInfo:progress:"+taskID+":*").Result()
@@ -338,13 +358,33 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 		if !ShouldFinalizeStale(lastEnd, now, staleFinalizeGrace) {
 			continue
 		}
+		// 终态必须带 endTime：列表按它排序、按它做时间窗筛选，留空等于这条记录
+		// 永远落在「未知时间」里（2026-11-30 实测一批 status=4 的 endTime 是空的）。
+		endAt := lastEnd
+		if endAt.IsZero() {
+			endAt = now
+		}
 		// 收尾也是终态：冻结产出快照，列表「产出」列才不会永远显示「—」
 		finalSet := bson.M{
-			"status":     4,
-			"failReason": StaleFinalizeReason(row.Progress, lastEnd),
+			"status":  TerminalStatusForProgress(row.Progress),
+			"endTime": endAt.Format(progressTimeLayout),
+		}
+		unset := bson.M{}
+		if finalSet["status"] == 3 {
+			finalSet["reconcileNote"] = StaleCompleteNote(row.Progress, lastEnd)
+			// 完成的任务不该留着失败痕迹：历史数据里可能已有 failReason/failCode
+			unset["failReason"] = ""
+			unset["failCode"] = ""
+			unset["failParams"] = ""
+		} else {
+			finalSet["failReason"] = StaleFinalizeReason(row.Progress, lastEnd)
 		}
 		finalSet = taskstats.Merge(finalSet, taskstats.Freeze(ctx, row.Name))
-		res, uerr := col.UpdateOne(ctx, bson.M{"_id": row.ID, "status": 0}, bson.M{"$set": finalSet})
+		update := bson.M{"$set": finalSet}
+		if len(unset) > 0 {
+			update["$unset"] = unset
+		}
+		res, uerr := col.UpdateOne(ctx, bson.M{"_id": row.ID, "status": 0}, update)
 		if uerr != nil {
 			logger.Error("taskreconcile: finalize stale failed: " + uerr.Error())
 			continue
