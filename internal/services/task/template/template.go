@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Autumn-27/ScopeSentry/internal/constants"
 	"strings"
 
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
@@ -99,10 +100,7 @@ func (s *service) Detail(ctx *gin.Context, id string) (*models.ScanTemplate, err
 // 这里在保存时硬拦：核心模块没有插件就拒绝保存，并列出缺哪些。
 // 可选模块（TargetHandler / SubdomainSecurity / PortScanPreparation / PassiveScan）
 // 视目标类型而定，不强制。
-var coreModules = []string{
-	"SubdomainScan", "PortScan", "PortFingerprint", "AssetMapping", "AssetHandle",
-	"URLScan", "WebCrawler", "URLSecurity", "DirScan",
-}
+var coreModules = constants.TemplateCoreModules
 
 // advisoryModules 允许留空，但留空会改变扫描范围，保存时留一条日志。
 //
@@ -110,21 +108,36 @@ var coreModules = []string{
 // 每个任务都要跑一遍模板集，而节点 maxTaskNum=1，一个任务从几分钟变成几小时，
 // 队列就永远排不完（2026-11-29 反馈）。它本来也不是"资产测绘"的组成部分，
 // 现在改成可选项：留空 = 只做资产测绘、不跑 nuclei；要跑就在模板里显式选 nuclei 插件。
-var advisoryModules = []string{"VulnerabilityScan"}
+// DirScan 从 coreModules 挪到这里（2026-11-30）。两个原因：
+//  1. 线上节点在测绘档里本就跳过了 DirScan（compose 的 SS_SKIP_MODULES），强制要求它等于要求用户填一个不会被执行的模块；
+//  2. 配置自检把 DirScan 归在 optional（recon 档故意不配），两处口径必须一致——
+//     否则「生产在跑的 default 模板」会因为缺 DirScan 而无法通过 Save 再存一次（实测克隆它直接被 400 拒）。
+//
+// 它仍然影响覆盖面，所以留空要像 VulnerabilityScan 一样在日志里留痕。
+var advisoryModules = constants.TemplateAdvisoryModules
 
-func missingCoreModules(t *models.ScanTemplate) []string {
-	pairs := map[string][]string{
-		"SubdomainScan":     t.SubdomainScan,
-		"PortScan":          t.PortScan,
-		"PortFingerprint":   t.PortFingerprint,
-		"AssetMapping":      t.AssetMapping,
-		"AssetHandle":       t.AssetHandle,
-		"URLScan":           t.URLScan,
-		"WebCrawler":        t.WebCrawler,
-		"URLSecurity":       t.URLSecurity,
-		"DirScan":           t.DirScan,
-		"VulnerabilityScan": t.VulnerabilityScan,
+// moduleHashes 把模板里的各模块插件列表按模块名摊平，供核心/建议模块检查共用。
+func moduleHashes(t *models.ScanTemplate) map[string][]string {
+	return map[string][]string{
+		"TargetHandler":       t.TargetHandler,
+		"SubdomainScan":       t.SubdomainScan,
+		"SubdomainSecurity":   t.SubdomainSecurity,
+		"PortScanPreparation": t.PortScanPreparation,
+		"PortScan":            t.PortScan,
+		"PortFingerprint":     t.PortFingerprint,
+		"AssetMapping":        t.AssetMapping,
+		"AssetHandle":         t.AssetHandle,
+		"URLScan":             t.URLScan,
+		"WebCrawler":          t.WebCrawler,
+		"URLSecurity":         t.URLSecurity,
+		"DirScan":             t.DirScan,
+		"VulnerabilityScan":   t.VulnerabilityScan,
 	}
+}
+
+// missingCoreModules 返回缺失的核心模块（口径见 constants.TemplateCoreModules）。
+func missingCoreModules(t *models.ScanTemplate) []string {
+	pairs := moduleHashes(t)
 	var missing []string
 	for _, m := range coreModules {
 		if len(pairs[m]) == 0 {
@@ -151,8 +164,15 @@ func (s *service) Save(ctx context.Context, id string, result *models.ScanTempla
 	// 可选模块留空是合法配置（例如只要资产测绘、不要漏洞扫描），但要让它在日志里留痕，
 	// 否则「这条任务为什么一个漏洞都没有」又会变成只能靠猜。
 	for _, m := range advisoryModules {
-		if m == "VulnerabilityScan" && len(result.VulnerabilityScan) == 0 {
-			logger.Warn(fmt.Sprintf("模板 %s 未选择 VulnerabilityScan 插件：本次只做资产测绘，不跑 nuclei", result.Name))
+		switch m {
+		case "VulnerabilityScan":
+			if len(result.VulnerabilityScan) == 0 {
+				logger.Warn(fmt.Sprintf("模板 %s 未选择 VulnerabilityScan 插件：本次只做资产测绘，不跑 nuclei", result.Name))
+			}
+		case "DirScan":
+			if len(result.DirScan) == 0 {
+				logger.Warn(fmt.Sprintf("模板 %s 未选择 DirScan 插件：本次不跑目录扫描，目录/备份/webshell 面覆盖为空", result.Name))
+			}
 		}
 	}
 	if id == "" {

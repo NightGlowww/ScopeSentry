@@ -96,6 +96,10 @@ gate vuln_fields   python3 scripts/ci/vuln_field_exposure.py
 gate docs_count    python3 scripts/ci/docs_tool_count.py
 # 产出报告字段契约：UI / MCP / 运维脚本都在读它，字段被删或改名必须失败
 gate quality_contract python3 scripts/ci/quality_contract.py
+# 模板核心模块与配置自检的关键模块必须同一口径（口径分叉会让 production 模板无法保存）
+gate module_policy python3 scripts/ci/module_policy_sync.py
+# Go 单测：以前只跑 build + vet，TestXxx 从未进门禁（口径断言红了也没人知道）
+gate go_tests     bash scripts/ci/go_tests.sh
 # 权限边界：受限 key 只能看到/调用它 scope 内的工具（需 SS_MCP_KEY_LIMITED，未设置则 SKIP）
 gate mcp_scope_enforce python3 scripts/ci/mcp_scope_enforcement.py
 # 死代码：包级函数零引用必须删掉或登记原因（「写好了没人调」是这轮挖出三处断链的共同形态）

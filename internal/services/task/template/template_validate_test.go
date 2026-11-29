@@ -26,16 +26,32 @@ func TestMissingCoreModules(t *testing.T) {
 		t.Fatalf("完整模板不该报缺失，得到 %v", got)
 	}
 
-	// 少了爬虫和目录扫描——正是 felix 那次的实际形态
+	// 核心模块缺失必须被拦：口径见 constants.TemplateCoreModules（子域/端口/URL）
 	broken := *full
-	broken.WebCrawler = nil
-	broken.DirScan = []string{}
+	broken.URLScan = nil
 	got := missingCoreModules(&broken)
-	if len(got) != 2 {
-		t.Fatalf("应报 2 个缺失，得到 %v", got)
+	if len(got) != 1 || got[0] != "URLScan" {
+		t.Fatalf("应只报 URLScan，得到 %v", got)
 	}
-	if got[0] != "WebCrawler" || got[1] != "DirScan" {
-		t.Fatalf("缺失模块名不对：%v", got)
+
+	// WebCrawler / DirScan 于 2026-11-30 从核心降为 advisory：
+	// 线上节点在测绘档里本就跳过 DirScan（SS_SKIP_MODULES），配置自检也把它们归在 optional，
+	// 三处口径已统一到 constants；继续强制会卡住「保存生产自己的模板」。
+	advisory := *full
+	advisory.WebCrawler = nil
+	advisory.DirScan = nil
+	if got := missingCoreModules(&advisory); len(got) != 0 {
+		t.Fatalf("WebCrawler/DirScan 缺失不该拦保存（advisory），得到 %v", got)
+	}
+
+	// DirScan 于 2026-11-30 从核心降为「建议」：线上节点在测绘档里本就跳过它
+	// （compose 的 SS_SKIP_MODULES），配置自检也把它归在 optional。
+	// 继续强制要求，等于逼用户填一个不会执行的模块，还会让生产在跑的 default 模板无法再保存。
+	// 它仍然影响覆盖面，所以留空时模板保存会写一条 warning（见 Save 里的 advisoryModules 分支）。
+	noDir := *full
+	noDir.DirScan = nil
+	if got := missingCoreModules(&noDir); len(got) != 0 {
+		t.Fatalf("DirScan 缺失不该拦保存（应只是 advisory），得到 %v", got)
 	}
 
 	// 可选模块缺失不该被拦

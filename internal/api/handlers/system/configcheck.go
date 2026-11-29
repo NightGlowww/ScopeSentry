@@ -34,10 +34,9 @@ import (
 // VulnerabilityScan 不在任何一类里：nuclei 插件是在组装扫描载荷时注入的
 // （见 services/task/common.GetScanTemplate 里往 Parameters.VulnerabilityScan 塞 nuclei 与 -t），
 // 模板文档里本来就该是空的 —— 早先把它算成必需，导致自检永远红：7 个模板必然「全部不完整」。
-var criticalModules = []string{"SubdomainScan", "PortScan", "URLScan"}
+var criticalModules = constants.TemplateCoreModules
 
-var optionalModules = []string{"PortFingerprint", "AssetMapping", "AssetHandle",
-	"WebCrawler", "URLSecurity", "DirScan"}
+var optionalModules = constants.TemplateAdvisoryModules
 
 // moduleConfigured 判断模板里某个模块是否真的配了东西。
 //
@@ -45,8 +44,6 @@ var optionalModules = []string{"PortFingerprint", "AssetMapping", "AssetHandle",
 // 而这里原先按顶层 d[模块].(bson.A) 查数组 —— 类型断言永远失败，于是「7 个模板全部不完整」
 // 这种吓人的结论其实是自检自己在骗人。现在优先读 Parameters，并兼容顶层数组的老文档。
 // 只看 Parameters：扫描载荷就是从这里取的（GetScanTemplate → ParameterParser）。
-// 早先还回退到顶层 doc[模块]，但顶层那个镜像往往有值、Parameters 却是空的 ——
-// 会让自检报「配好了」而实际跑起来是空的（反向误报比误报更糟）。
 func moduleConfigured(params bson.M, module string) bool {
 	if params == nil {
 		return false
