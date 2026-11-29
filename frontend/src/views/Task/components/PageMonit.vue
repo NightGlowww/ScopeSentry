@@ -2,7 +2,7 @@
 import { confirmDialog } from '@/utils/confirm'
 import { ContentWrap } from '@/components/ContentWrap'
 import { useI18n } from '@/hooks/web/useI18n'
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { ElButton, ElCol, ElInput, ElRow, ElText, ElForm, ElFormItem, ElMessage } from 'element-plus'
 import { Dialog } from '@/components/Dialog'
 import { Table, TableColumn } from '@/components/Table'
@@ -67,7 +67,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   },
   immediate: true
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 pageSize.value = 20
 const { getList, getElTableExpose } = tableMethods
 function tableHeaderColor() {
@@ -181,6 +184,7 @@ const submitAddPageMonitForm = async () => {
     </ElRow>
     <div style="position: relative; top: 12px">
       <Table
+        :empty-text="listEmptyText"
         :tooltip-options="{
           offset: 1,
           showArrow: false,

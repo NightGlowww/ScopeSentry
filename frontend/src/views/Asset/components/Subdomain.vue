@@ -74,6 +74,7 @@ const setMaxHeight = () => {
 
 // 空状态说人话：把当前搜索表达式翻译成"为什么这里是空的"
 const emptyHint = computed(() => {
+  if (fetchError.value) return t('common.loadFailed')
   const s = (searchParams.value || '').trim()
   const task = /task\s*==\s*"([^"]+)"/.exec(s)
   const domain = /domain\s*==\s*"([^"]+)"/.exec(s)
@@ -405,7 +406,7 @@ const { tableRegister, tableState, tableMethods } = useTable({
   },
   immediate: false
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
 const { getList, getElTableExpose } = tableMethods
 
 const getTotal = async (

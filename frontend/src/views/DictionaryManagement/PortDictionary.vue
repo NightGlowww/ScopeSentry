@@ -3,7 +3,7 @@ import { confirmDialog } from '@/utils/confirm'
 import { ElButton, ElCol, ElRow, ElInput, ElText } from 'element-plus'
 import { ContentWrap } from '@/components/ContentWrap'
 import { useI18n } from '@/hooks/web/useI18n'
-import { ref, reactive } from 'vue'
+import { computed, ref, reactive } from 'vue'
 
 import { Table, TableColumn } from '@/components/Table'
 import { Dialog } from '@/components/Dialog'
@@ -70,7 +70,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
     }
   }
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList, getElTableExpose } = tableMethods
 function tableHeaderColor() {
   return { background: 'var(--app-surface-2)' }
@@ -175,6 +178,7 @@ const confirmDelete = async () => {
       </ElCol>
     </ElRow>
     <Table
+      :empty-text="listEmptyText"
       v-model:pageSize="pageSize"
       v-model:currentPage="currentPage"
       :columns="nodeColums"

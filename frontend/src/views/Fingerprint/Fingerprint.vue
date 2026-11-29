@@ -24,6 +24,7 @@ const searchicon = useIcon({ icon: 'iconoir:search' })
 const { t } = useI18n()
 const search = ref('')
 const emptyHint = computed(() => {
+  if (fetchError.value) return t('common.loadFailed')
   const q = (search.value || '').trim()
   return q ? t('common.emptyFilteredHint', { q }) : t('common.noData')
 })
@@ -88,7 +89,7 @@ const { tableRegister, tableState, tableMethods } = useTable({
     }
   }
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
 const { getList, getElTableExpose } = tableMethods
 function tableHeaderColor() {
   return { background: 'var(--app-surface-2)' }

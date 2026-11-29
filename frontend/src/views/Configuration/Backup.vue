@@ -126,7 +126,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
     return { list }
   }
 })
-const { loading, dataList } = tableState
+const { loading, dataList, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 
 // 备份列表汇总：份数 / 合计体积 / 最近一份的时间与大小
 const backupSummary = computed(() => {
@@ -288,7 +291,7 @@ onBeforeUnmount(stopPolling)
       stripe
       :border="true"
       :loading="loading"
-      :empty-text="t('emptyText')"
+      :empty-text="listEmptyText"
       @register="tableRegister"
     />
   </ContentWrap>

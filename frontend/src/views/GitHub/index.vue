@@ -46,6 +46,8 @@ import ThreatTab from './ThreatTab.vue'
 import { formatTime } from '@/utils'
 
 const { t } = useI18n('github')
+// 空态文案走全局命名空间：github 命名空间里没有 noData，带上 namespace 会查不到 key
+const { t: tc } = useI18n()
 
 const activeTab = ref('task')
 
@@ -148,9 +150,14 @@ const {
   dataList: taskList,
   total: taskTotal,
   currentPage: taskPage,
-  pageSize: taskPageSize
+  pageSize: taskPageSize,
+  fetchError: taskFetchError
 } = taskState
 taskPageSize.value = 20
+// 拉取失败与「确实没有数据」在界面上必须分开：否则接口 500 会显示成「暂无数据」
+const taskEmptyText = computed(() =>
+  taskFetchError.value ? tc('common.loadFailed') : tc('common.noData')
+)
 const { getList: getTaskList } = taskMethods
 
 const handleStopTask = async (row: { id: string; name: string }) => {
@@ -317,9 +324,13 @@ const {
   dataList: resultList,
   total: resultTotal,
   currentPage: resultPage,
-  pageSize: resultPageSize
+  pageSize: resultPageSize,
+  fetchError: resultFetchError
 } = resultState
 resultPageSize.value = 20
+const resultEmptyText = computed(() =>
+  resultFetchError.value ? tc('common.loadFailed') : tc('common.noData')
+)
 const { getList: getResultList } = resultMethods
 
 // 结果总览：和列表用同一套筛选，保证「上面显示的数字」与「下面列出的行」口径一致。
@@ -492,6 +503,7 @@ const handleTriage = async (row: { id: string }, status: string) => {
         </ElRow>
 
         <Table
+          :empty-text="taskEmptyText"
           v-model:pageSize="taskPageSize"
           v-model:currentPage="taskPage"
           :columns="taskColumns"
@@ -612,6 +624,7 @@ const handleTriage = async (row: { id: string }, status: string) => {
         </ElRow>
 
         <Table
+          :empty-text="resultEmptyText"
           v-model:pageSize="resultPageSize"
           v-model:currentPage="resultPage"
           :columns="resultColumns"
@@ -635,7 +648,13 @@ const handleTriage = async (row: { id: string }, status: string) => {
           </ElButton>
           <div class="ignored-hint">{{ t('ignoredHint') }}</div>
         </div>
-        <ElTable :data="ignoredList" v-loading="ignoredLoading" size="small" style="margin-top: 12px">
+        <ElTable
+          :data="ignoredList"
+          v-loading="ignoredLoading"
+          :empty-text="tc('common.noData')"
+          size="small"
+          style="margin-top: 12px"
+        >
           <ElTableColumn prop="repo" :label="t('colRepo')" min-width="180" />
           <ElTableColumn prop="reason" :label="t('ignoredReason')" min-width="120" />
           <ElTableColumn :label="t('colAction')" width="90">

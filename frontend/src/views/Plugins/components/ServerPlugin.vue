@@ -240,7 +240,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   },
   immediate: false
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 pageSize.value = 20
 const { getList, getElTableExpose } = tableMethods
 function tableHeaderColor() {
@@ -709,6 +712,7 @@ const handleFileChange = (_file, fileList) => {
     </ElRow>
     <div style="position: relative; top: 12px">
       <Table
+        :empty-text="listEmptyText"
         v-model:pageSize="pageSize"
         v-model:currentPage="currentPage"
         :columns="taskColums"

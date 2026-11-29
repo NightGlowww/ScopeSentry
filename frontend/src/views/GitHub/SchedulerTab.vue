@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import {
   ElButton,
@@ -112,7 +112,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
     return { list: res.data.list || [], total: res.data.total || 0 }
   }
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 pageSize.value = 20
 const { getList } = tableMethods
 
@@ -228,6 +231,7 @@ const act = async (row: { id: string; name: string }, kind: 'run' | 'stop' | 're
   </ElRow>
 
   <Table
+    :empty-text="listEmptyText"
     v-model:pageSize="pageSize"
     v-model:currentPage="currentPage"
     :columns="columns"

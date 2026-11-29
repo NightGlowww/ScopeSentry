@@ -1,6 +1,6 @@
 <script setup lang="tsx">
 import { useI18n } from '@/hooks/web/useI18n'
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { onMounted } from 'vue'
 import { useTable } from '@/hooks/web/useTable'
 import {
@@ -175,7 +175,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   },
   immediate: true
 })
-const { loading, dataList, currentPage, pageSize, total } = tableState
+const { loading, dataList, currentPage, pageSize, total, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList } = tableMethods
 function tableHeaderColor() {
   return { background: 'var(--app-surface-2)' }
@@ -240,7 +243,7 @@ const search = () => {
           :max-height="maxHeight"
           :border="true"
           :loading="loading"
-          :empty-text="t('common.noData')"
+          :empty-text="listEmptyText"
           :pagination="{ total, pageSizes: [20, 50, 100] }"
           rowKey="id"
           :resizable="true"

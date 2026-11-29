@@ -89,7 +89,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   }
 })
 
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList, getElTableExpose } = tableMethods
 
 const handleSearch = () => {
@@ -211,6 +214,7 @@ const handleDelete = async () => {
       </span>
     </div>
     <Table
+      :empty-text="listEmptyText"
       v-model:pageSize="pageSize"
       v-model:currentPage="currentPage"
       rowKey="id"

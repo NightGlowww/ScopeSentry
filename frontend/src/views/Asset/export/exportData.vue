@@ -182,7 +182,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   },
   immediate: false
 })
-const { dataList, loading } = tableState
+const { dataList, loading, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 // 导出是异步任务：有记录处于「生成中」时，每 3 秒静默刷新一次，
 // 用户不用手动点刷新就能看到文件变成可用（2026-11-20）。
 let exportTimer: ReturnType<typeof setInterval> | null = null
@@ -416,6 +419,7 @@ const filetype = ref('xlsx')
         </div>
       </ElSpace>
       <Table
+        :empty-text="listEmptyText"
         @register="tableRegister"
         :columns="exportColums"
         :data="dataList"

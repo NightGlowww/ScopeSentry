@@ -140,6 +140,7 @@ const searchKeywordsData = [
 const staticLoading = ref(true)
 // 空状态说人话（同 Subdomain）：把搜索表达式翻译成原因
 const emptyHint = computed(() => {
+  if (fetchError.value) return t('common.loadFailed')
   const s = (searchParams.value || '').trim()
   const task = /task\s*==\s*"([^"]+)"/.exec(s)
   const domain = /domain\s*==\s*"([^"]+)"/.exec(s)
@@ -855,7 +856,7 @@ const onTimeFilterChange = (v?: string) => {
   handleSearch(searchParams.value || '')
 }
 
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
 const { getList, getElTableExpose } = tableMethods
 
 const getTotal = async (

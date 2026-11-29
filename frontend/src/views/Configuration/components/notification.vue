@@ -4,7 +4,7 @@ import { ElRow, ElCol, ElButton, ElForm, ElFormItem, ElInput, ElRadioGroup, ElRa
 
 import { useI18n } from '@/hooks/web/useI18n'
 
-import { h, reactive, ref } from 'vue'
+import { computed, h, reactive, ref } from 'vue'
 import { Icon } from '@/components/Icon'
 import { Dialog } from '@/components/Dialog'
 import { Table, TableColumn } from '@/components/Table'
@@ -88,7 +88,10 @@ const { tableState, tableMethods } = useTable({
     }
   }
 })
-const { dataList } = tableState
+const { dataList, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList, getElTableExpose } = tableMethods
 const notificationForm = reactive({
   name: '',
@@ -272,6 +275,7 @@ const delSelect = async () => {
     </ElRow>
     <div style="position: relative; top: 12px">
       <Table
+        :empty-text="listEmptyText"
       @selection-change="handleTableSelectionChange"
         :data="dataList"
         :columns="taskColums"

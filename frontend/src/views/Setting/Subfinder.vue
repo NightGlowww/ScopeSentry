@@ -1,7 +1,7 @@
 <script setup lang="tsx">
 import { ContentWrap } from '@/components/ContentWrap'
 import { useI18n } from '@/hooks/web/useI18n'
-import { ref, reactive } from 'vue'
+import { computed, ref, reactive } from 'vue'
 import { ElButton, ElCol, ElInput, ElRow, ElText } from 'element-plus'
 import { Table, TableColumn } from '@/components/Table'
 import { useTable } from '@/hooks/web/useTable'
@@ -64,7 +64,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
     }
   }
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList } = tableMethods
 function tableHeaderColor() {
   return { background: 'var(--app-surface-2)' }
@@ -97,6 +100,7 @@ function tableHeaderColor() {
     </ElRow>
     <div style="position: relative; top: 12px">
       <Table
+        :empty-text="listEmptyText"
         v-model:pageSize="pageSize"
         v-model:currentPage="currentPage"
         :columns="nodeColums"

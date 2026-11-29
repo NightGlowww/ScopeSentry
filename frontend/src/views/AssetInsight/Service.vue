@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { ElButton, ElCol, ElInput, ElRow, ElTag, ElTooltip } from 'element-plus'
 import { ContentWrap } from '@/components/ContentWrap'
 import { Table, TableColumn } from '@/components/Table'
@@ -100,7 +100,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   }
 })
 
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList } = tableMethods
 
 const handleSearch = () => {
@@ -142,6 +145,7 @@ const handleReset = () => {
       </ElCol>
     </ElRow>
     <Table
+      :empty-text="listEmptyText"
       v-model:pageSize="pageSize"
       v-model:currentPage="currentPage"
       :columns="columns"

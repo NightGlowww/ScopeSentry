@@ -2,22 +2,24 @@
 """列表页错误态覆盖率门禁。
 
 背景（2026-11-30）：useTable 以前把加载失败吞成 console.log，界面表现为「空表格」，
-用户分不清「没数据」和「加载失败」。已在 useTable 暴露 fetchError，资产页 11 个视图 + 8 个高频页已接线。
+用户分不清「没数据」和「加载失败」。已在 useTable 暴露 fetchError。
 
-这条门禁不要求一次全接完，只要求**缺口不再变大**：
-  · 统计所有用 useTable 的视图；
-  · 统计其中绑了 empty-text / useEmptyHint / listEmptyText 的；
-  · 缺口数 > BASELINE 就失败；缺口缩小则提示把 BASELINE 调小。
+2026-11-30 第二轮：从「有 empty-text 就算接」收紧成「必须真的区分失败与空」——
+静态写死的 :empty-text="t('common.noData')" 不算接线，它照样把 500 显示成「暂无数据」。
+判据改为：视图里必须出现 fetchError（来自 tableState），并把它接到 empty-text / 富提示计算属性上。
+
+全站 53 个 useTable 视图现已 100% 接线，缺口基线固定为 0：新增视图不接错误态直接失败。
 """
-import pathlib, re, sys
+import pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VIEWS = ROOT / "frontend" / "src" / "views"
 
-# 只允许下降：接线新的视图后把这里改成新的缺口数
-BASELINE_MISSING = 23
+# 只允许下降：现在已经是 0，新增视图必须自带错误态
+BASELINE_MISSING = 0
 
-MARKERS = ("empty-text", "useEmptyHint", "emptyText", "listEmptyText")
+# 必须真的读了 fetchError 才算接线；只看 empty-text 会把静态文案当成已接线
+MARKERS = ("fetchError",)
 
 
 def main():

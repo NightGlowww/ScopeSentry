@@ -208,7 +208,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   },
   immediate: false
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 
 // 目标级小结：表格里每行一个目标、每列一个模块，肉眼统计很费劲。
 // 按「模块字段是否都结束」算出 已完成/进行中/跳过，一眼看出整体推进（2026-11-20）。
@@ -507,6 +510,7 @@ onUnmounted(stopAuto)
     :image-size="80"
   />
   <Table
+    :empty-text="listEmptyText"
     v-else
     v-model:pageSize="pageSize"
     v-model:currentPage="currentPage"

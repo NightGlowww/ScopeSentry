@@ -3,7 +3,7 @@ import { ContentWrap } from '@/components/ContentWrap'
 import { useI18n } from '@/hooks/web/useI18n'
 import { Table, TableColumn } from '@/components/Table'
 import { getTreeTableListApi } from '@/api/table'
-import { reactive, unref } from 'vue'
+import { computed, reactive, unref } from 'vue'
 import { ElTag } from 'element-plus'
 import { useTable } from '@/hooks/web/useTable'
 import { BaseButton } from '@/components/Button'
@@ -21,7 +21,10 @@ const { tableRegister, tableState } = useTable({
     }
   }
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 
 const { t } = useI18n()
 
@@ -95,6 +98,7 @@ const actionFn = (data) => {
 <template>
   <ContentWrap :title="`${t('router.treeTable')} ${t('tableDemo.example')}`">
     <Table
+      :empty-text="listEmptyText"
       v-model:pageSize="pageSize"
       v-model:currentPage="currentPage"
       :columns="columns"

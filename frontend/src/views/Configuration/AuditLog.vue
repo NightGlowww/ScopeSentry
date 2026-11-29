@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import { ElButton, ElCol, ElRow, ElInput, ElSelect, ElOption, ElTag } from 'element-plus'
 import { ContentWrap } from '@/components/ContentWrap'
 import { Table, TableColumn } from '@/components/Table'
@@ -77,7 +77,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
     return { list: res.data.list || [], total: res.data.total || 0 }
   }
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 pageSize.value = 20
 const { getList } = tableMethods
 
@@ -126,7 +129,7 @@ const reset = () => {
       v-model:currentPage="currentPage"
       :columns="columns"
       :data="dataList"
-      :empty-text="t('emptyText')"
+      :empty-text="listEmptyText"
       stripe
       border
       :loading="loading"

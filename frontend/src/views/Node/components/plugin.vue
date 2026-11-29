@@ -1,6 +1,6 @@
 <script setup lang="tsx">
 import { useI18n } from '@/hooks/web/useI18n'
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import { Table, TableColumn } from '@/components/Table'
 import { useTable } from '@/hooks/web/useTable'
 import { getPluginInfoApi } from '@/api/node'
@@ -75,7 +75,10 @@ const { tableRegister, tableState } = useTable({
   },
   immediate: true
 })
-const { loading, dataList } = tableState
+const { loading, dataList, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const handleAction = (type: string, row: any) => {
   switch (type) {
     case 'reinstall':
@@ -92,6 +95,7 @@ const handleAction = (type: string, row: any) => {
 </script>
 <template>
   <Table
+    :empty-text="listEmptyText"
     @register="tableRegister"
     :columns="progressColums"
     :data="dataList"

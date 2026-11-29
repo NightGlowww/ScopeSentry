@@ -52,7 +52,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   }
 })
 
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList, getElTableExpose } = tableMethods
 
 const scopeFormVisible = ref(false)
@@ -369,6 +372,7 @@ onUnmounted(() => {
     </div>
 
     <Table
+      :empty-text="listEmptyText"
       :columns="columns"
       :data="dataList"
       :border="true"

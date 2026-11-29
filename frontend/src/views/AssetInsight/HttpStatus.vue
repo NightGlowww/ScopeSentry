@@ -97,7 +97,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   }
 })
 
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList } = tableMethods
 
 const handleSearch = () => {
@@ -160,6 +163,7 @@ const handleReset = () => {
       </ElCol>
     </ElRow>
     <Table
+      :empty-text="listEmptyText"
       v-model:pageSize="pageSize"
       v-model:currentPage="currentPage"
       :columns="columns"
