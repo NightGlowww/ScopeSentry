@@ -1329,11 +1329,14 @@ func getScanTemplate(ctx context.Context, _ *mcp.CallToolRequest, input getScanT
 }
 
 type createScanTemplateInput struct {
-	Name         string                       `json:"name" jsonschema:"模板名称，必填"`
-	Modules      map[string][]string          `json:"modules,omitempty" jsonschema:"模块到插件 hash 列表的映射。key 为模块名(用 list_plugin_modules 获取)，value 为该模块下要启用的插件 hash 数组(用 list_plugins 获取，按数组顺序执行)。例 {\"SubdomainScan\":[\"d60ba73c...\"]}"`
-	Parameters   map[string]map[string]string `json:"parameters,omitempty" jsonschema:"可选，覆盖插件运行参数。结构为 模块名->插件hash->参数字符串。不提供时自动使用插件默认参数"`
-	VulList      []string                     `json:"vullist,omitempty" jsonschema:"可选，nuclei POC 模板 ID 列表，仅 VulnerabilityScan 使用 nuclei 时有效"`
-	TemplateJSON string                       `json:"template_json,omitempty" jsonschema:"可选，完整 ScanTemplate JSON。提供时优先于 modules，用于高级自定义"`
+	Name    string              `json:"name" jsonschema:"模板名称，必填"`
+	Modules map[string][]string `json:"modules,omitempty" jsonschema:"模块到插件 hash 列表的映射。key 为模块名(用 list_plugin_modules 获取)，value 为该模块下要启用的插件 hash 数组(用 list_plugins 获取，按数组顺序执行)。例 {\"SubdomainScan\":[\"d60ba73c...\"]}"`
+	// 用 RawMessage 而不是 map[string]map[string]string：真实模板的 Parameters 里存在 null 模块
+	// （生产 9 个模板 126 个模块项里有 7 个 null），结构化类型会在 schema 校验阶段就把请求打回，
+	// 报错还是 `additionalProperties has type "null"` —— 调用方根本看不出该怎么改（2026-11-30）。
+	Parameters   map[string]json.RawMessage `json:"parameters,omitempty" jsonschema:"可选，覆盖插件运行参数。结构为 模块名->插件hash->参数字符串；某个模块可以传 null 表示不覆盖。不提供时自动使用插件默认参数"`
+	VulList      []string                   `json:"vullist,omitempty" jsonschema:"可选，nuclei POC 模板 ID 列表，仅 VulnerabilityScan 使用 nuclei 时有效"`
+	TemplateJSON string                     `json:"template_json,omitempty" jsonschema:"可选，完整 ScanTemplate JSON。提供时优先于 modules，用于高级自定义"`
 }
 
 func createScanTemplate(ctx context.Context, _ *mcp.CallToolRequest, input createScanTemplateInput) (*mcp.CallToolResult, any, error) {
@@ -1385,6 +1388,19 @@ func buildTemplateFromModules(ctx context.Context, input createScanTemplateInput
 	}
 	paramMap := map[string]map[string]string{}
 
+	// 先把调用方的参数覆盖按模块解出来；null 模块直接跳过（真实模板里常见，见字段注释）。
+	override := map[string]map[string]string{}
+	for module, raw := range input.Parameters {
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		m := map[string]string{}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, fmt.Errorf("参数覆盖格式无效（模块 %s）：%v", module, err)
+		}
+		override[module] = m
+	}
+
 	for module, hashes := range input.Modules {
 		if !validModule[module] {
 			return nil, fmt.Errorf("无效的模块名: %s（用 list_plugin_modules 获取合法模块）", module)
@@ -1397,12 +1413,10 @@ func buildTemplateFromModules(ctx context.Context, input createScanTemplateInput
 		modParams := map[string]string{}
 		for _, hash := range hashes {
 			// 优先使用调用方提供的参数覆盖
-			if input.Parameters != nil {
-				if mp, ok := input.Parameters[module]; ok {
-					if v, ok := mp[hash]; ok {
-						modParams[hash] = v
-						continue
-					}
+			if mp, ok := override[module]; ok {
+				if v, ok := mp[hash]; ok {
+					modParams[hash] = v
+					continue
 				}
 			}
 			// 否则回填插件默认参数
