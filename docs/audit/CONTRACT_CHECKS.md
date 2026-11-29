@@ -441,3 +441,27 @@ assets/*、repositories/* …）的用例写得再细，也从没在 CI 或本�
 
 判读口径记一笔：`-p 1` 造成的现象是「单个包过、全量挂」或反过来，遇到这类抖动先怀疑并行，
 别急着改产品代码。
+
+## 一条命令跑完 37 道门禁（verify_full.sh）
+
+`verify_all.sh` 里有 9 条门禁「没凭据就 SKIP」，`integration.sh` 又一直是手工跑的 SKIP。
+**SKIP 的门禁等于没守** —— 2026-11-30 第一次把它们全跑通，结果全绿：
+
+```bash
+SS_BASE=http://<host>:8082 SS_USER=... SS_PASS=... bash scripts/ci/verify_full.sh
+# => VERIFY_FULL=PASS
+```
+
+它内部两步：
+
+`verify_prod.py` 登录拿 token、铸两把临时 key（全量 + `asset:read` 受限，后者给越权门禁用），
+带上 `SS_TOKEN/SS_MCP_KEY/SS_MCP_KEY_LIMITED` 调 `verify_all.sh`，**finally 里把 key 删掉**。
+这一轮首次跑出的实测值：`column_field 6 条待人工确认` / `mcp_output 50 checks` /
+`mcp_smoke 53/53 readonly tools` / `mcp_budget 6 个读工具` / `mcp_paging` / `mcp_rowspan` /
+`filter_matrix 15 checks` / `mcp_scope_enforce` / `write_ghost 14 probes` 全 PASS。
+
+`integration.sh` 连 `127.0.0.1:27017` + `6379`（两个测试容器 `ss-test-mongo` / `ss-test-redis`），
+本轮 **561 个用例通过**。端口连不上时脚本明确打 SKIP 并给出起容器的命令，不伪装成失败。
+
+判读口径：`write_ghost` 与 `filter_matrix` 会真的发请求给线上，但都只发**不存在的 id / 只读查询**，
+不改数据；`mcp_smoke` 只调只读工具。这也是它们能进日常门禁的原因。
