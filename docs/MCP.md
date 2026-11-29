@@ -1372,5 +1372,10 @@ create_scan_task(resultSetId + target)    → 明确报错（如上）
 delete_result_set(confirm=true)          → deleted=1, missing=[]；再 get 报不存在，任务残留 0
 ```
 
-未做的部分（记在 Timeline 里，不留成暗债）：**界面入口**。目前只能通过 REST/MCP 使用，
-资产列表页还没有「保存为结果集」按钮与结果集管理页。
+界面入口（第 217 轮补上）：资产列表的「操作」菜单里多了「保存为结果集」（勾选行 → 传 ids + index，
+后端用与建任务同一套 `GetTaskTargetByIDs` 解析成 URL/域名；只有 asset / RootDomain / subdomain /
+UrlScan 支持按 id 解析，其余类型明确提示不支持）；管理页在 `#/asset-information/result-set`，
+能看列表、开详情抽屉（全文 + 复制全部）、删除。
+
+REST 面（同一仓库）：`POST /api/result-set`、`GET /api/result-set/list`、`GET /api/result-set/:id`、
+`POST /api/result-set/delete`（需 confirm=true）。
