@@ -2481,6 +2481,7 @@ export default {
     checkItemNodes: '扫描节点',
     checkItemLlm: 'LLM 判定',
     checkItemVulnScan: '漏洞扫描覆盖',
+    checkItemMcpKeys: 'MCP 访问面',
     collectedAtSuffix: '，数据采集于 {at}',
     refresh: '刷新',
     serviceVersion: '服务版本',

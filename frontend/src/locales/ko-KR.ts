@@ -2522,6 +2522,7 @@ export default {
     checkItemNodes: '스캔 노드',
     checkItemLlm: 'LLM 판정',
     checkItemVulnScan: '취약점 스캔 범위',
+    checkItemMcpKeys: 'MCP 접근 범위',
     collectedAtSuffix: ', 데이터 수집 시각 {at}',
     refresh: '새로고침',
     serviceVersion: '서비스 버전',

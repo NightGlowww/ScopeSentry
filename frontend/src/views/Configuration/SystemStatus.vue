@@ -41,7 +41,8 @@ const CHECK_LABEL_KEYS: Record<string, string> = {
   github_monitor: 'checkItemGithub',
   nodes: 'checkItemNodes',
   llm: 'checkItemLlm',
-  vuln_scan: 'checkItemVulnScan'
+  vuln_scan: 'checkItemVulnScan',
+  mcp_keys: 'checkItemMcpKeys'
 }
 const checkLabel = (name: string) => {
   const key = CHECK_LABEL_KEYS[name]

@@ -2548,6 +2548,7 @@ export default {
     checkItemNodes: 'Scan nodes',
     checkItemLlm: 'LLM judging',
     checkItemVulnScan: 'Vulnerability scan coverage',
+    checkItemMcpKeys: 'MCP access surface',
     collectedAtSuffix: ', data collected at {at}',
     refresh: 'Refresh',
     serviceVersion: 'Service version',
