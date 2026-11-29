@@ -343,3 +343,22 @@ destructiveEnabledWithoutSelection / paginationWithoutRows  →  全部 0（33/3
 
 仍未在浏览器里跑通的一段：勾选行 → 点保存 → 看到成功提示的完整闭环（受上面那条限制）。
 服务端那条已由 REST 6/6 覆盖（create/list/detail/delete/404/缺 confirm 400），入口侧由「未选中提示」覆盖。
+
+## 第 219 轮：建任务弹窗的「从结果集」——验到哪一步，说清楚
+
+建任务弹窗的目标来源多了「从结果集」：选中后出现下拉（显示「条数 · 维度 · 时间」），提交带 `resultSetId`。
+校验规则改成「用结果集时必须选结果集，否则 target 必填」；只有一次性任务提供这个选项
+（计划任务走 `/api/task/scheduled/add`，那个 handler 还没接 `resultSetId`，与其静默丢掉 id，不如不出现）。
+
+**已验证**：
+
+```
+Web → 任务页 → 新建任务 → 弹窗正常打开（目标来源默认「普通」）
+已发布的 AddTask chunk 里：fromResultSet / resultSetPlaceholder / resultSetHint / msgResultSet 四个词条都在，
+option 的 value 字面量 "resultSet" 也在（说明选项与文案都进包了）
+服务端：POST /api/task/add {resultSetId} → taskNum=2，get_task.target 就是两条 items（上一轮实测）
+```
+
+**没验到**：在浏览器里展开那个下拉、选中一个结果集、提交并看到新任务 —— 目标来源用的是 `ElSelectV2`
+（虚拟列表），我用坐标/选择器点击都没能让它的下拉渲染出来，AX 也拿不到选项节点。
+这条我按「未验」记，不按「通过」记：证据只到「代码进包 + 服务端行为正确」，没到「人点得通」。
