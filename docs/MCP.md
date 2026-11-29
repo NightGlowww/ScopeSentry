@@ -892,3 +892,37 @@ list_pocs           pageSize=200  capped=200  rows=200  total=14482
 不判失败但会一直打印出来，避免「没接」这件事被忘掉。
 
 门禁：`MCP_PAGING=PASS`（MCP 门禁现共 9 道）、`VERIFY_ALL=PASS`。
+## 节点/插件类写工具：能安全验的都验了（2026-11-30）
+
+这四个工具都是「对某台节点下命令」，直接在生产上跑会打断扫描，所以先按安全性分类再动：
+
+```
+recheck_plugin   只让节点重新核一次插件状态，不影响扫描 → 线上真调
+restart_node     会打断扫描 → 只验拒绝分支
+reinstall_plugin 会改动节点插件 → 只验拒绝分支
+uninstall_plugin 会摘掉节点插件 → 只验拒绝分支
+```
+
+线上实测：
+
+```
+recheck_plugin(node=node-jp-01, plugin=wayback/URLScan)
+  → {"ok": true, "action": "recheck", "node": "node-jp-01", "hash": "ef244b34…"}
+
+四个都试过不存在的节点名 → 一律给出可据以纠正的错误：
+  「重启节点失败: 节点不存在: ci-rt-node-xyz（当前节点: node-jp-01）」
+  注意它连「当前有哪台节点」都告诉你，比单说 not found 有用得多。
+```
+
+登记后写面证据：**写往返 42 条 · 拒绝分支 68 条 · 未归类 0**。
+
+### 还剩 8 个未覆盖（其中 2 个其实是读工具）
+
+```
+classify 误判：asset_distribution / intel_for_assets —— 名字不含 list_/get_ 所以被当成写工具，实际只读
+需要种子数据：delete_export_files（先造一次导出）、delete_github_tasks / stop_github_tasks /
+            recover_github_tasks（需要 github 采集任务）、stop_icp_tasks（需要 ICP 任务）、
+            retest_task（会派生新任务，需连带清理）
+```
+
+这一类都能在**不碰生产扫描**的前提下补齐：导出先造一个小文件再删；github/ICP 任务用 `.invalid` 目标造种子。
