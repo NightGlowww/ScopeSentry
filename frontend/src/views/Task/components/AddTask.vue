@@ -28,6 +28,7 @@ import { useI18n } from '@/hooks/web/useI18n'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getNodeDataOnlineApi, getNodeDataApi } from '@/api/node'
+import { listResultSetApi } from '@/api/resultSet'
 import {
   addScheduledTaskApi,
   addTaskApi,
@@ -73,9 +74,18 @@ const rules = reactive<FormRules<RuleForm>>({
   name: [{ required: true, message: t('task.msgTaskName'), trigger: 'blur' }],
   target: [
     {
-      required: sourceTp ? false : true,
+      // 用结果集当目标时 target 可以为空（服务端拿 resultSetId 解析），否则必填
+      required: sourceTp,
       message: t('task.msgTarget'),
-      trigger: 'blur'
+      trigger: 'blur',
+      validator: (_rule, value, callback) => {
+        if (sourceTp) return callback()
+        if (taskData.targetSource === 'resultSet') {
+          return taskData.resultSetId ? callback() : callback(new Error(t('task.msgResultSet')))
+        }
+        if (!value || !String(value).trim()) return callback(new Error(t('task.msgTarget')))
+        callback()
+      }
     }
   ],
   // 勾了「自动加入全部在线节点」就不必再手选：服务端会补齐全部节点。
@@ -247,7 +257,9 @@ const submitForm = async (formEl: FormInstance | undefined) => {
             taskData.cycleType,
             // 选中的扫描策略随任务一起提交：后端据此在生成扫描载荷时收窄插件清单
             policyId.value,
-            taskData.scanProfile
+            taskData.scanProfile,
+            // 结果集当目标时把 id 带上；服务端会解析成 target（与 target 互斥）
+            taskData.targetSource === 'resultSet' ? taskData.resultSetId : undefined
           )
         }
       }
@@ -330,7 +342,9 @@ const taskData = reactive({
   week: 1,
   bindProject: null,
   // 扫描档位：'' = 按模板；'recon' = 只做资产测绘（后端跳过 nuclei 与目录扫描）
-  scanProfile: ''
+  scanProfile: '',
+  // 用结果集当目标：与 target 互斥，服务端会把 items 拼成 target（2026-11-30）
+  resultSetId: ''
 })
 const handleCheckAll = (val: CheckboxValueType) => {
   indeterminate.value = false
@@ -437,7 +451,10 @@ watch(
 )
 const targetTp = ref('select')
 const targetNumber = ref(0)
-const targetSourceOptions = [
+// 结果集只支持「一次性任务」：计划任务走的是 /api/task/scheduled/add，
+// 那个 handler 还没接 resultSetId —— 与其让它静默丢掉 id，不如在周期任务里不提供这个选项。
+const targetSourceOptions = computed(() => {
+  const base = [
   {
     label: t('task.general'),
     value: 'general'
@@ -457,8 +474,47 @@ const targetSourceOptions = [
   {
     label: t('task.fromSubdomain'),
     value: 'subdomain'
+  },
+  ]
+  if (!props.schedule) {
+    base.push({
+      label: t('task.fromResultSet'),
+      value: 'resultSet'
+    })
   }
-]
+  return base
+})
+
+// 结果集下拉：只有选了「结果集」来源才去拉，避免每次打开建任务弹窗都多打一次接口
+const resultSetOptions = ref<Array<{ label: string; value: string }>>([])
+const resultSetLoading = ref(false)
+const loadResultSets = async () => {
+  if (resultSetOptions.value.length || resultSetLoading.value) return
+  resultSetLoading.value = true
+  try {
+    const res = await listResultSetApi()
+    const list = ((res?.data || {}) as { list?: any[] }).list || []
+    resultSetOptions.value = list.map((x) => ({
+      label: `${x.total} 条 · ${x.type || '-'} · ${String(x.createdAt || '').slice(0, 19).replace('T', ' ')}`,
+      value: x.id
+    }))
+  } catch (error) {
+    // 失败提示由 axios 拦截器统一弹出
+  } finally {
+    resultSetLoading.value = false
+  }
+}
+watch(
+  () => taskData.targetSource,
+  (v) => {
+    if (v === 'resultSet') {
+      taskData.target = ''
+      loadResultSets()
+    } else {
+      taskData.resultSetId = ''
+    }
+  }
+)
 interface Project {
   value: string
   label: string
@@ -610,6 +666,27 @@ loadPolicies()
         collapse-tags
         :max-collapse-tags="1"
       />
+    </ElFormItem>
+    <ElFormItem
+      :label="t('task.resultSet')"
+      prop="target"
+      v-if="taskData.targetSource == 'resultSet'"
+    >
+      <ElSelect
+        v-model="taskData.resultSetId"
+        :loading="resultSetLoading"
+        :placeholder="t('task.resultSetPlaceholder')"
+        filterable
+        style="width: 100%"
+      >
+        <ElOption
+          v-for="opt in resultSetOptions"
+          :key="opt.value"
+          :label="opt.label"
+          :value="opt.value"
+        />
+      </ElSelect>
+      <div class="rs-tip">{{ t('task.resultSetHint') }}</div>
     </ElFormItem>
     <ElFormItem
       :label="t('task.taskTarget')"
@@ -925,6 +1002,11 @@ loadPolicies()
 </template>
 
 <style scoped>
+.rs-tip {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
 .scan-profile-hint {
   width: 100%;
   margin-top: 4px;

@@ -90,11 +90,14 @@ export const addTaskApi = (
   // 扫描档位：空 = 按模板完整扫描；recon = 只做资产测绘（跳过 nuclei 与目录扫描）。
   // 后端 scanprofile.Apply 会把它翻译成「剔除哪些模块」，实测 nuclei 占单任务耗时的九成，
   // 所以排队紧的时候用 recon 档位几分钟就能出结果。
-  scanProfile?: string
+  scanProfile?: string,
+  // 结果集当目标：与 target 互斥，服务端把 items 拼成 target（2026-11-30）
+  resultSetId?: string
 ): Promise<IResponse<taskRespData>> => {
   return request.post({
     url: '/api/task/add',
     data: {
+      resultSetId,
       name,
       target,
       ignore,
