@@ -257,7 +257,7 @@ curl -s http://127.0.0.1:8082/mcp \
 它是发现不了的——它根本不调用。于是补了 `scripts/ci/mcp_tool_smoke.py`：
 
 ```
-1. tools/list 拿全部 118 个工具；
+1. tools/list 拿全部 120 个工具；
 2. 只挑读类（list_/get_/search_/count_/preview_/describe_/query_/export_/whoami/health/status/profile），
    带 save_/add_/create_/delete_/update_/set_/run_/start_/stop_/execute_/patch_ 的一律跳过 → 44 个；
 3. 先跑 list_tasks/list_nodes/list_dictionaries/list_pocs/list_projects/list_scan_templates/...
@@ -728,6 +728,43 @@ delete_asset_scopes([sid])                   → schema 直接拒：「required:
 清理顺手暴露了一个口径细节：`delete_asset_groups` 的 `action` 只有 `dissolve` / `transfer`，
 我一开始传 `delete_scopes` 被拒（「action 只能是 dissolve / transfer」）。语义是：
 **dissolve = 连地契一起解决掉；transfer = 把地契迁到别的集团**。用 dissolve 收尾后 ci-rt 集团归零。
+## 补 delete_assets / delete_assets_by_search：MCP 读得到资产却删不掉一条（2026-11-30）
+
+写面闭环审计里最不对称的一处：REST 的 `/api/assets/common/delete` 与
+`/api/assets/common/delete_by_search` 一直在用，MCP 却只能靠 `delete_task(deleteAssets=true)`
+删「某个任务产出的那批」。历史遗留噪声——旧任务、测试域名、被并入子域后残留的 asset——
+agent 一条都删不掉，只能等人去界面点。
+
+两个工具都登记在 `asset:write`（只读 key 不会因为补了工具就获得删除能力）：
+
+```
+delete_assets(index, ids, confirm)
+  · index 走 normalizeAssetIndex：与 list_assets 的 asset_type 同一套别名（13 个集合）
+  · ids 走 mcpguard.NormalizeBatchIDs（上限 200）
+  · 服务层新增 DeleteDataCount：REST 的 DeleteData 变成它的薄包装，
+    MCP 才能回「requested=3 / deleted=0」，而不是只回一句成功
+  · 一条都没删掉 → deleted=0 + note（幂等），不回假成功
+
+delete_assets_by_search(index, search, filter, confirmAll)
+  · 条件与 list_assets / count_assets 共用同一套解析（helper.GetSearchQuery）
+  · 空条件 = 清空整个集合 → 必须 confirmAll=true，否则 isError
+  · 单次上限 50000 条（DeleteBySearchMaxPerRun），超出的下次继续
+```
+
+证据（本地集成用例 `TestDeleteAssetsRoundTrip`，真 Mongo + 真 MCP 协议栈）：
+
+```
+缺 confirm（整个键不传）  → schema 层就拒：required: missing properties: ["confirm"]
+confirm=false             → RequireConfirm 拒
+插 2 条 subdomain → delete_assets(confirm=true) → deleted=2，库里 0 条
+再删同一条                 → deleted=0（幂等，带 note）
+delete_assets_by_search(search=domain=<marker>) → deleted>=2，库里 0 条
+空条件不带 confirmAll      → isError（不静默清库）
+```
+
+线上只跑拒绝分支（不拿生产资产做实验）：`delete_assets(index=no_such_index)`、`confirm=false`、
+`delete_assets_by_search` 空条件，三条都进了 sweep 的 GUARD。
+
 ## 新门禁：写面成对性（MCP_TOOL_PAIRING）
 
 连续两轮的单向工具（`add_asset_tag`、`create_asset_scope`）都是靠人工审计才发现的，
@@ -741,7 +778,7 @@ scripts/ci/mcp_tool_pairing.py
   4. IRREVERSIBLE 必须写清「为什么没有反操作、该用什么清理」。
 ```
 
-当前登记（118 个工具里的 18 个建/加/启类）：
+当前登记（120 个工具里的 20 个建/加/启/删类）：
 
 ```
 16 对：create_asset_group↔delete_asset_groups、create_asset_scope↔delete_asset_scopes、

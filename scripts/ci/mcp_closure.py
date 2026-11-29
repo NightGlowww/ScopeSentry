@@ -81,6 +81,11 @@ WRITE_ROUNDTRIP = {
     'create_icp_task': '建 ci-rt-icp-*（type=domain、provider=none 不触外部源）→ list_icp_tasks 回读 state=1 且 queries 一致',
     'triage_vulnerability_quarantine': '对 1 条真实隔离记录 reject → 回执 rejected=1、按 status=6 筛到 1 条 → reopen → 回到 status=1、status=6 归零；不存在的 id 与非法 action 都返回 isError。探针后该记录复位到改前状态（首轮误复位成 3，用改前分布 {1:9,3:76} 对比发现并纠正）',
     'stop_icp_tasks': '上一条 stop → updated=1，list_icp_tasks 回读 state=2；随后 REST /api/icp/task/delete 清理（deletedTasks=1/logs=3），列表归零',
+    # 资产删除（2026-11-30 写面闭环审计补）：REST 早就有 /api/assets/common/delete 与
+    # /api/assets/common/delete_by_search，MCP 之前只能靠 delete_task(deleteAssets=true) 绕道。
+    # 往返证据在本地集成用例（真 Mongo + 真 MCP 协议栈），不在 prod 上删真资产：
+    'delete_assets': '集成用例 TestDeleteAssetsRoundTrip：插 2 条 subdomain → delete_assets(confirm=true) 回 deleted=2 且库里 0 条 → 再删一次幂等回 deleted=0；缺 confirm 在 schema 层被拒、confirm=false 被 RequireConfirm 拒（2026-11-30）',
+    'delete_assets_by_search': '同一用例第 4 段：按 search=domain=<marker> 批量删 → deleted>=2、库里 0 条；空筛选不带 confirmAll 返回 isError（不静默清库）',
 }
 
 # 需要前置样本或明确不该自动跑的工具：写清原因，别让「未验证」变成静默

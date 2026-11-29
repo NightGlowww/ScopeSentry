@@ -33,6 +33,10 @@ var (
 // Service 定义通用服务接口
 type Service interface {
 	DeleteData(ctx *gin.Context, req *models.DeleteRequest) error
+	// DeleteDataCount 与 DeleteData 同一条路径，额外返回真实删除条数。
+	// 只回 error 的话，调用方分不清「删了 1 条」和「参数里 100 条只有 3 条存在」——
+	// MCP 的 delete_assets 需要这个数才能如实回报（2026-11-30）。
+	DeleteDataCount(ctx *gin.Context, req *models.DeleteRequest) (int64, error)
 	AddTag(ctx *gin.Context, req *models.TagRequest) error
 	DeleteTag(ctx *gin.Context, req *models.TagRequest) error
 	UpdateStatus(ctx *gin.Context, req *models.StatusRequest) error
@@ -55,10 +59,16 @@ func NewService() Service {
 	}
 }
 
-// DeleteData 删除数据
+// DeleteData 删除数据（REST 面用：只要 ok/err）
 func (s *service) DeleteData(ctx *gin.Context, req *models.DeleteRequest) error {
+	_, err := s.DeleteDataCount(ctx, req)
+	return err
+}
+
+// DeleteDataCount 删除数据并回报真实删除条数（MCP 面用）。
+func (s *service) DeleteDataCount(ctx *gin.Context, req *models.DeleteRequest) (int64, error) {
 	if !isValidCollection(req.Index) {
-		return ErrInvalidCollection
+		return 0, ErrInvalidCollection
 	}
 
 	var objIDs []primitive.ObjectID
@@ -73,13 +83,13 @@ func (s *service) DeleteData(ctx *gin.Context, req *models.DeleteRequest) error 
 	if len(objIDs) > 0 {
 		filter = bson.M{"_id": bson.M{"$in": objIDs}}
 	} else {
-		return ErrNoValidIDs
+		return 0, ErrNoValidIDs
 	}
 	if req.Index == "vulnerability" {
 		var vulnerabilities []models.Vulnerability
 		err := s.repo.Find(context.Background(), req.Index, filter, -1, []string{"hash"}, &vulnerabilities)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		go func() {
 			hashList := []string{}
@@ -100,7 +110,7 @@ func (s *service) DeleteData(ctx *gin.Context, req *models.DeleteRequest) error 
 		var assets []models.Asset
 		err := s.repo.Find(context.Background(), req.Index, filter, -1, []string{"bodyhash"}, &assets)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		// 收集所有 bodyhash，去重并过滤空值
 		hashMap := make(map[string]bool)
@@ -118,11 +128,11 @@ func (s *service) DeleteData(ctx *gin.Context, req *models.DeleteRequest) error 
 
 	count, err := s.repo.DeleteMany(ctx.Request.Context(), req.Index, filter)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	if count == 0 {
-		return ErrNoDocumentsDeleted
+		return 0, ErrNoDocumentsDeleted
 	}
 
 	// 删除资产后，检查并清理不再使用的 HttpBody 数据
@@ -130,7 +140,7 @@ func (s *service) DeleteData(ctx *gin.Context, req *models.DeleteRequest) error 
 		go s.cleanupUnusedBodyHashes(bodyHashesToCheck)
 	}
 
-	return nil
+	return count, nil
 }
 
 // AddTag 添加标签

@@ -26,6 +26,7 @@ ALLOW = {
     "listAssetsInput.Filter": "键→值列表，同上",
     "countAssetsInput.Filter": "键→值列表，同上",
     "assetDistributionInput.Filter": "键→值列表，同上",
+    "deleteAssetsBySearchInput.Filter": "键→值列表，语义与 list_assets 一致（null 用「省略该键」表达）",
     # 例子：
     # "fooInput.Raw": "只在内部解码，从未作为 tools/call 入参暴露",
 }

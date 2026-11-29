@@ -198,6 +198,11 @@ var ToolScopes = map[string]string{
 	"delete_asset_scopes": ScopeAssetWrite,
 	"create_icp_task":     ScopeICPWrite,
 	"stop_icp_tasks":      ScopeICPWrite,
+	// 资产删除（2026-11-30 写面闭环审计）：REST /api/assets/common/delete 与
+	// /api/assets/common/delete_by_search 早就有，MCP 只能靠 delete_task(deleteAssets)
+	// 绕道删「某个任务产出的」，历史遗留噪声对一个 agent 来说完全删不掉。
+	"delete_assets":           ScopeAssetWrite,
+	"delete_assets_by_search": ScopeAssetWrite,
 }
 
 // ToolNames 返回登记过的全部工具名（供漂移测试与工具过滤使用）

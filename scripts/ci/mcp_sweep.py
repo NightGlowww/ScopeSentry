@@ -261,6 +261,12 @@ def main():
         ('delete_projects', {'ids': [NOPE]}),
         ('remove_asset_tag', {'asset_type': 'asset', 'id': NOPE, 'tag': 'ci-rt-noop'}),
         ('delete_asset_scopes', {'ids': [NOPE], 'confirm': True}),
+        # 资产删除（2026-11-30 补）：三种拒绝分支都要真的拒 ——
+        # 缺 confirm 不能执行、非法集合名不能当成某个默认集合、不存在的 id 不能假成功
+        ('delete_assets', {'index': 'subdomain', 'ids': [NOPE], 'confirm': False}),
+        ('delete_assets', {'index': 'no_such_index', 'ids': [NOPE], 'confirm': True}),
+        # 空筛选等于清空整个集合：必须显式 confirmAll，否则拒绝
+        ('delete_assets_by_search', {'index': 'subdomain'}),
         ('delete_scan_templates', {'ids': [NOPE]}),
         ('delete_task', {'ids': [NOPE]}),
         # 归属补录：空 ids 与非法 id 必须在入参/服务层被拒（合法但不存在的 id 返回 updated=0 + note，

@@ -28,6 +28,8 @@
 | `create_scheduled_task` | `task:write` | 拒绝分支 / 写往返 | 建 it-mcp-sched（24h/allNode/启用）→ get_scheduled_task 读回 |
 | `delete_asset_groups` | `asset:write` | 拒绝分支 / 写往返 | confirm+dissolve 删除 → 组列表回到 0 |
 | `delete_asset_scopes` | `asset:write` | 拒绝分支 / 写往返 | 删除该地契 → deleted=1，list_asset_scopes total=0；不存在的 id 返回「地契不存在」；缺 confirm 被 schema 直接拒 |
+| `delete_assets` | `asset:write` | 拒绝分支 / 写往返 | 集成用例 TestDeleteAssetsRoundTrip：插 2 条 subdomain → delete_assets(confirm=true) 回 deleted=2 且库里 0 条 → 再删一次幂等回 deleted=0；缺 confirm 在 schema 层被拒、confirm=false 被 RequireConfirm 拒（2026-11-30） |
+| `delete_assets_by_search` | `asset:write` | 拒绝分支 / 写往返 | 同一用例第 4 段：按 search=domain=<marker> 批量删 → deleted>=2、库里 0 条；空筛选不带 confirmAll 返回 isError（不静默清库） |
 | `delete_dictionary` | `asset:write` | 拒绝分支 / 写往返 | 删除字典 → list_dictionaries 查不到（total=0） |
 | `delete_dictionary_entries` | `asset:write` | 拒绝分支 / 写往返 | 删 1 行 → preview 从 3 行变 2 行 |
 | `delete_export_files` | `asset:write` | 拒绝分支 / 写往返 | 删除该文件 → deleted=1/filesRemoved=1/recordsRemoved=1，列表里消失；不存在的文件名现在报「导出文件不存在」（修掉了把入参条数当删除数的假成功） |
@@ -129,9 +131,9 @@
 
 | 维度 | 数量 |
 | --- | --- |
-| 工具总数 | 118 |
+| 工具总数 | 120 |
 | 读路径验证 | 55 |
-| 拒绝分支验证 | 77 |
-| 写往返验证 | 53 |
+| 拒绝分支验证 | 79 |
+| 写往返验证 | 55 |
 | 仅前条件说明 | 0 |
 | 未归类 | 0 |

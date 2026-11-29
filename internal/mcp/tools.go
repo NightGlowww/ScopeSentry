@@ -869,6 +869,15 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, deleteAssetScopes)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "delete_assets",
+		Description: "按 id 删除资产文档（list_assets / search_assets 的反操作），需要 confirm=true。支持 asset / RootDomain / subdomain / UrlScan / app / mp / crawler / DirScanResult / SensitiveResult / SubdomainTakerResult / PageMonitoring / vulnerability / IPAsset；删 vulnerability 会连带清 vulnerabilityDetail，删 asset 会回收不再被引用的响应体。删除前请先确认这些 id 是要清的噪声，不可撤销。",
+	}, deleteAssets)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "delete_assets_by_search",
+		Description: "按筛选条件批量删除资产：复用 list_assets 的 search 表达式 + filter，服务端分批删，返回真实 deleted 条数。空筛选（search 与 filter 都为空）等于清空整个集合，必须显式 confirmAll=true。适合清理某个后缀/某个任务遗留的大批噪声，先 preview_batch_export 或 count_assets 同条件确认范围再删。",
+	}, deleteAssetsBySearch)
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "create_icp_task",
 		Description: createICPTaskToolDesc,
 	}, createICPTask)
@@ -3904,6 +3913,88 @@ func deleteAssetScopes(ctx context.Context, _ *mcp.CallToolRequest, input delete
 		return errorResult("地契不存在: "+strings.Join(ids, ","), nil)
 	}
 	return jsonToolResult(ginH{"ok": true, "deleted": n})
+}
+
+type deleteAssetsInput struct {
+	Index   string   `json:"index" jsonschema:"资产集合，必填；取值同 list_assets 的 asset_type：asset / RootDomain / subdomain / UrlScan / app / mp / crawler / DirScanResult / SensitiveResult / SubdomainTakerResult / PageMonitoring / vulnerability / IPAsset"`
+	IDs     []string `json:"ids" jsonschema:"要删除的文档 id 列表，必填（list_assets 返回的 id 字段，MongoDB ObjectID）"`
+	Confirm bool     `json:"confirm" jsonschema:"破坏性操作，必须传 true 才会执行"`
+}
+
+// deleteAssets 按 id 删资产。
+//
+// 2026-11-30 写面闭环审计：REST 的 /api/assets/common/delete 早就在，MCP 却只能靠
+// delete_task(deleteAssets=true) 绕道删「某个任务产出的那批」。历史遗留噪声（旧任务、
+// 测试域名、被并入子域后残留的 asset）对一个 agent 来说完全删不掉，只能等人去界面点。
+func deleteAssets(ctx context.Context, _ *mcp.CallToolRequest, input deleteAssetsInput) (*mcp.CallToolResult, any, error) {
+	if d.commonService == nil {
+		return errorResult("资产服务未初始化", nil)
+	}
+	if err := mcpguard.RequireConfirm(input.Confirm, "delete_assets"); err != nil {
+		return errorResult("拒绝执行", err)
+	}
+	index, err := normalizeAssetIndex(input.Index)
+	if err != nil {
+		return errorResult(err.Error(), nil)
+	}
+	ids, err := mcpguard.NormalizeBatchIDs("ids", input.IDs, 200)
+	if err != nil {
+		return errorResult("参数不合法", err)
+	}
+	n, err := d.commonService.DeleteDataCount(ginContext(ctx), &models.DeleteRequest{IDs: ids, Index: index})
+	if err != nil {
+		switch {
+		case errors.Is(err, assetCommon.ErrInvalidCollection):
+			return errorResult("不支持的资产集合: "+index, nil)
+		case errors.Is(err, assetCommon.ErrNoValidIDs):
+			return errorResult("ids 里没有合法的 ObjectID", nil)
+		case errors.Is(err, assetCommon.ErrNoDocumentsDeleted):
+			return jsonToolResult(ginH{"ok": true, "index": index, "requested": len(ids), "deleted": 0,
+				"note": "这些 id 都不存在或已被删除（幂等：重复删除不会报错）"})
+		default:
+			return errorResult("删除资产失败", err)
+		}
+	}
+	return jsonToolResult(ginH{"ok": true, "index": index, "requested": len(ids), "deleted": n})
+}
+
+type deleteAssetsBySearchInput struct {
+	Index      string                   `json:"index" jsonschema:"资产集合，必填；取值同 list_assets 的 asset_type"`
+	Search     string                   `json:"search,omitempty" jsonschema:"搜索表达式，语法同 list_assets，例如 domain=example.com"`
+	Filter     map[string][]interface{} `json:"filter,omitempty" jsonschema:"精确过滤，语义同 list_assets 的 filter；与 search 同时给时为 AND"`
+	ConfirmAll bool                     `json:"confirmAll,omitempty" jsonschema:"search 与 filter 都为空等于清空整个集合，这时必须显式传 true"`
+}
+
+// deleteAssetsBySearch 按筛选条件批量删除（REST /api/assets/common/delete_by_search 的等价物）。
+//
+// 存在的理由和 by-id 不同：17 万条噪声靠一页页选 id 删不掉。
+// 这里不做「先数一遍再删」的两段式——条件与 count_assets 共用同一套解析，
+// 调用方要确认范围就先调 count_assets。
+func deleteAssetsBySearch(ctx context.Context, _ *mcp.CallToolRequest, input deleteAssetsBySearchInput) (*mcp.CallToolResult, any, error) {
+	if d.commonService == nil {
+		return errorResult("资产服务未初始化", nil)
+	}
+	index, err := normalizeAssetIndex(input.Index)
+	if err != nil {
+		return errorResult(err.Error(), nil)
+	}
+	deleted, err := d.commonService.DeleteBySearch(ginContext(ctx), &models.DeleteBySearchRequest{
+		Index:      index,
+		Search:     input.Search,
+		Filter:     input.Filter,
+		ConfirmAll: input.ConfirmAll,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, assetCommon.ErrInvalidCollection):
+			return errorResult("不支持的资产集合: "+index, nil)
+		case errors.Is(err, assetCommon.ErrNeedConfirmAll):
+			return errorResult("search 与 filter 都为空等于清空整个集合；确认要删就传 confirmAll=true", nil)
+		default:
+			return errorResult("按条件删除资产失败", err)
+		}
+	}
+	return jsonToolResult(ginH{"ok": true, "index": index, "search": input.Search, "deleted": deleted})
 }
 func createAssetScope(ctx context.Context, _ *mcp.CallToolRequest, input createAssetScopeInput) (*mcp.CallToolResult, any, error) {
 	if d.assetGroupService == nil {
