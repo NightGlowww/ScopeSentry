@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""MCP 读工具返回体积预算门禁。
+
+背景（2026-11-30 实测，pageSize=200）：
+  list_assets(IPAsset) 689 KB · list_assets(asset) 319 KB · list_tasks 208 KB · UrlScan 88 KB
+Agent 一次调用就能吃满上下文。服务端已加 jsonToolResultSlim（128 KB 预算：先截长字符串，再按需裁列表，
+并标注 truncated），这个脚本负责证明它真的生效，以及以后不被人悄悄回退。
+
+用法：SS_BASE=... SS_MCP_KEY=... python3 scripts/ci/mcp_response_budget.py
+"""
+import json, os, sys, urllib.request
+
+BUDGET = 200 * 1024  # 服务端 128 KB 预算 + JSON 外壳/元信息余量
+
+
+def call(base, key, name, args):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": name, "arguments": args}}).encode()
+    req = urllib.request.Request(base + "/mcp", data=body, method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Accept", "application/json, text/event-stream")
+    req.add_header("X-API-Key", key)
+    raw = urllib.request.urlopen(req, timeout=180).read().decode()
+    if raw.lstrip().startswith(("data:", "event:")):
+        parts = [l[5:].strip() for l in raw.splitlines() if l.startswith("data:")]
+        raw = parts[-1] if parts else raw
+    d = json.loads(raw)
+    return "".join(c.get("text", "") for c in (d.get("result") or {}).get("content") or []), bool((d.get("result") or {}).get("isError"))
+
+
+CASES = [
+    ("list_assets(asset)", "list_assets", {"asset_type": "asset", "pageIndex": 1, "pageSize": 200}),
+    ("list_assets(IPAsset)", "list_assets", {"asset_type": "IPAsset", "pageIndex": 1, "pageSize": 200}),
+    ("list_assets(UrlScan)", "list_assets", {"asset_type": "UrlScan", "pageIndex": 1, "pageSize": 200}),
+    ("list_assets(subdomain)", "list_assets", {"asset_type": "subdomain", "pageIndex": 1, "pageSize": 200}),
+    ("list_tasks", "list_tasks", {"pageIndex": 1, "pageSize": 200}),
+    ("list_sensitive_rules", "list_sensitive_rules", {"pageIndex": 1, "pageSize": 200}),
+]
+
+
+def main():
+    base = os.environ.get("SS_BASE", "").rstrip("/")
+    key = os.environ.get("SS_MCP_KEY", "")
+    if not base or not key:
+        print("需要 SS_BASE 与 SS_MCP_KEY")
+        print("MCP_RESPONSE_BUDGET=FAIL")
+        return 1
+    worst = ("", 0)
+    bad = []
+    for label, tool, args in CASES:
+        try:
+            text, is_err = call(base, key, tool, args)
+        except Exception as ex:
+            bad.append((label, -1, "调用失败: %s" % str(ex)[:80]))
+            continue
+        size = len(text.encode("utf-8"))
+        if size > worst[1]:
+            worst = (label, size)
+        if is_err:
+            bad.append((label, size, "工具报错"))
+        elif size > BUDGET:
+            bad.append((label, size, "超过 %d KB 预算" % (BUDGET // 1024)))
+    if bad:
+        for label, size, why in bad:
+            print("  ! %-26s %8d bytes  %s" % (label, size, why))
+        print("MCP_RESPONSE_BUDGET=FAIL")
+        return 1
+    print("最大返回 %d bytes（%s），预算 %d bytes" % (worst[1], worst[0], BUDGET))
+    print("MCP_RESPONSE_BUDGET=PASS (%d 个读工具)" % len(CASES))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

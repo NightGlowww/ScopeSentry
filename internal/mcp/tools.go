@@ -1033,7 +1033,7 @@ func listTasks(ctx context.Context, _ *mcp.CallToolRequest, input listTasksInput
 	if err != nil {
 		return errorResult("获取任务列表失败", err)
 	}
-	return jsonToolResult(ginH{"list": tasks, "total": total})
+	return jsonToolResultSlim(ginH{"list": tasks, "total": total})
 }
 
 type getTaskInput struct {
@@ -1203,7 +1203,7 @@ func applyScanPolicy(ctx context.Context, _ *mcp.CallToolRequest, input applySca
 	if res == nil {
 		return errorResult("策略不存在", nil)
 	}
-	return jsonToolResult(res)
+	return jsonToolResultSlim(res)
 }
 
 func getStorageReport(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
@@ -1788,7 +1788,7 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 		out["note"] = "按 IP 分页后按 IP×端口×服务展开，list 行数通常大于 pageSize；total 是 IP 数"
 	}
 	aliasAssetRowFields(out)
-	return jsonToolResult(out)
+	return jsonToolResultSlim(out)
 }
 
 // aliasAssetRowFields 给资产行补上「滤镜键同名」的别名字段。
@@ -2480,7 +2480,7 @@ func listScanPolicies(ctx context.Context, _ *mcp.CallToolRequest, input listSca
 	if err != nil {
 		return errorResult("获取扫描策略失败", err)
 	}
-	return jsonToolResult(ginH{"list": list, "total": total})
+	return jsonToolResultSlim(ginH{"list": list, "total": total})
 }
 
 type createScanPolicyInput struct {

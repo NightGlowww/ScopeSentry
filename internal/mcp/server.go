@@ -21,6 +21,136 @@ func newServer(allowedTools map[string]bool) *mcp.Server {
 	return server
 }
 
+// MCP 返回体积预算。
+//
+// 为什么需要（2026-11-30 实测，pageSize=200）：
+//
+//	list_assets(asset_type="IPAsset")  689 KB
+//	list_assets(asset_type="asset")    319 KB
+//	list_tasks                         208 KB
+//
+// Agent 一次调用就能把上下文吃满，而它真正要的通常只是 host/port/title 这类短字段。
+const (
+	mcpResultByteBudget = 128 << 10 // 128 KB
+	mcpSlimStringRunes  = 512
+)
+
+// jsonToolResultSlim 在 jsonToolResult 之上加一层「按预算瘦身」，只给列表类工具用：
+//
+//  1. 未超预算：原样返回（绝大多数调用走这条，形状不变）；
+//  2. 超预算：先把超过 512 字符的字符串截断（保留前缀 + 原文长度提示），再序列化；
+//  3. 仍超预算：把最大的列表按一半反复砍，直到进预算，并在顶层标注 truncated 与后续取全量的办法。
+//
+// 绝不返回半截 JSON：每一步都是「重新 marshal 完整结构」，只是内容变短。
+func jsonToolResultSlim(v any) (*mcp.CallToolResult, any, error) {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	rslim := func(payload []byte) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(payload)}}}, nil, nil
+	}
+	if len(data) <= mcpResultByteBudget {
+		return rslim(data)
+	}
+
+	var generic any
+	if err := json.Unmarshal(data, &generic); err != nil {
+		return rslim(data)
+	}
+	slimLongStrings(generic, mcpSlimStringRunes)
+
+	// 把最大的列表反复砍半，直到进预算。
+	for i := 0; i < 12; i++ {
+		encoded, merr := json.MarshalIndent(generic, "", "  ")
+		if merr != nil {
+			return rslim(data)
+		}
+		if len(encoded) <= mcpResultByteBudget {
+			if m, ok := generic.(map[string]any); ok {
+				m["truncated"] = true
+				m["truncatedReason"] = "响应超过 128 KB 预算：长字符串已截断到 512 字符，列表已按需裁短"
+				m["truncatedHint"] = "需要完整字段用 get_asset_detail / get_task；需要更多行请缩小 pageSize 或加筛选条件"
+				if final, err2 := json.MarshalIndent(generic, "", "  "); err2 == nil {
+					return rslim(final)
+				}
+			}
+			return rslim(encoded)
+		}
+		if !shrinkBiggestList(generic) {
+			return rslim(encoded)
+		}
+	}
+	final, ferr := json.MarshalIndent(generic, "", "  ")
+	if ferr != nil {
+		return rslim(data)
+	}
+	return rslim(final)
+}
+
+// slimLongStrings 递归截断超长字符串，保留前缀与原文长度，调用方能看出「这里被裁了」。
+func slimLongStrings(v any, maxRunes int) {
+	switch node := v.(type) {
+	case map[string]any:
+		for k, val := range node {
+			if s, ok := val.(string); ok {
+				runes := []rune(s)
+				if len(runes) > maxRunes {
+					node[k] = string(runes[:maxRunes]) + fmt.Sprintf("…(已截断，原文 %d 字符)", len(runes))
+				}
+				continue
+			}
+			slimLongStrings(val, maxRunes)
+		}
+	case []any:
+		for _, val := range node {
+			if s, ok := val.(string); ok {
+				_ = s
+				continue
+			}
+			slimLongStrings(val, maxRunes)
+		}
+	}
+}
+
+// shrinkBiggestList 找到结构里最长的列表并砍掉一半（必须通过父容器重新赋值，
+// 直接给元素置 nil 不会改变 len，预算永远降不下来）。返回是否真的砍了。
+func shrinkBiggestList(v any) bool {
+	var bestLen int
+	var bestApply func() bool
+	var walk func(any)
+	walk = func(node any) {
+		switch n := node.(type) {
+		case map[string]any:
+			for k, val := range n {
+				if arr, ok := val.([]any); ok {
+					key := k
+					if len(arr) > bestLen {
+						bestLen = len(arr)
+						bestApply = func() bool {
+							if len(arr) < 2 {
+								return false
+							}
+							n[key] = arr[:len(arr)/2]
+							return true
+						}
+					}
+				}
+				walk(val)
+			}
+		case []any:
+			for _, val := range n {
+				walk(val)
+			}
+		}
+	}
+	walk(v)
+	if bestApply == nil {
+		return false
+	}
+	return bestApply()
+}
+
 func jsonToolResult(v any) (*mcp.CallToolResult, any, error) {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
