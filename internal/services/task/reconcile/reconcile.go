@@ -165,13 +165,17 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 	}
 	demotedOrphan = int(res.ModifiedCount)
 
-	// 关键：清掉被回退任务的进度临时键。
-	// TaskProgress 看到 TaskInfo:tmp:<id> 存在就认为「节点在写进度」，把待开始的任务翻成运行中——
-	// 这正是「33 个运行中、实际 1 个在跑」反复复发的真正来源（2026-11-25 定位）。
-	for id := range queued {
-		if _, running := current[id]; running {
-			continue
-		}
+	// 清掉进度临时键，但只清「本轮判定为孤儿」的那些 —— 不能清排队的。
+	//
+	// 历史（2026-11-25）：TaskProgress 看到 TaskInfo:tmp:<id> 存在就把待开始的任务翻成运行中，
+	// 于是「33 个运行中、实际 1 个在跑」。当时的修法是「凡在队列里又不在跑，就删进度键」。
+	// 但这把真实进度也删了：任务在两个 worker 之间排队时（队列里、暂时不在跑），
+	// 每次 reconcile 都把它的 TaskInfo:tmp 抹掉，进度永远停在最后一次算出的数字上，
+	// 再也到不了 100%（2026-11-29 实测：两个任务 taskNum=1、tmp 键 exist=0、进度卡在 80/90，
+	// 载荷还在队列里 → 被反复 begin→end→begin）。
+	//
+	// 正确口径：进度键是「干过多少活」的事实记录，只有判定没人会再接着跑（孤儿/终态）时才清。
+	for _, id := range orphanIDs {
 		_ = redisc.Client.Del(ctx, "TaskInfo:tmp:"+id.Hex(), "TaskInfo:time:"+id.Hex()).Err()
 	}
 
