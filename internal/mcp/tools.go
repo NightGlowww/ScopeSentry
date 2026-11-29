@@ -2406,18 +2406,24 @@ func addPoc(ctx context.Context, _ *mcp.CallToolRequest, input addPocInput) (*mc
 	}
 	id, err := d.pocService.AddPoc(ctx, &models.PocAddRequest{Content: content})
 	if err != nil {
-		if strings.Contains(err.Error(), "already exists") {
+		switch {
+		case strings.Contains(err.Error(), "already exists"):
 			return errorResult("同 id 的模板已存在；改内容请用 update_poc(id, template)", nil)
+		case strings.Contains(err.Error(), "failed to unmarshal poc template"):
+			// 服务层把 yaml 的原始报错直接冒上来了（"...into models.PocTemplate"），
+			// 对调用方没有可用信息；说清楚要什么形状才能改对。
+			return errorResult("模板 YAML 解析失败：需要 nuclei 模板结构（顶层 id，以及 info.name / info.severity 等）", err)
+		default:
+			return errorResult("新增模板失败", err)
 		}
-		return errorResult("新增模板失败", err)
 	}
 	// 读回校验：nuclei 模板缺 id 就是一条永远扫不起来的死记录。
 	// REST 的 AddPoc 不做这个校验（界面粘错就粘错了），MCP 这边必须自己兜住 ——
 	// 一个 agent 批量灌模板时，脏数据比一条报错贵得多。
 	detail, derr := d.pocService.GetPocDetail(ginContext(ctx), &models.PocDetailRequest{ID: id})
-	if derr != nil || detail == nil || strings.TrimSpace(detail.TemplateId) == "" {
+	if derr != nil || detail == nil || strings.TrimSpace(detail.TemplateId) == "" || strings.TrimSpace(detail.Name) == "" {
 		_, _ = d.pocService.DeletePoc(ginContext(ctx), &models.PocDeleteRequest{IDs: []string{id}})
-		return errorResult("模板缺少 id 字段（nuclei 模板必须有 id 与 info.name），已回滚，未写入", nil)
+		return errorResult("模板缺少 id 或 info.name（nuclei 模板两者都必须有，否则扫不起来也看不懂），已回滚，未写入", nil)
 	}
 	return jsonToolResult(ginH{"ok": true, "id": id, "templateId": detail.TemplateId, "name": detail.Name, "level": detail.Level})
 }

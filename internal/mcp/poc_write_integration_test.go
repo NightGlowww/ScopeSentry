@@ -50,6 +50,14 @@ func TestPocWriteRoundTrip(t *testing.T) {
 		t.Fatalf("缺 id 的模板没回滚干净（剩 %d 条, err=%v）", n, err)
 	}
 
+	// 只有 id 没有 info.name 的模板：同样回滚（列表里会出现一条没名字、看不懂的记录）
+	if !deleteCallIsError(t, cs, "add_poc", map[string]any{"template": "id: " + tplID + "-noname\n"}) {
+		t.Fatal("缺 info.name 的模板必须被拒")
+	}
+	if n, err := col.CountDocuments(context.Background(), bson.M{"id": tplID + "-noname"}); err != nil || n != 0 {
+		t.Fatalf("缺 info.name 的模板没回滚干净（剩 %d 条, err=%v）", n, err)
+	}
+
 	// update_poc 全量替换，回读 name/level 作为生效证据
 	second := "id: " + tplID + "\ninfo:\n  name: it-poc-updated\n  severity: high\n  tags: it\n"
 	upOut := callJSON(t, cs, "update_poc", map[string]any{"id": pocID, "template": second})
