@@ -76,6 +76,9 @@ func dnsLookup(ctx context.Context, host string) ([]string, error) {
 func (s *wildcardService) Sweep(ctx context.Context, minCount, rootLimit int64, concurrency int) (WildcardReport, error) {
 	started := time.Now()
 	rep := WildcardReport{MinCount: minCount, RootLimit: rootLimit, Samples: make([]string, 0, 10)}
+	// 打标条数只信「前后差」：UpdateMany 的 MatchedCount 按簇累加会把同一条主机重复计，
+	// 2026-11-29 首跑就报出 1,067,309 这种大于全表条数的数字。
+	tagBefore, _ := s.repo.CountTag(ctx, WildcardTag)
 	roots, err := s.repo.DistinctRootDomains(ctx, minCount, rootLimit)
 	if err != nil {
 		return rep, err
@@ -146,6 +149,9 @@ func (s *wildcardService) Sweep(ctx context.Context, minCount, rootLimit int64, 
 	}
 	if total, cerr := s.repo.CountTag(ctx, WildcardTag); cerr == nil {
 		rep.TotalTagged = total
+		if total > tagBefore {
+			rep.ClusterHosts = total - tagBefore // 本轮净新增（含 DNS 与簇两路）
+		}
 	}
 	rep.DurationMS = time.Since(started).Milliseconds()
 	return rep, nil
