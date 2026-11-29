@@ -926,3 +926,39 @@ classify 误判：asset_distribution / intel_for_assets —— 名字不含 list
 ```
 
 这一类都能在**不碰生产扫描**的前提下补齐：导出先造一个小文件再删；github/ICP 任务用 `.invalid` 目标造种子。
+## 导出与重跑：两个假成功被顺手修掉（2026-11-30）
+
+### `delete_export_files` 把入参条数当删除数
+
+实测删一个**不存在**的文件：
+
+```
+改前：{"ok": true, "deleted": 1, "filesRemoved": 0, "recordsRemoved": 0, "missingFiles": [...]}
+改后：{"_tool_error": "导出文件不存在: ci-rt-does-not-exist.xlsx"}
+```
+
+`deleted` 原来回显 `len(names)`，运维脚本据此判断「已清理」会完全误判。现在只报真的删掉的数量
+（文件或记录任一命中即算），一个都没删掉就报「导出文件不存在」。正常删除不受影响：
+
+```
+create_export_task(index=subdomain, fields=[host], quantity=5) → 4fec3d71….xlsx
+delete_export_files([该文件]) → deleted=1 / filesRemoved=1 / recordsRemoved=1，列表里消失
+```
+
+顺带发现 `create_export_task` 的 `fileType` 只收 `xlsx`/`json`，传 `csv` 会被明确拒绝——这是**正确**的校验，
+不是 bug（早先文档里写过 CSV 导出，实际入口是多工作表 xlsx）。
+
+### `retest_task` 的语义与直觉不同
+
+```
+retest → {"retestedFrom": "<原任务 id>"}，任务状态回到 1
+Mongo 里并没有派生新任务（复核 name=/ci-rt/ 计数 0），服务端是 CreateTaskScan(..., false) 重新投递同一个任务
+```
+
+所以它的名字容易让人以为「复制一份再跑」。回执只有 `retestedFrom` 也不够——至少该说明「原任务已重新投递」。
+已记录在案，未改文案（等下一轮统一口径时处理）。
+
+登记后：**写往返 45 · 拒绝分支 68 · 未归类 0**，`MCP_CLOSURE=PASS`、`VERIFY_ALL=PASS`。
+
+剩余未覆盖（github/icp 类）目前**没有种子数据**：`list_github_tasks` 无记录、`list_icp_tasks` total=0，
+需要在下次真跑采集任务后再补；不造假的 github 任务，避免污染采集结果表。
