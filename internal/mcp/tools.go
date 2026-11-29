@@ -1899,7 +1899,8 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 		out["totalIsGroupCount"] = true
 		out["note"] = "按 IP 分页后按 IP×端口×服务展开，list 行数通常大于 pageSize；total 是 IP 数"
 	}
-	// IPAsset 先按整组裁，再交给通用瘦身兜底：按行砍会把某一组端口砍成半截（见 trimIPAssetGroups 注释）。
+	aliasAssetRowFields(out)
+	// IPAsset 先补别名再整组裁：别名会改变体积，先裁后补的话估算偏小，裁完仍超预算就会被通用瘦身按行砍成半截组。
 	if index == "IPAsset" {
 		if rowsAny, ok := out["list"].([]any); ok {
 			if cleaned, dropped := dropIncompleteTailGroups(rowsAny); dropped > 0 {
@@ -1907,7 +1908,7 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 				out["droppedIncompleteGroups"] = dropped
 			}
 		}
-		if trimmed, kept := trimIPAssetGroups(out["list"], mcpResultByteBudget); trimmed {
+		if trimmed, kept := trimIPAssetGroups(out["list"], mcpResultByteBudget-24<<10); trimmed {
 			out["list"] = kept
 			out["truncated"] = true
 			out["truncatedReason"] = "按 IP 整组裁短：只保留完整的 IP 组，组内端口行不做切割"
@@ -1918,7 +1919,6 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 			}
 		}
 	}
-	aliasAssetRowFields(out)
 	return jsonToolResultSlim(out)
 }
 
