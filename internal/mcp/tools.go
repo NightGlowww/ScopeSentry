@@ -1729,196 +1729,11 @@ func countAssets(ctx context.Context, _ *mcp.CallToolRequest, input countAssetsI
 	return jsonToolResult(ginH{"total": total})
 }
 
-// dropIncompleteTailGroups 去掉结尾那个「行数少于 ipRowSpan」的 IP 组。
-//
-// 为什么会有这种组：REST 层按行数截页时，最后一个 IP 的端口行可能只带了一半，
-// 但 ipRowSpan 仍是整组的端口数（2026-11-30 实测 207.241.180.173：span=198、实际 174 行）。
-// 这种组留在结果里，调用方会以为这个 IP 只有 174 个端口。整组丢掉比给半截数据更诚实，
-// 丢掉的数量如实报在 droppedIncompleteGroups。
-func dropIncompleteTailGroups(rows []any) ([]any, int) {
-	if len(rows) == 0 {
-		return rows, 0
-	}
-	dropped := 0
-	for len(rows) > 0 {
-		last := rows[len(rows)-1]
-		m, ok := last.(map[string]any)
-		if !ok {
-			break
-		}
-		ip, _ := m["ip"].(string)
-		start := len(rows) - 1
-		for start > 0 {
-			prev, ok := rows[start-1].(map[string]any)
-			if !ok {
-				break
-			}
-			pIP, _ := prev["ip"].(string)
-			if pIP != ip {
-				break
-			}
-			start--
-		}
-		span := 0
-		if v, ok := m["ipRowSpan"].(float64); ok {
-			span = int(v)
-		}
-		switch v := m["ipRowSpan"].(type) {
-		case int:
-			span = v
-		}
-		if span <= 0 || span == len(rows)-start {
-			break
-		}
-		rows = rows[:start]
-		dropped++
-	}
-	return rows, dropped
-}
+// mcpIPAssetMaxPageSize IPAsset 单页 IP 数上限。
+// 它按 IP 分页、按 IP×端口×服务 展开，20 个 IP 就可能 195 行 / 99 KB，
+// 再放开只会把调用方上下文撑爆（2026-11-30 实测 pageSize=200 时 689 KB）。
+const mcpIPAssetMaxPageSize = 20
 
-// trimIPAssetGroups 按「整组」裁 IPAsset 的展开行。
-//
-// 为什么不能交给通用瘦身：IPAsset 的 list 是 IP×端口×服务 展开后的扁平行，
-// 按行砍会把某一组的端口行砍成半截——ipRowSpan 写着 12、实际只剩 5 行，
-// 调用方会以为这个 IP 就这几个端口（2026-11-30 实测 pageSize=50 正好是这个形状）。
-// 这里按 ip 连续分组，一组要么整组留下、要么整组丢掉，并返回裁掉过没有。
-func trimIPAssetGroups(list any, budget int) (bool, []any) {
-	rows, ok := list.([]any)
-	if !ok || len(rows) == 0 {
-		return false, nil
-	}
-	type group struct {
-		ip   string
-		rows []any
-		size int
-	}
-	groups := make([]group, 0, 64)
-	for _, r := range rows {
-		m, ok := r.(map[string]any)
-		if !ok {
-			return false, nil
-		}
-		ip, _ := m["ip"].(string)
-		b, err := json.Marshal(r)
-		if err != nil {
-			return false, nil
-		}
-		if len(groups) == 0 || groups[len(groups)-1].ip != ip {
-			groups = append(groups, group{ip: ip})
-		}
-		g := &groups[len(groups)-1]
-		g.rows = append(g.rows, r)
-		g.size += len(b)
-	}
-	// 预留外壳与元信息的空间，避免「刚好超一点又被通用瘦身砍一次」
-	limit := budget - 8<<10
-	kept := make([]any, 0, len(rows))
-	used := 0
-	dropped := false
-	for _, g := range groups {
-		if used+g.size > limit && len(kept) > 0 {
-			dropped = true
-			break
-		}
-		kept = append(kept, g.rows...)
-		used += g.size
-	}
-	if !dropped {
-		return false, nil
-	}
-	return true, kept
-}
-
-// countIPs 数一串 IPAsset 行里出现了多少个不同的 ip（顺带用于回执）。
-func countIPs(rows []any) int {
-	seen := map[string]struct{}{}
-	for _, r := range rows {
-		if m, ok := r.(map[string]any); ok {
-			if ip, _ := m["ip"].(string); ip != "" {
-				seen[ip] = struct{}{}
-			}
-		}
-	}
-	return len(seen)
-}
-
-// trimIPAsset 按「整个 IP」裁 IPAsset 的展开行。
-//
-// 关键事实（2026-11-30 实测）：IPAsset 的 list 是 IP×端口×服务 展开的扁平行，
-// 同一个 IP 的行不保证连续，ipRowSpan 是该 IP 在整个页里的总行数。所以：
-//   - 按行砍会留下「span 写着 39、实际 10 行」的半截组，调用方会当成这个 IP 只有 10 个端口；
-//   - 按连续段砍同样不可靠（段不等于 IP）。
-//
-// 这里统一按 IP 统计：算出每个 IP 的行数与字节数，按首次出现顺序整组保留到预算为止，
-// 再过滤出这些 IP 的行；行数与 ipRowSpan 对不上的 IP 整组丢掉并计数。
-func trimIPAsset(rows []any, budget int) ([]any, int, bool) {
-	if len(rows) == 0 {
-		return rows, 0, false
-	}
-	type stat struct {
-		rows []any
-		size int
-		span int
-	}
-	stats := map[string]*stat{}
-	order := make([]string, 0, 32)
-	for _, r := range rows {
-		m, ok := r.(map[string]any)
-		if !ok {
-			return rows, 0, false
-		}
-		ip, _ := m["ip"].(string)
-		if ip == "" {
-			return rows, 0, false
-		}
-		st, seen := stats[ip]
-		if !seen {
-			st = &stat{}
-			stats[ip] = st
-			order = append(order, ip)
-			if v, ok := m["ipRowSpan"].(float64); ok {
-				st.span = int(v)
-			}
-		}
-		b, err := json.Marshal(r)
-		if err != nil {
-			return rows, 0, false
-		}
-		st.rows = append(st.rows, r)
-		st.size += len(b)
-	}
-
-	keep := map[string]bool{}
-	used := 0
-	dropped := 0
-	truncated := false
-	for _, ip := range order {
-		st := stats[ip]
-		if st.span > 0 && st.span != len(st.rows) {
-			// 半截组：上游按行截页留下的残组，整组丢掉，别让调用方当真
-			dropped++
-			continue
-		}
-		if used+st.size > budget && len(keep) > 0 {
-			truncated = true
-			continue
-		}
-		keep[ip] = true
-		used += st.size
-	}
-	if !truncated && dropped == 0 {
-		return rows, 0, false
-	}
-	out := make([]any, 0, len(rows))
-	for _, r := range rows {
-		m, _ := r.(map[string]any)
-		ip, _ := m["ip"].(string)
-		if keep[ip] {
-			out = append(out, r)
-		}
-	}
-	return out, dropped, truncated
-}
 func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInput) (*mcp.CallToolResult, any, error) {
 	index, err := normalizeAssetIndex(input.AssetType)
 	if err != nil {
@@ -1926,6 +1741,15 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 	}
 	capped := input.PageSize > mcpMaxPageSize
 	capPageSize(&input.PageIndex, &input.PageSize)
+	// IPAsset 的 pageSize 数的是 IP，一个 IP 会展开成几十上百条端口行（实测 20 个 IP 就 195 行 / 99 KB），
+	// 所以这里单独把 IP 数收敛到 20：再大返回的展开行会有几百 KB，调用方还得自己再筛一遍。
+	// 曾试过按 IP 整组裁剪输出，但 ipRowSpan 不是稳定不变量（同一 IP 在不同页里从 8 变到 1814），
+	// 裁出来会自相矛盾，因此改成「入口收敛 + 不裁输出」（2026-11-30）。
+	ipCapped := false
+	if index == "IPAsset" && input.PageSize > mcpIPAssetMaxPageSize {
+		input.PageSize = mcpIPAssetMaxPageSize
+		ipCapped = true
+	}
 
 	query := models.SearchRequest{
 		PageIndex:        input.PageIndex,
@@ -1976,26 +1800,12 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 		out["groupBy"] = "ip"
 		out["totalIsGroupCount"] = true
 		out["note"] = "按 IP 分页后按 IP×端口×服务展开，list 行数通常大于 pageSize；total 是 IP 数"
-	}
-	aliasAssetRowFields(out)
-	// IPAsset 按「整个 IP」裁：同一 IP 的行不保证连续，按行砍会留下半截端口清单。
-	// 先补别名再裁，否则体积估算少了别名字段，裁完仍超预算会被通用瘦身按行砍。
-	if index == "IPAsset" {
-		if rowsAny, ok := out["list"].([]any); ok {
-			if kept, dropped, truncated := trimIPAsset(rowsAny, mcpResultByteBudget-24<<10); truncated || dropped > 0 {
-				out["list"] = kept
-				if truncated {
-					out["truncated"] = true
-					out["truncatedReason"] = "按整个 IP 裁短：只保留完整的 IP（同一 IP 的端口行不做切割）"
-					out["truncatedHint"] = "需要更多 IP 请缩小 pageSize 或加 filter；单个 IP 的全量端口用 get_asset_profile"
-					out["returnedIps"] = countIPs(kept)
-				}
-				if dropped > 0 {
-					out["droppedIncompleteGroups"] = dropped
-				}
-			}
+		if ipCapped {
+			out["pageSizeCapped"] = mcpIPAssetMaxPageSize
+			out["note"] = out["note"].(string) + "；pageSize 已按 IP 数收敛到 20，需要更多请用 filter 精确筛选"
 		}
 	}
+	aliasAssetRowFields(out)
 	return jsonToolResultSlim(out)
 }
 
