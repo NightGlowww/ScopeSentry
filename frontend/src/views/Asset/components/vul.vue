@@ -219,7 +219,8 @@ const crudSchemas = reactive<CrudSchema[]>([
   {
     field: 'status',
     label: t('common.state'),
-    minWidth: 100,
+    // 100px 时下拉里的「已确认 / 已忽略」被截成「Co…」——状态是这个表最常点的一列，不能省这一格
+    minWidth: 130,
     columnKey: 'status',
     formatter: (row: Recordable, __: TableColumn, _: number) => {
       if (row.status == null) {
@@ -245,7 +246,7 @@ const crudSchemas = reactive<CrudSchema[]>([
           modelValue={row.status}
           class="colored-select"
           popper-class="colored-select-popper"
-          style={{ '--select-text-color': selectedColor }}
+          style={{ width: '100%', '--select-text-color': selectedColor }}
           onUpdate:modelValue={async (newValue) => {
             try {
               row.status = newValue
@@ -279,7 +280,7 @@ const crudSchemas = reactive<CrudSchema[]>([
     // 这两个字段以前只写库、接口不返，界面上只能看到 status=5，看不出是谁定的。
     field: 'statusSource',
     label: t('common.confirmSource'),
-    width: 120,
+    width: 110,
     formatter: (row: Recordable) => {
       const src = String(row.statusSource || '')
       const by = String(row.confirmedBy || '')
@@ -425,6 +426,8 @@ const crudSchemas = reactive<CrudSchema[]>([
   {
     field: 'action',
     label: t('tableDemo.action'),
+    // 三个按钮（详情/POC/LLM）不定宽时会挤成两行，右侧还被横滚吃掉一截
+    width: 230,
     formatter: (row, __: TableColumn, _: number) => {
       return (
         <>

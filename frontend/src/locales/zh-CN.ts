@@ -47,7 +47,7 @@ export default {
     confirmed: '确认',
     confirmSource: '确认来路',
     confirmedByHuman: '人工确认',
-    confirmedByAuto: '自动确认',
+    confirmedByAuto: '自动',
     processed: '已处理',
     cleanLog: '清除日志',
     cleanAllLog: '清空所有插件日志',

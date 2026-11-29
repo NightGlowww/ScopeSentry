@@ -43,6 +43,7 @@
 | `export_task_workbook` | `asset:write` | 拒绝分支 | 会生成 Excel 文件；只验非法入参 |
 | `get_asset_detail` | `asset:read` | 读 / 拒绝分支 |  |
 | `get_asset_profile` | `asset:read` | 读 |  |
+| `get_config_check` | `system:read` | 读 |  |
 | `get_console_info` | `asset:read` | 读 |  |
 | `get_dashboard_stats` | `asset:read` | 读 |  |
 | `get_enterprise_profile` | `asset:read` | 读 |  |
@@ -50,6 +51,7 @@
 | `get_node_logs` | `node:read` | 读 |  |
 | `get_poc` | `asset:read` | 读 / 拒绝分支 |  |
 | `get_project` | `project:read` | 读 / 拒绝分支 |  |
+| `get_quality_report` | `system:read` | 读 |  |
 | `get_scan_policy` | `task:read` | 读 / 拒绝分支 |  |
 | `get_scan_template` | `template:read` | 读 / 拒绝分支 |  |
 | `get_scheduled_task` | `task:read` | 读 / 拒绝分支 |  |
@@ -119,8 +121,8 @@
 
 | 维度 | 数量 |
 | --- | --- |
-| 工具总数 | 108 |
-| 读路径验证 | 51 |
+| 工具总数 | 110 |
+| 读路径验证 | 53 |
 | 拒绝分支验证 | 70 |
 | 写往返验证 | 51 |
 | 仅前条件说明 | 0 |

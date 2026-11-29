@@ -47,7 +47,7 @@ export default {
     confirmed: 'Confirmed',
     confirmSource: 'Confirmed by',
     confirmedByHuman: 'Human',
-    confirmedByAuto: 'Automatic',
+    confirmedByAuto: 'Auto',
     processed: 'Processed',
     cleanLog: 'Clear Logs',
     cleanAllLog: 'Clean All Plugin Logs',

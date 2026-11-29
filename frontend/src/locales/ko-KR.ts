@@ -47,7 +47,7 @@ export default {
     confirmed: '확인됨',
     confirmSource: '확인 경로',
     confirmedByHuman: '수동 확인',
-    confirmedByAuto: '자동 확인',
+    confirmedByAuto: '자동',
     processed: '처리 완료',
     cleanLog: '로그 지우기',
     cleanAllLog: '모든 플러그인 로그 지우기',
