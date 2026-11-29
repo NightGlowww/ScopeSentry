@@ -394,35 +394,66 @@ func expandNestedFilter(filter bson.M) bson.M {
 	return expanded
 }
 
+// maxRowsPerIP 单个 IP 在列表里最多展开多少条「端口×服务」行。
+//
+// 为什么要限：IPAsset 是按 IP 分页、按 IP×端口×服务 展开的视图，单个 IP 可能有几百个端口
+// （2026-11-30 实测 194.156.202.140 有 876 个端口 → 展开 1814 行），一页只要撞上一个这样的 IP，
+// 表格就要渲染上千行、接口返回几百 KB，而调用方真正要看的通常只是前几十个端口。
+// 完整端口列表走单 IP 详情（get_asset_profile / 详情接口），列表只保证「前 200 行 + 明确标注」。
+const maxRowsPerIP = 200
+
 func flattenIPAssets(assets []models.IPAsset) []models.IPAssetFlat {
 	var rows []models.IPAssetFlat
 
 	for _, asset := range assets {
 		id := asset.ID.Hex()
-		totalRows := 0
-		for _, port := range asset.Ports {
-			serverCount := len(port.Server)
-			if serverCount == 0 {
-				serverCount = 1
-			}
-			totalRows += serverCount
-		}
-		if totalRows == 0 {
-			totalRows = 1
-		}
 
 		if len(asset.Ports) == 0 {
 			rows = append(rows, models.IPAssetFlat{
 				IP:          asset.IP,
-				IPRowSpan:   totalRows,
+				IPRowSpan:   1,
 				PortRowSpan: 1,
 				Time:        asset.Time,
 			})
 			continue
 		}
 
-		ipRowAssigned := false
+		// 先按「整端口」挑到行数上限：端口组被切开的话，portRowSpan 会和实际行数对不上，
+		// 前端合并单元格就会错位。所以宁可少一个端口，也不切半个端口。
+		kept := make([]models.IPPorts, 0, len(asset.Ports))
+		keptRows := 0
+		totalRows := 0
 		for _, port := range asset.Ports {
+			portRows := len(port.Server)
+			if portRows == 0 {
+				portRows = 1
+			}
+			totalRows += portRows
+			if keptRows+portRows > maxRowsPerIP {
+				continue
+			}
+			kept = append(kept, port)
+			keptRows += portRows
+		}
+		// 一个端口都放不下（单端口 server 列表就超过上限）：截前 maxRowsPerIP 条服务行，
+		// 保证至少有数据可看，并在回执里标出来。
+		if len(kept) == 0 {
+			first := asset.Ports[0]
+			servers := first.Server
+			if len(servers) > maxRowsPerIP {
+				servers = servers[:maxRowsPerIP]
+			}
+			first.Server = servers
+			kept = append(kept, first)
+			keptRows = len(servers)
+			if keptRows == 0 {
+				keptRows = 1
+			}
+		}
+		truncated := len(kept) < len(asset.Ports) || keptRows < totalRows
+
+		ipRowAssigned := false
+		for _, port := range kept {
 			portRowSpan := len(port.Server)
 			if portRowSpan == 0 {
 				portRowSpan = 1
@@ -448,7 +479,13 @@ func flattenIPAssets(assets []models.IPAsset) []models.IPAssetFlat {
 				}
 
 				if !ipRowAssigned {
-					row.IPRowSpan = totalRows
+					// IPRowSpan 必须等于「这一页实际吐出的行数」，否则前端 rowspan 合并会错位；
+					// 被截断时把原始总行数放在 PortsTotal 里，两个数各自有意义。
+					row.IPRowSpan = keptRows
+					if truncated {
+						row.PortsTruncated = true
+						row.PortsTotal = totalRows
+					}
 					ipRowAssigned = true
 				} else {
 					row.IPRowSpan = 0

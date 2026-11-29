@@ -118,6 +118,10 @@ type IPAssetFlat struct {
 	WebServer   string   `json:"webServer"`
 	Products    []string `json:"products"`
 	Time        string   `json:"time"`
+	// PortsTruncated 表示这个 IP 的端口行超过单 IP 上限被截断（列表只保证前 200 行）。
+	PortsTruncated bool `json:"portsTruncated,omitempty"`
+	// PortsTotal 是截断前的完整行数（端口×服务），用于提示「还有多少没显示」。
+	PortsTotal int `json:"portsTotal,omitempty"`
 }
 
 type IPAssetResponse struct {
