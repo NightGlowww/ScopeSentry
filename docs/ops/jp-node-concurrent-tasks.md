@@ -239,3 +239,54 @@ RustScan 目标速率                        -> 9/min（受 4~6 个任务分摊�
 处理：`SS_SKIP_MODULES` 增加 `WebCrawler`，并在 `modules/manage.go` 用新增的 `passRunner` 保链
 （`passRunner` 把上游数据原样转给 `UrlSecurity`，与只吞不吐的 `sinkRunner` 不同），
 跳过爬虫不会让 UrlScan 的结果断在中间。部署后截图告警 0 条。
+## 第四段（2026-11-29 夜）：任务永远到不了 100% 的两处根因
+
+症状：任务跑到 `prog≈90` 就不动了，队列载荷还在，于是被反复 `begin → end → begin`；
+`fin` 长时间停在 190，一小时零完成。查到最后是两处独立缺陷叠在一起。
+
+### 根因一（服务端）：reconcile 把排队任务的进度键删了
+
+- 进度来自 `SCard(TaskInfo:tmp:<id>) / taskNum`（`taskstate.Derive`）。
+- 2026-11-25 为了治「33 个运行中、实际 1 个在跑」，reconcile 引入了「凡在队列里但当前不在跑，就删进度键」。
+- 副作用：任务在两个 worker 之间**排队等待**时（队列里、暂时不在跑），每轮 reconcile 都抹一次进度键，
+  于是进度永远停在最后一次算出的数字上，再也到不了 100%。
+- 实测证据：`taskNum=1`、`TaskInfo:tmp:<id>` 的 `exist=0`、进度卡 90。
+
+改法：进度键只在「本轮判定为孤儿」时清 —— 它是「干过多少活」的事实记录，不是状态标记。
+
+### 根因二（节点）：`wg.Wait()` 被泄漏的模块 goroutine 永久阻塞
+
+`runner.Run` 一个目标的收尾顺序是：`close(ch)` → `Sleep(10s)` → `wg.Wait()` → `ProgressEnd("scan")` → `TaskEnd()`。
+
+实测一个卡住目标的进度 hash：
+
+```
+started: [TargetHandler SubdomainScan SubdomainSecurity PortScanPreparation PortScan
+          PortFingerprint AssetMapping AssetHandle URLScan scan]
+ended:   [TargetHandler SubdomainScan SubdomainSecurity PortScanPreparation PortScan
+          PortFingerprint AssetMapping AssetHandle URLScan]
+pending: [scan]        <- 只有任务级的 scan 没有 end
+```
+
+九个模块的 `..._end` 全都写了，说明它们的 ModuleRun 已经返回；但 `wg.Wait()` 仍不返回
+（还有模块 goroutine 卡在 channel 发送或下游收尾上），于是 `scan_end` 永不写、`TaskEnd` 不触发、
+`TaskInfo:tmp` 为空、进度不动。
+
+改法：把固定等待换成「三重判据」——`wg.Wait()` 返回 / 静默满 `SS_TARGET_QUIET_MIN`（默认 3 分钟）/
+硬上限 `SS_TARGET_WAIT_MIN`（默认 20 分钟）。命中后两个判据时打 WARN 并按「本目标已完成」继续收尾。
+为什么用静默而不是固定超时：卡住时模块早就写完 `_end`，之后不再有任何进度打点；
+固定 20 分钟会让每个泄漏任务白等十几分钟。
+
+### 验收
+
+```
+修复前：fin=190 连续一个多小时不变，两个任务卡 90 / 80
+修复后：fin=192，1win.io / 1win.com 在 19:02:35~36 进入终态（prog=100）
+        队列继续被消费：betfair.com、infomaniak.site 已开始跑（prog 10~11）
+```
+
+### 附带核查：启动慢不会触发看门狗
+
+`StartStallWatchdog` 每分钟检查一次，但 `activeTaskID == ""` 时直接 `continue`；
+`activeTaskID` 只在 `markTaskActive`（任务开始时）写入。所以启动阶段加载 14,438 条 POC + 多份字典
+的 6~7 分钟不会被判停滞。这个守卫不要当冗余删掉。
