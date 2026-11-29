@@ -1729,6 +1729,71 @@ func countAssets(ctx context.Context, _ *mcp.CallToolRequest, input countAssetsI
 	return jsonToolResult(ginH{"total": total})
 }
 
+// trimIPAssetGroups 按「整组」裁 IPAsset 的展开行。
+//
+// 为什么不能交给通用瘦身：IPAsset 的 list 是 IP×端口×服务 展开后的扁平行，
+// 按行砍会把某一组的端口行砍成半截——ipRowSpan 写着 12、实际只剩 5 行，
+// 调用方会以为这个 IP 就这几个端口（2026-11-30 实测 pageSize=50 正好是这个形状）。
+// 这里按 ip 连续分组，一组要么整组留下、要么整组丢掉，并返回裁掉过没有。
+func trimIPAssetGroups(list any, budget int) (bool, []any) {
+	rows, ok := list.([]any)
+	if !ok || len(rows) == 0 {
+		return false, nil
+	}
+	type group struct {
+		ip   string
+		rows []any
+		size int
+	}
+	groups := make([]group, 0, 64)
+	for _, r := range rows {
+		m, ok := r.(map[string]any)
+		if !ok {
+			return false, nil
+		}
+		ip, _ := m["ip"].(string)
+		b, err := json.Marshal(r)
+		if err != nil {
+			return false, nil
+		}
+		if len(groups) == 0 || groups[len(groups)-1].ip != ip {
+			groups = append(groups, group{ip: ip})
+		}
+		g := &groups[len(groups)-1]
+		g.rows = append(g.rows, r)
+		g.size += len(b)
+	}
+	// 预留外壳与元信息的空间，避免「刚好超一点又被通用瘦身砍一次」
+	limit := budget - 8<<10
+	kept := make([]any, 0, len(rows))
+	used := 0
+	dropped := false
+	for _, g := range groups {
+		if used+g.size > limit && len(kept) > 0 {
+			dropped = true
+			break
+		}
+		kept = append(kept, g.rows...)
+		used += g.size
+	}
+	if !dropped {
+		return false, nil
+	}
+	return true, kept
+}
+
+// countIPs 数一串 IPAsset 行里出现了多少个不同的 ip（顺带用于回执）。
+func countIPs(rows []any) int {
+	seen := map[string]struct{}{}
+	for _, r := range rows {
+		if m, ok := r.(map[string]any); ok {
+			if ip, _ := m["ip"].(string); ip != "" {
+				seen[ip] = struct{}{}
+			}
+		}
+	}
+	return len(seen)
+}
 func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInput) (*mcp.CallToolResult, any, error) {
 	index, err := normalizeAssetIndex(input.AssetType)
 	if err != nil {
@@ -1786,6 +1851,19 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 		out["groupBy"] = "ip"
 		out["totalIsGroupCount"] = true
 		out["note"] = "按 IP 分页后按 IP×端口×服务展开，list 行数通常大于 pageSize；total 是 IP 数"
+	}
+	// IPAsset 先按整组裁，再交给通用瘦身兜底：按行砍会把某一组端口砍成半截（见 trimIPAssetGroups 注释）。
+	if index == "IPAsset" {
+		if trimmed, kept := trimIPAssetGroups(out["list"], mcpResultByteBudget); trimmed {
+			out["list"] = kept
+			out["truncated"] = true
+			out["truncatedReason"] = "按 IP 整组裁短：只保留完整的 IP 组，组内端口行不做切割"
+			out["truncatedHint"] = "需要更多 IP 请缩小 pageSize 或加 filter；单个 IP 的全量端口用 get_asset_profile"
+			out["returnedIps"] = countIPs(kept)
+			if n, ok := out["note"].(string); ok {
+				out["note"] = n + "；已按整组裁短，见 truncated/returnedIps"
+			}
+		}
 	}
 	aliasAssetRowFields(out)
 	return jsonToolResultSlim(out)
