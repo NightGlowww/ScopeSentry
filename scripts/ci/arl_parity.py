@@ -98,13 +98,22 @@ SKIP = {'__init__.py'}
 
 # 形状差异：计数少于上游但能力在（删除/导出统一走共享接口），写清楚免得被当成缺口
 SHAPE_NOTE = {
-    'assetSite.py': '删除/导出走 /api/assets/common/delete 与 /api/export，不再逐族开一套',
+    # 逐端点摊开写，别再一句「同上」带过 —— 那句没法核（2026-11-30 逐条对过上游源码）：
+    #   GET  /            列表            → list_assets(asset_site)
+    #   POST /            加站点并起任务   → create_scan_task(targetSource=general/asset)
+    #   GET  /export/     导出            → preview_batch_export + export_batch_csv（CSV 可登记可下载）
+    #   POST /delete/     删除            → /api/assets/common/delete
+    #   POST /add_tag/    加标签          → add_asset_tag
+    #   POST /delete_tag/ 删标签          → remove_asset_tag
+    #   GET  /subdomain_chain/ 全链路画像  → get_asset_profile（子域/端口/URL/漏洞/敏感同维度）
+    #   GET|POST /save_result_set/ 存选中项 → create_result_set + create_scan_task(resultSetId)
+    'assetSite.py': '逐端点对照：GET / → list_assets；POST / → create_scan_task；/export/ → preview_batch_export+export_batch_csv；/delete/ → common/delete；/add_tag/→add_asset_tag；/delete_tag/→remove_asset_tag；/subdomain_chain/→get_asset_profile；/save_result_set/→create_result_set+create_scan_task(resultSetId)',
     'assetUrl.py': '同上',
     'assetService.py': '同上',
     'assetCip.py': '列表/详情两条已够；导出走通用 /api/export',
     'assetDomain.py': '根域名接口是 /assets/root_domain（单条），删除走 common/delete',
     'domain.py': '同上',
-    'site.py': '同上（读模型叫 /assets/site）',
+    'site.py': '读模型叫 /assets/site；GET / → list_assets，/export/ → preview_batch_export+export_batch_csv，/delete/ → common/delete，/add_tag/ /delete_tag/ → add_asset_tag / remove_asset_tag，/save_result_set/ → create_result_set + create_scan_task(resultSetId)',
     'service.py': '同上（读模型叫 /assets/service）',
     'mcp.py': ('上游把这些做成 REST（asset_profile/search_assets/create_scan_task…）；'
                '我们做成 MCP 工具（get_asset_profile/search_assets/create_scan_task…），REST 只留治理面'),

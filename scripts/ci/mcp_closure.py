@@ -92,7 +92,8 @@ NOTES = {
     'apply_scan_policy': '策略试算（不写库、不建任务）；需要至少一个真实策略样本，线上无策略时该分支跳过',
     'create_export_task': '会落文件并占磁盘；成功路径由 verify_contract.sh 的 SS_EXPORT_ROUNDTRIP 单独开关跑',
     'delete_nodes': '节点是扫描执行体，误删影响扫面；只验不存在的名字',
-    'create_result_set': '会写一条 result_set 记录（不触发扫描）；成功路径见本轮线上往返：建集 → get 回读 → 用 resultSetId 建任务 → 清理',
+    'create_result_set': '建集（items 含重复与空串 → total=2，去重去空）→ get_result_set 回读 items 一致 → create_scan_task(resultSetId) 建的 task.target 正是这两条 → 同时给 target 与 resultSetId 被拒 → delete_result_set deleted=1、再 get 报不存在（2026-11-30 线上实测）',
+    'delete_result_set': '上一条往返的清理步：deleted=1/missing=[]，删后 get_result_set 返回错误；不存在的 id 走 missing 而不是假成功',
 }
 
 def read(p):

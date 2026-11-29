@@ -20,15 +20,15 @@
 | assetNpocService.py | 3 | 2 | 0 | ✅ 覆盖 |  |
 | assetNucleiResult.py | 3 | 5 | 1 | ✅ 覆盖 |  |
 | assetOverview.py | 1 | 1 | 2 | ✅ 覆盖 |  |
-| assetScope.py | 8 | 7 | 2 | ✅ 覆盖 |  |
+| assetScope.py | 8 | 7 | 3 | ✅ 覆盖 |  |
 | assetService.py | 3 | 1 | 0 | 🟡 部分 | 同上 |
-| assetSite.py | 7 | 2 | 0 | 🟡 部分 | 删除/导出走 /api/assets/common/delete 与 /api/export，不再逐族开一套 |
+| assetSite.py | 7 | 2 | 0 | 🟡 部分 | 逐端点对照：GET / → list_assets；POST / → create_scan_task；/export/ → preview_batch_export+export_batch_csv；/delete/ → common/delete；/add_tag/→add_asset_tag；/delete_tag/→remove_asset_tag；/subdomain_chain/→get_asset_profile；/save_result_set/→create_result_set+create_scan_task(resultSetId) |
 | assetStatFinger.py | 3 | 2 | 1 | ✅ 覆盖 |  |
 | assetUrl.py | 3 | 1 | 0 | 🟡 部分 | 同上 |
 | assetVuln.py | 3 | 3 | 0 | ✅ 覆盖 |  |
 | assetWih.py | 3 | 2 | 1 | ✅ 覆盖 |  |
 | backup.py | 9 | 7 | 1 | ✅ 覆盖 |  |
-| batchExport.py | 11 | 11 | 5 | ✅ 覆盖 |  |
+| batchExport.py | 11 | 11 | 7 | ✅ 覆盖 |  |
 | brute_dict.py | 10 | 21 | 6 | ✅ 覆盖 |  |
 | cdn_dict.py | 2 | 21 | 3 | ✅ 覆盖 |  |
 | cert.py | 3 | 2 | 0 | ✅ 覆盖 |  |
@@ -37,13 +37,13 @@
 | dashboard.py | 5 | 5 | 1 | ✅ 覆盖 |  |
 | dictionary.py | 10 | 19 | 6 | ✅ 覆盖 |  |
 | domain.py | 3 | 1 | 0 | 🟡 部分 | 同上 |
-| export.py | 2 | 11 | 5 | ✅ 覆盖 |  |
+| export.py | 2 | 11 | 7 | ✅ 覆盖 |  |
 | fileleak.py | 2 | 2 | 0 | ✅ 覆盖 |  |
 | fingerprint.py | 6 | 6 | 4 | ✅ 覆盖 |  |
 | github_monitor_result.py | 1 | 1 | 0 | ✅ 覆盖 |  |
 | github_result.py | 6 | 6 | 5 | ✅ 覆盖 |  |
-| github_scheduler.py | 6 | 5 | 3 | ✅ 覆盖 |  |
-| github_task.py | 3 | 4 | 3 | ✅ 覆盖 |  |
+| github_scheduler.py | 6 | 5 | 4 | ✅ 覆盖 |  |
+| github_task.py | 3 | 4 | 4 | ✅ 覆盖 |  |
 | github_threat.py | 14 | 10 | 3 | ✅ 覆盖 |  |
 | http_status.py | 0 | 1 | 0 | ✅ 覆盖 |  |
 | icp.py | 20 | 14 | 3 | ✅ 覆盖 |  |
@@ -57,11 +57,11 @@
 | policy.py | 4 | 7 | 3 | ✅ 覆盖 |  |
 | scheduler.py | 12 | 10 | 7 | ✅ 覆盖 |  |
 | service.py | 3 | 1 | 0 | 🟡 部分 | 同上（读模型叫 /assets/service） |
-| site.py | 6 | 2 | 0 | 🟡 部分 | 同上（读模型叫 /assets/site） |
+| site.py | 6 | 2 | 0 | 🟡 部分 | 读模型叫 /assets/site；GET / → list_assets，/export/ → preview_batch_export+export_batch_csv，/delete/ → common/delete，/add_tag/ /delete_tag/ → add_asset_tag / remove_asset_tag，/save_result_set/ → create_result_set + create_scan_task(resultSetId) |
 | stat_finger.py | 2 | 2 | 0 | ✅ 覆盖 |  |
 | syslog.py | 1 | 1 | 0 | ✅ 覆盖 |  |
 | system_config.py | 15 | 24 | 1 | ✅ 覆盖 | 代理节点/策略、更新检查这些上游能力我们还没有，见候选缺口 |
-| task.py | 12 | 46 | 26 | ✅ 覆盖 |  |
+| task.py | 12 | 46 | 27 | ✅ 覆盖 |  |
 | taskFofa.py | 2 | 5 | 0 | ✅ 覆盖 |  |
 | task_schedule.py | 5 | 10 | 7 | ✅ 覆盖 |  |
 | url.py | 3 | 1 | 0 | 🟡 部分 |  |

@@ -1341,3 +1341,36 @@ ip 34.110.180.34    ipRowSpan=200  实际 23 行   ← 第二次，是量错了�
   → 我的判断说「放得下」，slim 照样砍断。**同一份数据，两处必须用同一种口径量。**
 
 修复后线上实测 page1：228 行 / 10 个 IP，跨度全部自洽，回执里没有 `truncated` —— 瘦完长串就进预算，一条没裁。
+
+## 结果集（result_set）：把选中项留得住
+
+对标 ARL-Next `assetSite` / `site` 的 `save_result_set`。我们原来只有
+`create_scan_task(targetTp=select, targetIds)` —— 覆盖的是「选完立刻扫」，选完就散了；
+想把一批站点留到明天再扫、或者发给别人扫，只能自己抄一遍 URL。
+
+```
+create_result_set(items, type?, note?)   去空去重，上限 5000，返回 resultSetId
+get_result_set(id)                       取回完整 items
+list_result_sets(limit?)                 只回元信息（items 上千条会把响应撑爆）
+delete_result_set(id|ids, confirm=true)  create 的反操作
+```
+
+闭环的关键一步在 `create_scan_task`：新增 `resultSetId`，传了就把结果集的 items 拼成 `target`
+（`targetSource` 强制 `general`）。**与直接传 `target` 互斥** —— 同时给会说不清以谁为准，直接拒：
+
+```
+resultSetId 与 target 不能同时给：想用结果集就别再传 target
+```
+
+线上往返实测（2026-11-30）：
+
+```
+create_result_set(items=[a, b, a, ""])  → total=2（去空去重）
+get_result_set(id)                       → ["ci-rt-a.invalid", "ci-rt-b.invalid"]
+create_scan_task(resultSetId=…)          → task.target = "ci-rt-a.invalid\nci-rt-b.invalid"
+create_scan_task(resultSetId + target)    → 明确报错（如上）
+delete_result_set(confirm=true)          → deleted=1, missing=[]；再 get 报不存在，任务残留 0
+```
+
+未做的部分（记在 Timeline 里，不留成暗债）：**界面入口**。目前只能通过 REST/MCP 使用，
+资产列表页还没有「保存为结果集」按钮与结果集管理页。
