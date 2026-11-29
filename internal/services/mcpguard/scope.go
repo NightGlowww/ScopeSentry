@@ -110,6 +110,7 @@ var ToolScopes = map[string]string{
 	"add_ignored_repo":        ScopeAssetWrite,
 	"remove_ignored_repo":     ScopeAssetWrite,
 	"triage_github_results":   ScopeAssetWrite,
+	"list_github_tasks":       ScopeTaskRead,
 	"stop_github_tasks":       ScopeTaskWrite,
 	"recover_github_tasks":    ScopeTaskWrite,
 	"delete_github_tasks":     ScopeTaskWrite,

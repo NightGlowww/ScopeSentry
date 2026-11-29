@@ -109,6 +109,7 @@ type deps struct {
 	statFingerService statfingersvc.Service
 	// GitHub 泄露结果（code_leak / cve / hacker 的命中）
 	githubResultRepo githubrepo.ResultRepository
+	githubTaskRepo   githubrepo.TaskRepository
 	// GitHub 情报任务本体：周期任务的暂停/恢复/删除只能通过它，
 	// 之前 MCP 只挂了 ResultRepository，于是「能看命中、停不了任务」。
 	githubService *githubsvc.Service
@@ -245,6 +246,7 @@ var d = &deps{
 	wihService:        wihsvc.NewService(),
 	statFingerService: statfingersvc.NewService(),
 	githubResultRepo:  githubrepo.NewResultRepository(),
+	githubTaskRepo:    githubrepo.NewTaskRepository(),
 	githubService:     githubsvc.DefaultService(),
 	auditRepo:         auditrepo.NewRepository(),
 }
@@ -589,6 +591,11 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 		Name:        "list_stat_finger",
 		Description: "按技术名聚合的指纹统计（出现次数 / 资产数 / 最近出现 / 样例主机）",
 	}, listStatFinger)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "list_github_tasks",
+		Description: listGithubTasksToolDesc,
+	}, listGithubTasks)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "list_github_results",

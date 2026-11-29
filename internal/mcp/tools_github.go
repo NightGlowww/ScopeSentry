@@ -108,3 +108,55 @@ func deleteGithubTasks(ctx context.Context, _ *mcp.CallToolRequest, input github
 	// 结果行跟着任务一起删（REST 同语义）；调用方要能从回执里看出删了多少条结果。
 	return jsonToolResult(ginH{"deletedTasks": deleted, "removedResults": removed})
 }
+
+// listGithubTasksToolDesc 列出采集任务（写工具 stop/recover/delete 的读侧对端）
+const listGithubTasksToolDesc = `列出 GitHub 采集/情报任务，对应 POST /api/github/task/list。
+
+为什么它必须存在：stop_github_tasks / recover_github_tasks / delete_github_tasks 三个写工具
+此前在 MCP 侧没有读工具，停完只能在 Web 端肉眼确认，写回执成了唯一凭据——这不叫闭环。
+
+入参：
+- state: 0 待开始 / 1 运行中 / 2 已暂停 / 3 已完成；不传表示全部（闭集外直接报错）
+- type: code_leak / cve / hacker
+- keyword: 任务名与查询语句模糊搜索
+- scheduled: true 只看周期任务，false 只看一次性任务
+- pageIndex / pageSize: 默认 1 / 20，pageSize 上限 200
+
+返回 list 每项含 id、name、query、type、state、stats{scanned,newFound}、lastRunAt、nextRunAt。`
+
+type listGithubTasksInput struct {
+	State     *int   `json:"state,omitempty" jsonschema:"任务状态：0 待开始 / 1 运行中 / 2 已暂停 / 3 已完成；不传表示全部"`
+	Type      string `json:"type,omitempty" jsonschema:"任务类型：code_leak / cve / hacker"`
+	Keyword   string `json:"keyword,omitempty" jsonschema:"按任务名与查询语句模糊搜索"`
+	Scheduled *bool  `json:"scheduled,omitempty" jsonschema:"只看周期任务（true）/ 只看一次性任务（false）；不传表示全部"`
+	PageIndex int    `json:"pageIndex,omitempty" jsonschema:"页码，默认 1"`
+	PageSize  int    `json:"pageSize,omitempty" jsonschema:"每页条数，默认 20，最大 200"`
+}
+
+// listGithubTasks 列出 GitHub 采集/情报任务（写工具 stop/recover/delete 的读侧对端）。
+func listGithubTasks(ctx context.Context, _ *mcp.CallToolRequest, input listGithubTasksInput) (*mcp.CallToolResult, any, error) {
+	if d.githubTaskRepo == nil {
+		return errorResult("GitHub 任务仓库未初始化", nil)
+	}
+	// state 是库里的筛选条件：拼错的值只会静默返回空列表，看起来像「没有任务」
+	if input.State != nil && (*input.State < 0 || *input.State > 3) {
+		return errorResult("state 只能是 0/1/2/3（待开始/运行中/已暂停/已完成）", nil)
+	}
+	pi, ps := input.PageIndex, input.PageSize
+	capPageSize(&pi, &ps)
+	query := models.GithubTaskListQuery{
+		State:     input.State,
+		Type:      strings.TrimSpace(input.Type),
+		Keyword:   strings.TrimSpace(input.Keyword),
+		PageIndex: pi,
+		PageSize:  ps,
+	}
+	if input.Scheduled != nil {
+		query.ScheduledOnly = *input.Scheduled
+	}
+	list, total, err := d.githubTaskRepo.List(ctx, query)
+	if err != nil {
+		return errorResult("获取 GitHub 任务列表失败", err)
+	}
+	return jsonToolResult(ginH{"list": list, "total": total, "pageIndex": pi, "pageSize": ps})
+}

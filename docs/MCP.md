@@ -962,3 +962,23 @@ Mongo 里并没有派生新任务（复核 name=/ci-rt/ 计数 0），服务端�
 
 剩余未覆盖（github/icp 类）目前**没有种子数据**：`list_github_tasks` 无记录、`list_icp_tasks` total=0，
 需要在下次真跑采集任务后再补；不造假的 github 任务，避免污染采集结果表。
+## 补 list_github_tasks：三个写工具没有读侧对端（2026-11-30）
+
+发现的场景很具体：我在给 `stop_github_tasks` / `recover_github_tasks` / `delete_github_tasks` 补写往返时，第一步「先找到一条任务」就卡住了——
+MCP 里根本没有列 GitHub 任务的工具。它们此前只有拒绝分支（喂不存在的 id），成功路径在整个 MCP 面上不可验证。
+
+这不是「少一个玩具」，而是写工具没有读侧对端：停完任务之后，唯一能拿到的证据是写接口自己的回执。
+回执说 `updated:1` 就真停了吗？没法复核。**读不到的状态变更不算闭环。**
+
+补的 `list_github_tasks`（`task:read`，对应 `POST /api/github/task/list`）：
+
+- 入参 `state`（0 待开始 / 1 运行中 / 2 已暂停 / 3 已完成）、`type`、`keyword`、`scheduled`、分页；
+- `state` 走闭集校验：越界值直接报错。它是库里的筛选条件，**拼错的值只会静默返回空列表**，看起来像「没有任务」——
+  这类静默失败比报错难查得多，所以宁可拒；
+- 分页复用 `capPageSize`：pageIndex/pageSize 与整套 MCP 分页口径一致（默认 20、上限 200、越界回落到第 1 页并带 `pageSizeCapped`）；
+- 实现放在 `internal/mcp/tools_github.go`，与 `triage_github_results` / stop / recover / delete 同文件——同一条链路的读写要能一眼看全。
+
+配套：`mcp_sweep.py` 读路径加了 `list_github_tasks`，拒绝分支加了 `{state: 9}`；工具总数 105→106，读 49→50，拒绝分支 68→69。
+
+审计账本里现在没有「只有写没有读」的 GitHub 任务面了，但这轮真正的教训更普适：
+**写工具的闭环验收，第一步永远是「读侧能不能证明它改了」**。读不到，就只能信回执，而回执说谎我们是踩过的（`delete_export_files` 把入参条数当删除数）。
