@@ -256,6 +256,19 @@ func (s *Scheduler) AddJob(job *Job) error {
 
 	s.setJob(job.ID, schedJob)
 
+	// 立刻把「下次运行时间」落库：executeJob 只在**跑过一次之后**才写这个字段，
+	// 于是新建/重排的定时任务在库里是 next_run_time=0001-01-01，
+	// 任何读这个字段的地方（配置页、运维排查、外部巡检）都会以为它永远不会跑
+	// （2026-11-30 实测：去重任务 18:25 注册、cron 0 */3 * * *，库里 next_run_time 仍是零值）。
+	if next := schedJob.NextRun(); !next.IsZero() {
+		job.NextRunTime = next
+		if _, uerr := s.jobsCollection.UpdateOne(context.Background(),
+			bson.M{"_id": job.ID},
+			bson.M{"$set": bson.M{"next_run_time": next}}); uerr != nil {
+			s.logger.Error("Failed to persist next_run_time on add", zap.Error(uerr))
+		}
+	}
+
 	// 添加日志记录
 	s.logger.Info("Successfully added new job",
 		zap.String("job_id", job.ID),
@@ -307,6 +320,11 @@ func (s *Scheduler) UpdateJob(job *Job) error {
 	schedJob, err := s.scheduler.Cron(job.Schedule).Do(s.executeJob, job)
 	if err != nil {
 		return err
+	}
+	// 与 AddJob 同理：先写一次下次运行时间，避免更新后库里留零值
+	if next := schedJob.NextRun(); !next.IsZero() {
+		_, _ = s.jobsCollection.UpdateOne(context.Background(),
+			bson.M{"_id": job.ID}, bson.M{"$set": bson.M{"next_run_time": next}})
 	}
 
 	s.setJob(job.ID, schedJob)
