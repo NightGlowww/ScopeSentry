@@ -488,8 +488,11 @@ const targetSourceOptions = computed(() => {
 // 结果集下拉：只有选了「结果集」来源才去拉，避免每次打开建任务弹窗都多打一次接口
 const resultSetOptions = ref<Array<{ label: string; value: string }>>([])
 const resultSetLoading = ref(false)
-const loadResultSets = async () => {
-  if (resultSetOptions.value.length || resultSetLoading.value) return
+// force=true 时强制重拉：结果集是会变的（刚保存的那批要立刻能选到），
+// 只在切换来源时拉一次会让用户看到「空的」，得关掉弹窗重开才行（2026-11-30 实测）。
+const loadResultSets = async (force = false) => {
+  if (resultSetLoading.value) return
+  if (!force && resultSetOptions.value.length) return
   resultSetLoading.value = true
   try {
     const res = await listResultSetApi()
@@ -678,6 +681,7 @@ loadPolicies()
         :placeholder="t('task.resultSetPlaceholder')"
         filterable
         style="width: 100%"
+        @visible-change="(v: boolean) => v && loadResultSets(true)"
       >
         <ElOption
           v-for="opt in resultSetOptions"

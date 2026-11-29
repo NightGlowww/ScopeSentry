@@ -1,0 +1,1 @@
+import{r as s}from"./index-2tTMXmk2.js";const t=t=>s.post({url:"/api/result-set",data:t}),e=()=>s.get({url:"/api/result-set/list"}),a=t=>s.get({url:"/api/result-set/"+t}),r=t=>s.post({url:"/api/result-set/delete",data:{ids:t,confirm:!0}});export{t as c,r as d,a as g,e as l};
