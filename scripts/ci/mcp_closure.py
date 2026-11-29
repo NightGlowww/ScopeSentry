@@ -35,6 +35,8 @@ WRITE_ROUNDTRIP = {
     'stop_task': '上一条任务 stop → status 0→2（回执带 prevStatus=0），get_task 复查确认已暂停',
     'delete_task': '删除该任务 → deleted=1；get_task 报「任务不存在」，且 Redis 队列与 task 集合里 ci-rt 残留均为 0',
     'start_task': '上一条暂停的任务 start → status 2→1（回执 ok），随后再 stop 并 delete 清理，队列与库里无残留',
+    'add_asset_tag': '给 subdomain 打 ci-rt-tag-* → list_assets(filter tags) total 1 → remove_asset_tag → total 0（成对往返）',
+    'remove_asset_tag': '上一条的反操作；不存在的 id 返回「subdomain 不存在: …」（拒绝分支已测）',
     'create_project': '建 ci-rt-prj-*（target=ci-rt-*.invalid）→ list_projects 可见 → delete_projects(默认不删资产) → 列表归零',
     'create_scan_template': '两条路径各建一次 ci-rt-tpl-*（template_json 克隆 deep-dirscan / modules+含 null 的 parameters）→ list 可见 → delete_scan_templates → 归零',
     'delete_projects': '建 ci-rt-prj-* 临时项目 → list_projects 可见 → delete_projects(默认不删资产) → 列表归零（线上实测 2026-11-30）',

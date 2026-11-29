@@ -651,3 +651,39 @@ validating /properties/node: type: node-jp-01 has type "string", want one of "nu
 这和之前 `parameters` 那次是同类问题：**调用方最自然的写法（单个节点名）被 schema 拒掉**。
 建议二选一：schema 描述里写明「节点名数组」，或让入参接受 `string | []string` 并在内部归一。
 短期先按数组调用（`[node-jp-01]`），已记在案。
+## 补 remove_asset_tag：有「加」没「删」的写面（2026-11-30）
+
+写面审计发现一个典型的单向工具：`add_asset_tag` 存在，却没有对应的移除——
+后端 `services/assets/common.DeleteTag` 早就写好了，MCP 一直没暴露。
+Agent 打错标签只能去界面点，等于给自己留了个无法撤销的动作。
+
+```
+新增 remove_asset_tag（入参与 add_asset_tag 相同：asset_type / id / tag）
+  · 走 commonService.DeleteTag，资产不存在时返回「<index> 不存在: <id>」而不是 mongo 裸错误
+  · scope=asset:write，已登记；sweep 里加了 [NOPE] 拒绝分支
+```
+
+线上往返（部署 7a838208 后实测）：
+
+```
+list_assets(subdomain,1) 取一条 id=6b0c4eee…（host=tmp.integrations.vintedgo.com）
+add_asset_tag(tag=ci-rt-tag-1130001324)  → ok
+list_assets(filter={"tags":["ci-rt-tag-…"]}).total = 1
+remove_asset_tag(同一个 tag)             → ok, removed=true
+list_assets(filter={"tags":[...]}).total = 0      ← 真的移除了
+remove_asset_tag(id=不存在的 ObjectID)    → 「subdomain 不存在: 6b0c0000…」
+```
+
+写往返 34 → 36（add/remove 成对计入）。
+
+### 剩下 12 个未覆盖写工具，按「为什么不能现在做」分类
+
+```
+需要沙盒节点（会打断生产扫描）：restart_node、reinstall_plugin、recheck_plugin、uninstall_plugin
+需要真实采集任务作种子：    delete_github_tasks、stop_github_tasks、recover_github_tasks、stop_icp_tasks
+可往返但需配套工具/前置数据：create_asset_scope（配合 delete_asset_scopes）、delete_export_files（先生成导出）、
+                          retest_task（会派生新任务，需连带清理）
+```
+
+下一步不是继续在生产上试探，而是：沙盒类走一次性扫描节点（VMPal 起一台 clone 就够），
+采集类先造一条 `.invalid` 目标的假任务当种子——两类都能在不碰生产的前提下把往返补齐。
