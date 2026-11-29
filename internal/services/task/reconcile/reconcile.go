@@ -7,9 +7,10 @@
 // 对账规则（只改 status=1 的记录）：
 //  1. 在某个节点 NodeTask 队列里 → 还没开始，回「待开始」(0)；
 //  2. 既不在队列、也不是任何节点的 currentTask → 孤儿，回「待开始」(0) 并写明原因；
-//  3. 是某个节点的 currentTask → 保持运行中。
+//  3. 是某个节点声明的运行中任务 → 保持运行中。
 //
-// currentTask 由扫描端在 Task begin 时写入 node:<节点名>:currentTask，任务结束时清空。
+// 「运行中」由扫描端在 Task begin 时写进 node:<节点名>:runningTasks（集合），
+// 任务结束时移除；node:<节点名>:currentTask 退化成逗号分隔的兼容值，老节点仍可工作。
 package reconcile
 
 import (
@@ -23,6 +24,7 @@ import (
 	redisc "github.com/Autumn-27/ScopeSentry/internal/database/redis"
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/taskstats"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -74,7 +76,9 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 				}
 			}
 		}
-		if cur, cerr := redisc.Client.Get(ctx, "node:"+name+":currentTask").Result(); cerr == nil && cur != "" {
+		// 并发任务：一个节点可能同时跑多个任务，必须读「运行中集合」而不是单值键，
+		// 否则后写的覆盖先写的，另一个任务会被判成孤儿回退成待开始（2026-11-29 定位）。
+		for _, cur := range nodetasks.IDsOf(ctx, redisc.Client, name) {
 			if oid, oerr := primitive.ObjectIDFromHex(cur); oerr == nil {
 				current[oid] = struct{}{}
 			}

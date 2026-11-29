@@ -30,6 +30,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	"github.com/Autumn-27/ScopeSentry/internal/database/redis"
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/taskstats"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -220,30 +221,15 @@ func stallDecision(now, last time.Time, threshold time.Duration) (bool, time.Dur
 	return true, elapsed
 }
 
-// busyTaskIDs 节点 currentTask 指向的任务 → 节点名。
+// busyTaskIDs 节点声明正在跑的任务 → 节点名。
+//
+// 2026-11-29：一个节点可以同时跑多个任务，单值键 currentTask 只能装一个，
+// 所以这里读「运行中集合」再回退兼容键；只读单值键会让第二个任务的停滞永远发现不了。
 func busyTaskIDs(ctx context.Context) map[string]string {
-	out := map[string]string{}
 	if redis.Client == nil {
-		return out
+		return map[string]string{}
 	}
-	keys, err := redis.Client.Keys(ctx, "node:*:currentTask").Result()
-	if err != nil {
-		return out
-	}
-	for _, k := range keys {
-		v, err := redis.Client.Get(ctx, k).Result()
-		if err != nil || v == "" {
-			continue
-		}
-		// key 形如 node:<name>:currentTask
-		parts := strings.Split(k, ":")
-		name := ""
-		if len(parts) >= 3 {
-			name = parts[1]
-		}
-		out[v] = name
-	}
-	return out
+	return nodetasks.Hosts(ctx, redis.Client)
 }
 
 // reconcileStalledRunning 把「节点在跑、但长时间没有进度」的任务判失败。
@@ -507,9 +493,10 @@ func reconcileZombieNodes(ctx context.Context, task *mongo.Collection, queued in
 		}
 		// 心跳停了这么久，还挂着任务就是僵尸。队列空的时候不必动它：
 		// 没有别的活要干，留着 currentTask 让人看见「它当时在跑什么」更有用。
-		taskKey := "node:" + name + ":currentTask"
-		cur, cerr := redis.Client.Get(ctx, taskKey).Result()
-		if cerr != nil || cur == "" {
+		// 并发任务：一个节点可能同时挂着多个任务 id，逐个数处理，
+		// 只处理单值键会漏掉被覆盖的那个（它明明死了却永远「运行中」）。
+		ids := nodetasks.IDsOf(ctx, redis.Client, name)
+		if len(ids) == 0 {
 			continue
 		}
 		if queued == 0 {
@@ -521,30 +508,42 @@ func reconcileZombieNodes(ctx context.Context, task *mongo.Collection, queued in
 		// 节点埋头跑一个长目标（DirScan + nuclei 常常 20~40 分钟）时这个值会滞后，
 		// 但任务其实一直在推进（模块开始/结束都会写 TaskInfo:progress）。
 		// 所以只要进度还在动，就不算僵尸。
-		if lp := lastProgressWrite(ctx, cur); !lp.IsZero() && now.Sub(lp) < StaleAfter {
+		released := make([]string, 0, len(ids))
+		for _, id := range ids {
+			if lp := lastProgressWrite(ctx, id); !lp.IsZero() && now.Sub(lp) < StaleAfter {
+				continue
+			}
+			released = append(released, id)
+		}
+		if len(released) == 0 {
 			continue
 		}
-		_ = redis.Client.Del(ctx, taskKey)
-		reason := fmt.Sprintf("节点 %s 心跳停在 %s（超过 %s 未更新，远大于正常重启所需的 ~7 分钟），已自动释放队列；该任务判定为失败，可 retest 重跑",
-			name, upd, StaleAfter)
-		if oid, e := primitive.ObjectIDFromHex(cur); e == nil {
-			// 这里只有任务 id：用 FreezeByID 读名字再冻结（终态路径必须一致）
-			zombieSet := bson.M{
-				"status": 4, "failReason": reason, "endTime": ts(now),
-				"failCode": "nodeHeartbeatStale",
-				"failParams": bson.M{
-					"node":  name,
-					"at":    upd,
-					"after": StaleAfter.String(),
-				},
-			}
-			zombieSet = taskstats.Merge(zombieSet, taskstats.FreezeByID(ctx, oid))
-			if res, uerr := task.UpdateOne(ctx, bson.M{"_id": oid, "status": 1}, bson.M{"$set": zombieSet}); uerr == nil && res.ModifiedCount > 0 {
-				taskstats.NotifyTerminal(name, zombieSet)
-			}
+		for _, id := range released {
+			_ = redis.Client.SRem(ctx, nodetasks.SetKey(name), id)
 		}
-		logger.Warn("watchdog: " + reason)
-		out = append(out, name+"("+cur+")")
+		_ = redis.Client.Del(ctx, nodetasks.LegacyKey(name))
+		for _, cur := range released {
+			reason := fmt.Sprintf("节点 %s 心跳停在 %s（超过 %s 未更新，远大于正常重启所需的 ~7 分钟），已自动释放队列；该任务判定为失败，可 retest 重跑",
+				name, upd, StaleAfter)
+			if oid, e := primitive.ObjectIDFromHex(cur); e == nil {
+				// 这里只有任务 id：用 FreezeByID 读名字再冻结（终态路径必须一致）
+				zombieSet := bson.M{
+					"status": 4, "failReason": reason, "endTime": ts(now),
+					"failCode": "nodeHeartbeatStale",
+					"failParams": bson.M{
+						"node":  name,
+						"at":    upd,
+						"after": StaleAfter.String(),
+					},
+				}
+				zombieSet = taskstats.Merge(zombieSet, taskstats.FreezeByID(ctx, oid))
+				if res, uerr := task.UpdateOne(ctx, bson.M{"_id": oid, "status": 1}, bson.M{"$set": zombieSet}); uerr == nil && res.ModifiedCount > 0 {
+					taskstats.NotifyTerminal(name, zombieSet)
+				}
+			}
+			logger.Warn("watchdog: " + reason)
+			out = append(out, name+"("+cur+")")
+		}
 	}
 	return out
 }

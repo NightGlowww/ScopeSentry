@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/models"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/redislist"
 
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
@@ -53,10 +54,13 @@ func (r *repository) NodeRuntime(ctx context.Context, name string) models.NodeRu
 	if r.redisClient == nil {
 		return out
 	}
-	id, err := r.redisClient.Get(ctx, "node:"+name+":currentTask").Result()
-	if err != nil || id == "" {
+	// 并发任务时一个节点有多个运行中 id：取集合里的第一个用于展示，
+	// 只看单值键会漏掉被覆盖的那个任务（2026-11-29）。
+	ids := nodetasks.IDsOf(ctx, r.redisClient, name)
+	if len(ids) == 0 {
 		return out
 	}
+	id := ids[0]
 	out.TaskID = id
 	out.TaskName = r.taskName(ctx, id)
 
