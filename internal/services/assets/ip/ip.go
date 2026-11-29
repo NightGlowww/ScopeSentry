@@ -98,7 +98,7 @@ func (s *service) GetIPAssets(ctx *gin.Context, query models.SearchRequest) (*mo
 		}
 	}
 
-	rows := flattenIPAssets(assets)
+	rows := clampSplitGroups(flattenIPAssets(assets))
 
 	return &models.IPAssetResponse{
 		List:  rows,
@@ -406,6 +406,42 @@ func expandNestedFilter(filter bson.M) bson.M {
 // 表格就要渲染上千行、接口返回几百 KB，而调用方真正要看的通常只是前几十个端口。
 // 完整端口列表走单 IP 详情（get_asset_profile / 详情接口），列表只保证「前 200 行 + 明确标注」。
 const maxRowsPerIP = 200
+
+// clampSplitGroups 处理「一个 IP 的行被分页切开」的情况：把该组首行的 IPRowSpan / PortRowSpan
+// 收敛到本页实际行数，并打上 SplitAcrossPages 标记。
+//
+// 为什么会切：带嵌套字段过滤（ports.port / ports.server.* 等）时走的是聚合管线，
+// $unwind 之后再 $skip/$limit 是**按行**切的，所以第二页起可能出现「某 IP 只带回一半端口」。
+// 2026-11-30 实测：ipRowSpan=28 实际 1 行（IPv6 2600:140b:…）。
+// 不修的话前端 el-table 按 span 合并会把这一行撑成 28 行，整张表错位。
+func clampSplitGroups(rows []models.IPAssetFlat) []models.IPAssetFlat {
+	for i := 0; i < len(rows); {
+		ip := rows[i].IP
+		j := i
+		for j < len(rows) && rows[j].IP == ip {
+			j++
+		}
+		if want := rows[i].IPRowSpan; want != 0 && want != j-i {
+			rows[i].IPRowSpan = j - i
+			rows[i].SplitAcrossPages = true
+		}
+		// 组内再按端口切：末个端口组同样可能被切开
+		for k := i; k < j; {
+			port := rows[k].Port
+			m := k
+			for m < j && rows[m].Port == port {
+				m++
+			}
+			if want := rows[k].PortRowSpan; want != 0 && want != m-k {
+				rows[k].PortRowSpan = m - k
+				rows[k].SplitAcrossPages = true
+			}
+			k = m
+		}
+		i = j
+	}
+	return rows
+}
 
 // maxIPAssetPageIPs IP 资产（展开视图）单页 IP 数上限。
 // 一个 IP 会被展开成「端口×服务」多行（单 IP 上限 200 行），页大小放开会让行数爆炸。

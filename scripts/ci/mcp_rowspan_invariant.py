@@ -99,7 +99,8 @@ def main():
 
     if bad:
         for item in bad[:8]:
-            print("  ! " + item[0])
+            # bad 里存的是字符串，不是元组（2026-11-30 打印成 "! i" 才发现）
+            print("  ! " + str(item))
         print("MCP_ROWSPAN=FAIL (%d 处不一致 / %d 行)" % (len(bad), rows_total))
         return 1
     print("%d 行 · %d 个端口组 · 截断 IP %d 个，跨度全部一致" % (rows_total, groups_total, truncated_seen))

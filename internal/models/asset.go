@@ -122,6 +122,8 @@ type IPAssetFlat struct {
 	PortsTruncated bool `json:"portsTruncated,omitempty"`
 	// PortsTotal 是截断前的完整行数（端口×服务），用于提示「还有多少没显示」。
 	PortsTotal int `json:"portsTotal,omitempty"`
+	// SplitAcrossPages 表示这个 IP / 端口组被分页切开：本页只带了部分行，span 已按实际行数收敛。
+	SplitAcrossPages bool `json:"splitAcrossPages,omitempty"`
 }
 
 type IPAssetResponse struct {
