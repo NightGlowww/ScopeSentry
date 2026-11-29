@@ -40,7 +40,7 @@
 | `delete_scheduled_tasks` | `task:write` | 拒绝分支 / 写往返 | 上一条的清理步：删除后详情读不到 |
 | `delete_sensitive_rules` | `template:write` | 拒绝分支 / 写往返 | 上一条的清理步：按 id 删除后检索归零 |
 | `delete_task` | `task:write` | 拒绝分支 / 写往返 | 删除该任务 → deleted=1；get_task 报「任务不存在」，且 Redis 队列与 task 集合里 ci-rt 残留均为 0 |
-| `export_task_workbook` | `asset:write` | 拒绝分支 | 会生成 Excel 文件；只验非法入参 |
+| `export_task_workbook` | `asset:write` | 拒绝分支 / 写往返 | 对 map-auto-* 任务导出 xlsx → 回执 rows=6、文件名登记进 list_export_records；REST 下载 200 + content-type=spreadsheetml.sheet、11,942 字节、5 张表（资产/子域名/URL/漏洞/敏感信息）、子域名表 7 行（表头+6）；再 delete_export_files → filesRemoved=1/recordsRemoved=1、列表归零（2026-11-30 线上实测） |
 | `get_asset_detail` | `asset:read` | 读 / 拒绝分支 |  |
 | `get_asset_profile` | `asset:read` | 读 |  |
 | `get_config_check` | `system:read` | 读 |  |
@@ -124,6 +124,6 @@
 | 工具总数 | 110 |
 | 读路径验证 | 53 |
 | 拒绝分支验证 | 70 |
-| 写往返验证 | 51 |
+| 写往返验证 | 52 |
 | 仅前条件说明 | 0 |
 | 未归类 | 0 |

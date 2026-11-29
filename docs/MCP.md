@@ -1127,3 +1127,23 @@ dict_refs | OK | refs=17 dictionaries=28 port_dicts=3
 本地门禁现在 **25 道**。这一轮之后，「加字段忘接线」这类问题在四个层面都有拦截：
 任务列表 projection（`task_projection`）、漏洞模型字段（`vuln_fields`）、工具数文档（`docs_count`）、
 报告字段契约（`quality_contract`）。
+## `export_task_workbook` 的成功路径实测（2026-11-30）
+
+这个工具之前只验过拒绝分支（「会生成 Excel 文件」被写进了 NOTES）。这轮把它整条链路跑通：
+
+```
+export_task_workbook(taskId=map-auto-*, format=xlsx)
+  → { ok:true, rows:6, fileName: efbf4b60-….xlsx }，同时登记进 list_export_records（data_type=task:<id>, quantity=6）
+REST GET /api/export/download?filename=…
+  → 200，Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet，11,942 字节
+  → 有效 xlsx：5 张表（资产 / 子域名 / URL / 漏洞 / 敏感信息），子域名表 7 行（表头 + 6 条数据）
+delete_export_files([fileName])
+  → filesRemoved=1 / recordsRemoved=1，导出列表归零
+```
+
+两个细节值得记：
+
+1. 下载参数名是 **`filename`**（不是 `fileName`）。写成驼峰会得到 400 `api.invalid_filename`，看起来像文件不存在；
+2. 导出空集合也会建表（只有表头行），所以「5 张表齐全」不等于「每个集合都有数据」—— 判断产出要看行数。
+
+写往返账本 51 → 52，NOTES 里少一条「只验非法入参」。

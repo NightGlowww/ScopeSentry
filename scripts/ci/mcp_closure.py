@@ -43,6 +43,7 @@ WRITE_ROUNDTRIP = {
     'restart_node': '只验了拒绝分支：不存在的节点 → 「节点不存在: …（当前节点: node-jp-01）」；真重启会打断生产扫描，需沙盒节点',
     'reinstall_plugin': '只验了拒绝分支同上；真重装会改动生产节点插件，需沙盒节点',
     'uninstall_plugin': '只验了拒绝分支同上；真卸载会摘掉生产节点插件，需沙盒节点',
+    'export_task_workbook': '对 map-auto-* 任务导出 xlsx → 回执 rows=6、文件名登记进 list_export_records；REST 下载 200 + content-type=spreadsheetml.sheet、11,942 字节、5 张表（资产/子域名/URL/漏洞/敏感信息）、子域名表 7 行（表头+6）；再 delete_export_files → filesRemoved=1/recordsRemoved=1、列表归零（2026-11-30 线上实测）',
     'create_export_task': '建 xlsx 导出（index=subdomain、fields=[host]、quantity=5）→ list_export_records 出现新文件 4fec3d71….xlsx',
     'delete_export_files': '删除该文件 → deleted=1/filesRemoved=1/recordsRemoved=1，列表里消失；不存在的文件名现在报「导出文件不存在」（修掉了把入参条数当删除数的假成功）',
     'retest_task': 'ci-rt-rt-* 先 stop（status=2）→ retest → 回执 {taskId, requeued:true, derivedNewTask:false, status:1, progress:0, creatTime, note}，get_task 回读 status=1/progress=0/endTime 空；随后 delete 清理，残留 0（2026-11-30 线上实测）',
@@ -89,7 +90,6 @@ NOTES = {
     'resume_task_targets': '与 pause 成对，同一前置条件',
     'apply_scan_policy': '策略试算（不写库、不建任务）；需要至少一个真实策略样本，线上无策略时该分支跳过',
     'create_export_task': '会落文件并占磁盘；成功路径由 verify_contract.sh 的 SS_EXPORT_ROUNDTRIP 单独开关跑',
-    'export_task_workbook': '会生成 Excel 文件；只验非法入参',
     'delete_nodes': '节点是扫描执行体，误删影响扫面；只验不存在的名字',
 }
 
