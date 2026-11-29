@@ -31,6 +31,12 @@ WRITE_ROUNDTRIP = {
     'create_scan_policy': '建 ci-rt 临时策略 → REST policy/list 可见 → 删除 → 列表归零',
     'delete_scan_policies': '上一条的清理步：按 id 删除后 REST 列表归零（效果已复核）',
     # 2026-11-30 新增的写面闭环工具：delete_projects 走完整往返，delete_scan_templates 只验了拒绝分支。
+    'create_scan_task': '建 ci-rt-task-*（target=ci-rt-*.invalid、node=[node-jp-01]、template=deep-dirscan）→ get_task 回读 status=0、名字一致',
+    'stop_task': '上一条任务 stop → status 0→2（回执带 prevStatus=0），get_task 复查确认已暂停',
+    'delete_task': '删除该任务 → deleted=1；get_task 报「任务不存在」，且 Redis 队列与 task 集合里 ci-rt 残留均为 0',
+    'start_task': '上一条暂停的任务 start → status 2→1（回执 ok），随后再 stop 并 delete 清理，队列与库里无残留',
+    'create_project': '建 ci-rt-prj-*（target=ci-rt-*.invalid）→ list_projects 可见 → delete_projects(默认不删资产) → 列表归零',
+    'create_scan_template': '两条路径各建一次 ci-rt-tpl-*（template_json 克隆 deep-dirscan / modules+含 null 的 parameters）→ list 可见 → delete_scan_templates → 归零',
     'delete_projects': '建 ci-rt-prj-* 临时项目 → list_projects 可见 → delete_projects(默认不删资产) → 列表归零（线上实测 2026-11-30）',
     'delete_scan_templates': 'clone deep-dirscan（template_json 路径）与 modules+null parameters 路径各建一次 ci-rt-tpl-* → list 可见 → 删除 → 列表归零（2026-11-30 两条路径都实测）',
     'set_port_dict_entry': '新增 ci-rt 条目 → 条数 3→4、值回读 12345 → 按 id 删除 → 回到 3 条',

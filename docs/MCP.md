@@ -620,3 +620,34 @@ VERIFY_ALL=PASS
 
 像素级验证没做成，但性质变了：现在缺的只是「Vue 把 true 渲染成标签」这一步，判断逻辑与边界都有单测兜底。
 真要补，得挑一张轻一点的页面或换 Playwright（CDP 在 100+ 行表格上超时是环境问题，不是代码问题）。
+## 写面闭环再补 6 个：任务生命周期跑通（2026-11-30）
+
+`WRITE_ROUNDTRIP` 从 28 条涨到 34 条，新覆盖的 6 个都是「建 → 改态 → 删 → 复查」的真往返：
+
+```
+create_scan_task   建 ci-rt-task-*（target=ci-rt-*.invalid、node=[node-jp-01]、template=deep-dirscan）→ get_task 回读 status=0
+stop_task          stop → status 0→2（回执带 prevStatus=0）
+start_task         start → status 2→1（回执 ok），随后再 stop 清理
+delete_task        delete → deleted=1；get_task 报「任务不存在」
+create_project     建 ci-rt-prj-* → list_projects 可见 → delete_projects(不删资产) → 列表归零
+create_scan_template  两条路径各建一次（template_json 克隆 / modules+含 null 的 parameters）→ 删除归零
+```
+
+清理证据（不留垃圾）：
+
+```
+Redis LRANGE NodeTask:node-jp-01 | grep -c ci-rt   → 0
+Mongo task 集合 name=/^ci-rt-/ 计数                → 0
+```
+
+### 又一处 schema 比用法更严
+
+`create_scan_task` 的 `node` 参数 schema 是 `["null","array"]`，传单个字符串直接被打回：
+
+```
+validating /properties/node: type: node-jp-01 has type "string", want one of "null, array"
+```
+
+这和之前 `parameters` 那次是同类问题：**调用方最自然的写法（单个节点名）被 schema 拒掉**。
+建议二选一：schema 描述里写明「节点名数组」，或让入参接受 `string | []string` 并在内部归一。
+短期先按数组调用（`[node-jp-01]`），已记在案。
