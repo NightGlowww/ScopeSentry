@@ -483,6 +483,7 @@ export default {
     triageSuccess: 'Updated',
     triageFailed: 'Update failed',
     noop: 'Already in that state',
+    gone: 'This record is no longer in quarantine',
   },
   statFinger: {
     title: 'Fingerprint statistics',

@@ -473,6 +473,7 @@ export default {
     triageSuccess: '已处理',
     triageFailed: '处置失败',
     noop: '这条已经是该状态了',
+    gone: '该记录已不在隔离区（可能已被处理）',
   },
   statFinger: {
     title: '指纹统计',

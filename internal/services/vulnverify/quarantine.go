@@ -109,6 +109,14 @@ func ListQuarantine(ctx context.Context, q QuarantineQuery) ([]bson.M, int64, er
 	if err := cur.All(ctx, &rows); err != nil {
 		return nil, 0, err
 	}
+	// 统一暴露 id：库里字段是 _id（ObjectID），直接吐给 REST/MCP/前端会得到三种写法
+	// （前端读不到 row.id → 传 undefined → 处置接口回「已经该状态」，一次静默的空操作）。
+	// 2026-11-30 实测就是这么踩到的：界面上点「忽略」提示已处理，实际一条都没动。
+	for _, row := range rows {
+		if oid, ok := row["_id"].(primitive.ObjectID); ok {
+			row["id"] = oid.Hex()
+		}
+	}
 	return rows, total, nil
 }
 
@@ -192,6 +200,11 @@ func TriageQuarantine(ctx context.Context, ids []string, action, operator string
 				res.Reopened++
 			}
 		}
+	}
+	// 一条都没匹配上必须报错，不能回一堆 0 让调用方以为「处理过了」：
+	// 前端曾把这种回执显示成「已经是该状态」，其实请求里根本没有有效 id（2026-11-30 踩到）。
+	if res.Confirmed+res.Rejected+res.Reopened == 0 && len(res.Missing) == res.Requested && res.Requested > 0 {
+		return res, fmt.Errorf("没有匹配的隔离区记录（id 不存在或已放回看板）")
 	}
 	if res.Confirmed+res.Rejected+res.Reopened > 0 {
 		logger.Info(fmt.Sprintf("vulnverify: quarantine triage action=%s operator=%s confirmed=%d rejected=%d reopened=%d",

@@ -482,6 +482,7 @@ export default {
     triageSuccess: '처리됨',
     triageFailed: '처리 실패',
     noop: '이미 해당 상태입니다',
+    gone: '이 기록은 더 이상 격리 구역에 없습니다',
   },
   statFinger: {
     title: '핑거프린트 통계',

@@ -136,9 +136,15 @@ const triage = async (row: VulnQuarantineRow, action: VulnQuarantineAction) => {
     const res = await triageVulnQuarantineApi({ ids: [row.id], action })
     const data = res?.data
     const changed = (data?.confirmed ?? 0) + (data?.rejected ?? 0) + (data?.reopened ?? 0)
-    // 回执说改到几条，就报几条：0 说明这条已经被处理过（并发点两下很常见）
+    // 回执说改到几条，就报几条：
+    // - 0 且 missing 非空 = 记录已不在隔离区（多半是并发点了两下），按「已处理」提示
+    // - 0 且有 matched 说明只是状态本来就一样，提示「已经是该状态」
     if (changed === 0) {
-      ElMessage.warning(t('vulQuarantine.noop'))
+      if ((data?.missing ?? []).length > 0) {
+        ElMessage.warning(t('vulQuarantine.gone'))
+      } else {
+        ElMessage.warning(t('vulQuarantine.noop'))
+      }
     } else {
       ElMessage.success(t('vulQuarantine.triageSuccess'))
     }
