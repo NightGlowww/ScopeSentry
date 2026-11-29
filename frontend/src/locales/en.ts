@@ -2571,6 +2571,7 @@ export default {
     checkItemVulnScan: 'Vulnerability scan coverage',
     checkItemMcpKeys: 'MCP access surface',
     checkItemBackups: 'Backup freshness',
+    checkItemScheduled: 'Scheduled jobs',
     collectedAtSuffix: ', data collected at {at}',
     refresh: 'Refresh',
     serviceVersion: 'Service version',

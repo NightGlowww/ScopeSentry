@@ -310,6 +310,51 @@ func BuildItems(reqCtx context.Context) (bool, []CheckItem) {
 	}
 	items = append(items, CheckItem{"backups", bkOK, bkDetail})
 
+	// 9) 定时任务：有没有「排上了但永远不会跑」的（next_run_time 零值或已经过期）。
+	//
+	// 这条是 2026-11-30 实测的延伸：去重任务注册后库里的 next_run_time 是零值
+	// （executeJob 只在跑过一次后才写），任何读这个字段的地方都会以为它永不运行。
+	// 修完之后仍然需要一个哨兵：调度器挂了、job 丢了，next_run_time 会停在过去。
+	schedColl := mongodb.DB.Collection("scheduled")
+	schedTotal, schedOverdue, schedZero := 0, 0, 0
+	var overdueNames []string
+	var nearest time.Time
+	if sc, err := schedColl.Find(ctx, bson.M{}); err == nil {
+		var jobs []bson.M
+		_ = sc.All(ctx, &jobs)
+		_ = sc.Close(ctx)
+		nowT := time.Now()
+		for _, j := range jobs {
+			schedTotal++
+			name, _ := j["name"].(string)
+			next, _ := j["next_run_time"].(primitive.DateTime)
+			switch {
+			case next.Time().IsZero():
+				schedZero++
+				if name != "" && len(overdueNames) < 5 {
+					overdueNames = append(overdueNames, name+"(未排期)")
+				}
+			case next.Time().Before(nowT.Add(-5 * time.Minute)):
+				schedOverdue++
+				if name != "" && len(overdueNames) < 5 {
+					overdueNames = append(overdueNames, name+"(逾期)")
+				}
+			default:
+				if nearest.IsZero() || next.Time().Before(nearest) {
+					nearest = next.Time()
+				}
+			}
+		}
+	}
+	schedDetail := "jobs=" + itoa(schedTotal) + " overdue=" + itoa(schedOverdue) + " unscheduled=" + itoa(schedZero)
+	if !nearest.IsZero() {
+		schedDetail += " next=" + nearest.Format("01-02 15:04")
+	}
+	if len(overdueNames) > 0 {
+		schedDetail += " " + strings.Join(overdueNames, ",")
+	}
+	items = append(items, CheckItem{"scheduled_jobs", schedOverdue == 0 && schedZero == 0, schedDetail})
+
 	// 2) subfinder provider：有 key 却没接进去的，单独点出来
 	var sfVal string
 	if err := mongodb.DB.Collection("config").FindOne(ctx, bson.M{"name": "SubfinderApiConfig"}).Decode(&bson.M{}); err == nil {

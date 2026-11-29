@@ -2545,6 +2545,7 @@ export default {
     checkItemVulnScan: '취약점 스캔 범위',
     checkItemMcpKeys: 'MCP 접근 범위',
     checkItemBackups: '백업 최신성',
+    checkItemScheduled: '예약 작업',
     collectedAtSuffix: ', 데이터 수집 시각 {at}',
     refresh: '새로고침',
     serviceVersion: '서비스 버전',
