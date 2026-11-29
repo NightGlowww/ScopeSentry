@@ -93,6 +93,50 @@ PUBLIC_SUFFIXES = {
 }
 
 
+def ip_condensation():
+    """按数据判断泛解析：一个根域的几千条子域落在极少数 IP 上，就是泛解析。
+
+    为什么不能只靠随机标签探测（2026-11-29 实测）：getdelta.io / lansweeper.com /
+    felixforus.ca / swapcard.com 的野生 CNAME 只挂在特定层级（如 *.portal.x.com），
+    apex 下的随机标签解析不出来，探测判「干净」，于是这些根域被反复排进队列，
+    每次扫出上万条同源子域，把队列和资产表都灌满。
+    coinmarketcap.com 这类 apex 泛解析能被探测抓到，剩下这类只能靠数据形状。
+    """
+    js = ("db.subdomain.aggregate(["
+          "{$match:{rootDomain:{$nin:[null,'']},ip:{$nin:[null,'']}}},"
+          "{$group:{_id:{r:'$rootDomain',ip:'$ip'},n:{$sum:1}}},"
+          "{$group:{_id:'$_id.r',ips:{$sum:1},hits:{$sum:'$n'}}}"
+          "]).forEach(x=>print('I|'+x._id+'|'+x.ips+'|'+x.hits));")
+    out = {}
+    for line in mongo_eval(js).splitlines():
+        s = line.strip()
+        if not s.startswith('I|'):
+            continue
+        parts = s.split('|')
+        if len(parts) == 4 and parts[2].isdigit() and parts[3].isdigit():
+            out[parts[1].strip().lower()] = (int(parts[2]), int(parts[3]))
+    return out
+
+
+def wildcard_by_data(n, ips):
+    """按数据形状判断泛解析（不依赖标签是否已回填）。
+
+    2026-11-29 实测两组形状，两条都算：
+      1. 极少数 IP 扛下全部子域：felixforus.ca 13654 条 / 2 个 IP；
+      2. 子域数与 IP 密度失衡：getdelta.io 47156 / 596 = 79 条/IP、
+         lansweeper.com 7113 / 74 = 96、swapcard.com 12186 / 8 = 1524、
+         coinmarketcap.com 21032 / 592 = 35.5。
+    合法的大根域不会这样：telenor.se 1153 / 400 = 2.9 条/IP、nubank.com.br 366 / 157 = 2.3。
+    所以判据是「每条 IP 摊到的子域数」，而不是「IP 有多少个」。
+    """
+    if n < 100 or ips <= 0:
+        return False
+    per_ip = n / float(ips)
+    if ips <= 3 and per_ip >= 50:
+        return True
+    return n >= 5000 and per_ip >= 20
+
+
 def read_roots_file(path):
     if not path or not os.path.exists(path):
         return []
@@ -185,6 +229,7 @@ def main():
     roots_path = args.roots_file or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'roots.txt')
     ext_roots = read_roots_file(roots_path)
     scanned, stats = scanned_and_stats()
+    ipstat = ip_condensation()
     print('roots-file=%d scanned=%d known-roots=%d queue=%d' % (len(ext_roots), len(scanned), len(stats), depth))
 
     # 大根域单独放一条慢车道：已知子域 >=300 的根域，单个任务要跑几十分钟到几小时，
@@ -199,6 +244,10 @@ def main():
             continue
         n, wc = stats.get(root, (0, 0))
         if n >= GIANT:
+            continue
+        ips = ipstat.get(root, (0, 0))[0]
+        if wildcard_by_data(n, ips):
+            print('skip wildcard-by-data root: %s (%d subs / %d ips)' % (root, n, ips))
             continue
         if n and wc / float(n) >= 0.5:
             print('skip wildcard-tagged root: %s (%d/%d)' % (root, wc, n))
@@ -220,6 +269,10 @@ def main():
             if root in scanned or any(p[0] == root for p in picked):
                 continue
             if n and wc / float(n) >= 0.5:
+                continue
+            ips = ipstat.get(root, (0, 0))[0]
+            if wildcard_by_data(n, ips):
+                print('skip wildcard-by-data root: %s (%d subs / %d ips)' % (root, n, ips))
                 continue
             if is_wildcard(root):
                 print('skip wildcard root:', root)
