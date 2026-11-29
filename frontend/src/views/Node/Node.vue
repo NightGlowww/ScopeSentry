@@ -633,7 +633,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
     }
   }
 })
-const { loading, dataList, currentPage, pageSize } = tableState
+const { loading, dataList, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList, getElTableExpose } = tableMethods
 
 // 节点页也有「实时性」需求（排队、内存、在线状态一直在变），和任务页保持一致：
@@ -917,6 +920,7 @@ const closepluginDialogVisible = () => {
         </BaseButton>
       </ElAlert>
       <Table
+        :empty-text="listEmptyText"
         v-model:pageSize="pageSize"
         v-model:currentPage="currentPage"
         :columns="nodeColums"

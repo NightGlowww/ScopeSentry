@@ -230,7 +230,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   }
 })
 
-const { loading, dataList } = tableState
+const { loading, dataList, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 const { getList } = tableMethods
 // 进页面就把工具↔scope 对照表拉下来：scope 选择器要显示「N 个工具」
 onMounted(() => {
@@ -404,6 +407,7 @@ const closeKeyDialog = () => {
     </ElRow>
 
     <Table
+      :empty-text="listEmptyText"
       :columns="columns"
       :data="dataList"
       stripe

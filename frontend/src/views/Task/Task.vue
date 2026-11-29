@@ -820,7 +820,10 @@ const { tableRegister, tableState, tableMethods } = useTable({
   },
   immediate: true
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
+const listEmptyText = computed(() =>
+  fetchError.value ? t('common.loadFailed') : t('common.noData')
+)
 pageSize.value = 20
 const { getList: rawGetList } = tableMethods
 
@@ -1417,6 +1420,7 @@ const setMaxHeight = () => {
         </template>
       </div>
       <Table
+        :empty-text="listEmptyText"
         :tooltip-options="{
           offset: 1,
           showArrow: false,

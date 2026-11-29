@@ -80,7 +80,8 @@ fi
 gate closure_budget python3 scripts/ci/rest_closure.py --budget 0
 # 界面 ↔ 接口：写路由必须有前端入口或已登记原因（反方向的「死接口」）
 gate ui_closure   python3 scripts/ci/ui_api_closure.py
-# 死代码：包级函数零引用必须删掉或登记原因（「写好了没人调」是这轮挖出三处断链的共同形态）
+# 列表错误态覆盖率：加载失败必须能显示成「加载失败」而不是空表格（缺口只许降不许升）
+gate ui_error_state python3 scripts/ci/ui_list_error_state.py# 死代码：包级函数零引用必须删掉或登记原因（「写好了没人调」是这轮挖出三处断链的共同形态）
 gate dead_code    python3 scripts/ci/dead_code.py
 # 死样式：表格 formatter 的 vnode 不带 scope 标记，写进 <style scoped> 的单元格类名永远匹配不到
 # （2026-11-29 实测：任务表产出列的红点没有尺寸、进度副标题字号和失败色全失效，肉眼可见但工具不报）
