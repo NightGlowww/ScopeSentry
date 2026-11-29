@@ -275,6 +275,29 @@ const crudSchemas = reactive<CrudSchema[]>([
     ]
   },
   {
+    // 确认来路：人工确认 / 自动确认（vulnverify 或 LLM 判定）。
+    // 这两个字段以前只写库、接口不返，界面上只能看到 status=5，看不出是谁定的。
+    field: 'statusSource',
+    label: t('common.confirmSource'),
+    width: 120,
+    formatter: (row: Recordable) => {
+      const src = String(row.statusSource || '')
+      const by = String(row.confirmedBy || '')
+      if (!src && !by) return '-'
+      const isHuman = src === 'human' || by.startsWith('human:')
+      const label = isHuman ? t('common.confirmedByHuman') : t('common.confirmedByAuto')
+      const tip = [by, row.confirmedAt].filter(Boolean).join(' · ')
+      // ElTag 的 TSX 类型不接受 title，外面套一层 span 承载悬停提示
+      return (
+        <span title={tip}>
+          <ElTag type={isHuman ? 'success' : 'info'} effect="plain">
+            {label}
+          </ElTag>
+        </span>
+      )
+    }
+  },
+  {
     field: 'tags',
     label: t('localization.tag'),
     fit: 'true',
