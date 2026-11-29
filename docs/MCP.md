@@ -1312,3 +1312,32 @@ update OK  → after : name=…-v2 vullist=[All Poc] sub=2 url=2（未列出的�
 这不是死路：`export_batch_csv` 走的正是 batch 口径（`exportSpecs`），这两张表实测能导 ——
 `fileleak` 0 行 → 仅表头 69 字节；`npoc_service` 8453 行 / 682,973 字节，下载 `Content-Type: text/csv; charset=utf-8`。
 要彻底并轨，得给它们补 `SearchKey` 字段映射（会动搜索面），目前按 batch 口径走。
+
+## IPAsset 行跨度：不能交给「按行砍」的预算裁剪
+
+`list_assets(asset_type=IPAsset)` 是「IP 分组 + 端口子组」的展开视图，前端 `IP.vue` 直接拿
+`ipRowSpan` / `portRowSpan` 做 el-table 合并单元格。而 `jsonToolResultSlim` 超 128 KB 时
+会把最大的列表反复砍半 —— 砍在某个 IP 中间，跨度还是原值，表格整片错位。
+
+线上门禁 `mcp_rowspan` 抓到过两次：
+
+```
+ip 194.156.202.140  ipRowSpan=200  实际 49 行
+port=1023           portRowSpan=3  实际 2 行
+ip 34.110.180.34    ipRowSpan=200  实际 23 行   ← 第二次，是量错了单位
+```
+
+现在的顺序（`internal/mcp/rows_budget.go` + `listAssets`）：
+
+1. 缩进序列化后 ≤ 128 KB → 原样返回，不动一个字段；
+2. 超了 → 先做与 slim 相同的长串瘦身（512 字符），再量；
+3. 还超 → 按 IP **整组**裁（末尾一组放不下就按行截断），随后无条件按「实际留下的行」重算
+   `ipRowSpan` / `portRowSpan`，回执里给 `rowsTrimmed` / `droppedIPs` / `note`。
+
+踩过的两个坑都记在这里，避免再犯：
+
+- 第一版只在「估算大小超预算」时裁，没有先瘦长串 → 小页的 banner 被平白截掉；
+- 第二版量大小用紧凑 `json.Marshal`（185 行 ≈ 60 KB），而 slim 量的是 `MarshalIndent`（同一页 140 KB）
+  → 我的判断说「放得下」，slim 照样砍断。**同一份数据，两处必须用同一种口径量。**
+
+修复后线上实测 page1：228 行 / 10 个 IP，跨度全部自洽，回执里没有 `truncated` —— 瘦完长串就进预算，一条没裁。
