@@ -1147,3 +1147,26 @@ delete_export_files([fileName])
 2. 导出空集合也会建表（只有表头行），所以「5 张表齐全」不等于「每个集合都有数据」—— 判断产出要看行数。
 
 写往返账本 51 → 52，NOTES 里少一条「只验非法入参」。
+## 权限边界实测：受限 key 看得到几个工具、拦不拦得住写操作（2026-11-30）
+
+其它门禁都用全权 key 跑，验的是「能不能用」，不是「该不该允许」。权限边界破了不会报错——
+一个 `asset:read` 的 key 照样能删任务，而且谁都看不出来。这轮专门验了一次：
+
+```
+受限 key（scope=asset:read）
+  tools/list            → 30 个（全权 110）——列表就按 scope 过滤了
+  list_assets           → OK
+  list_projects         → DENY insufficient scope: need project:read
+  delete_task           → DENY insufficient scope: need task:write
+  create_scan_task      → DENY insufficient scope: need task:write
+```
+
+新增门禁 `mcp_scope_enforce`（`scripts/ci/mcp_scope_enforcement.py`）：
+需要一个只含 `asset:read` 的 key，通过 `SS_MCP_KEY_LIMITED` 传入；未设置时脚本输出 `=SKIP`。
+
+顺带把 `verify_all.sh` 的 `gate()` 教会了 SKIP：以前只要不是 `=PASS` 就判 FAIL，
+所以这类「需要外部凭据」的门禁只能靠外层写 `SKIP` 前缀。现在脚本自己声明 `=SKIP` 就够了，
+汇总里仍然显示「没跑」，不会假装绿。
+
+一个实现细节：scope 不足时服务端**有时回 HTTP 403、有时回 JSON-RPC -32003**，
+门禁两种都要接住——只处理后者会把「正确地拒绝了」当成脚本崩溃（本轮实测先踩了一次）。

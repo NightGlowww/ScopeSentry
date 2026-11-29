@@ -15,6 +15,9 @@ gate() {
   out=$("$@" 2>&1)
   if printf '%s' "$out" | grep -q '=PASS'; then
     printf '  OK   %-18s %s\n' "$name" "$(printf '%s' "$out" | grep '=PASS' | tail -1)"
+  elif printf '%s' "$out" | grep -q '=SKIP'; then
+    # 需要外部凭据的门禁：脚本自己声明 SKIP，汇总里照样能看见它「没跑」
+    printf '  SKIP %-18s %s\n' "$name" "$(printf '%s' "$out" | grep '=SKIP' | tail -1)"
   else
     printf '  FAIL %-18s\n' "$name"
     printf '%s\n' "$out" | tail -12 | sed 's/^/        /'
@@ -93,6 +96,8 @@ gate vuln_fields   python3 scripts/ci/vuln_field_exposure.py
 gate docs_count    python3 scripts/ci/docs_tool_count.py
 # 产出报告字段契约：UI / MCP / 运维脚本都在读它，字段被删或改名必须失败
 gate quality_contract python3 scripts/ci/quality_contract.py
+# 权限边界：受限 key 只能看到/调用它 scope 内的工具（需 SS_MCP_KEY_LIMITED，未设置则 SKIP）
+gate mcp_scope_enforce python3 scripts/ci/mcp_scope_enforcement.py
 # 死代码：包级函数零引用必须删掉或登记原因（「写好了没人调」是这轮挖出三处断链的共同形态）
 gate dead_code    python3 scripts/ci/dead_code.py
 # 死样式：表格 formatter 的 vnode 不带 scope 标记，写进 <style scoped> 的单元格类名永远匹配不到
