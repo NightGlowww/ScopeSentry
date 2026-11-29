@@ -21,6 +21,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/services/watchdog"
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
@@ -67,7 +68,7 @@ func nonEmptyModule(v interface{}) bool {
 	return false
 }
 
-type checkItem struct {
+type CheckItem struct {
 	Name   string `json:"name"`
 	OK     bool   `json:"ok"`
 	Detail string `json:"detail"`
@@ -122,12 +123,20 @@ func sliceHasString(v interface{}, want string) bool {
 
 // ConfigCheck 只读自检，不改任何东西。
 func ConfigCheck(c *gin.Context) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+	ok, items := BuildItems(c.Request.Context())
+	response.Success(c, gin.H{"ok": ok, "items": items}, "api.success")
+}
+
+// BuildItems 跑一遍自检，返回整体结论与各项明细。
+//
+// handler 与 MCP 的 get_config_check 共用这一份逻辑：同样的判断写两遍，
+// 迟早出现「界面上绿、Agent 那边红」的矛盾，而且两边都自以为对。
+func BuildItems(reqCtx context.Context) (bool, []CheckItem) {
+	ctx, cancel := context.WithTimeout(reqCtx, 8*time.Second)
 	defer cancel()
-	items := []checkItem{}
+	items := []CheckItem{}
 	if mongodb.DB == nil {
-		response.Success(c, gin.H{"ok": false, "items": items}, "api.success")
-		return
+		return false, items
 	}
 
 	// 1) 模板完整性
@@ -187,7 +196,7 @@ func ConfigCheck(c *gin.Context) {
 		// 未配的增强模块只做信息，不影响结论：recon 档故意不配它们
 		tplDetail += " optional_not_configured: " + strings.Join(optNotes, " ")
 	}
-	items = append(items, checkItem{"templates", tplMissing == 0, tplDetail})
+	items = append(items, CheckItem{"templates", tplMissing == 0, tplDetail})
 
 	// 6) 漏洞面：模板设了漏洞模板清单（vullist），但没勾选 nuclei 插件。
 	//
@@ -203,7 +212,49 @@ func ConfigCheck(c *gin.Context) {
 	if tplWithVulList > 0 && tplNucleiSelected == 0 {
 		vulnDetail += "（这些模板不会产出漏洞：注入分支要求 VulnerabilityScan 含 nuclei 插件）"
 	}
-	items = append(items, checkItem{"vuln_scan", !(tplWithVulList > 0 && tplNucleiSelected == 0), vulnDetail})
+	items = append(items, CheckItem{"vuln_scan", !(tplWithVulList > 0 && tplNucleiSelected == 0), vulnDetail})
+
+	// 7) MCP 访问面：哪些 key 实际是「全权限」，以及有没有过期还挂着的。
+	//
+	// 历史 key 的 scope 是空数组，按 ScopeAllowed 的语义等同 "*"（见 services/mcpguard）。
+	// 这种「隐式全权」比显式通配更危险：看名字以为是单一用途的自动化 key，实际能删项目、能停任务。
+	// 2026-11-30 实测：artex 这条就是这样，另外两条显式写了 scope。
+	keyColl := mongodb.DB.Collection("api_key")
+	enabledKeys, implicitFull, explicitWild, expiredKeys := 0, 0, 0, 0
+	var implicitNames []string
+	if kc, err := keyColl.Find(ctx, bson.M{"enabled": true}); err == nil {
+		var docs []bson.M
+		_ = kc.All(ctx, &docs)
+		_ = kc.Close(ctx)
+		now := time.Now()
+		for _, d := range docs {
+			enabledKeys++
+			name, _ := d["name"].(string)
+			scope := toStrSlice(d["scope"])
+			if len(scope) == 0 {
+				implicitFull++
+				if name != "" && len(implicitNames) < 5 {
+					implicitNames = append(implicitNames, name)
+				}
+			} else {
+				for _, sc := range scope {
+					if sc == "*" {
+						explicitWild++
+						break
+					}
+				}
+			}
+			if exp, ok := d["expires_at"].(primitive.DateTime); ok && exp.Time().Before(now) {
+				expiredKeys++
+			}
+		}
+	}
+	keyDetail := "enabled=" + itoa(enabledKeys) + " implicit_full=" + itoa(implicitFull) +
+		" explicit_wildcard=" + itoa(explicitWild) + " expired=" + itoa(expiredKeys)
+	if len(implicitNames) > 0 {
+		keyDetail += " 未写 scope（等同 *）: " + strings.Join(implicitNames, ",")
+	}
+	items = append(items, CheckItem{"mcp_keys", implicitFull == 0 && expiredKeys == 0, keyDetail})
 
 	// 2) subfinder provider：有 key 却没接进去的，单独点出来
 	var sfVal string
@@ -230,13 +281,13 @@ func ConfigCheck(c *gin.Context) {
 		_ = kc.All(ctx, &keyDocs)
 		_ = kc.Close(ctx)
 	}
-	items = append(items, checkItem{"subfinder_providers", wired > 0,
+	items = append(items, CheckItem{"subfinder_providers", wired > 0,
 		"wired=" + itoa(wired) + " stored_keys=" + itoa(len(keyDocs))})
 
 	// 3) GitHub 泄露监控
 	gt, _ := mongodb.DB.Collection("github_task").CountDocuments(ctx, bson.M{})
 	gtok, _ := mongodb.DB.Collection("config").CountDocuments(ctx, bson.M{"name": "github.token"})
-	items = append(items, checkItem{"github_monitor", gt > 0 && gtok > 0,
+	items = append(items, CheckItem{"github_monitor", gt > 0 && gtok > 0,
 		"tasks=" + itoa(int(gt)) + " token=" + itoa(int(gtok))})
 
 	// 4) 节点与队列：节点在线状态在 Redis（node:<name> 哈希），不在 Mongo。
@@ -308,7 +359,7 @@ func ConfigCheck(c *gin.Context) {
 		detail += " orphan_queues=" + strings.Join(orphanQueues, ",")
 	}
 	// 有孤儿队列说明有任务永远不会被领取，不能算 ok
-	items = append(items, checkItem{"nodes", fresh > 0 && len(orphanQueues) == 0, detail})
+	items = append(items, CheckItem{"nodes", fresh > 0 && len(orphanQueues) == 0, detail})
 
 	// 5) LLM
 	// 判定后端：agent/harness 优先，其次是 LLM。两者都配了才算完整。
@@ -318,7 +369,7 @@ func ConfigCheck(c *gin.Context) {
 	if agentMode == "" {
 		agentMode = "none"
 	}
-	items = append(items, checkItem{"llm", jev.Enabled() || agentMode != "none",
+	items = append(items, CheckItem{"llm", jev.Enabled() || agentMode != "none",
 		"agent=" + agentMode + " provider=" + jev.ProviderName() + " enabled=" + boolStr(jev.Enabled())})
 
 	ok := true
@@ -327,7 +378,7 @@ func ConfigCheck(c *gin.Context) {
 			ok = false
 		}
 	}
-	response.Success(c, gin.H{"ok": ok, "items": items}, "api.success")
+	return ok, items
 }
 
 func itoa(n int) string {

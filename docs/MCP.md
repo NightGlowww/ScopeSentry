@@ -1046,3 +1046,24 @@ MCP 里根本没有列 GitHub 任务的工具。它们此前只有拒绝分支�
 
 线上实测：隔离区 85 条（`evidence-unverified-20261124` 76 / `no http block matcher satisfied` 6 / `template excluded` 2 / `jev: false_positive` 1；
 状态分布 待复核 9 + 已忽略 76）。界面上点「忽略」→ 行数 9→8、total 8、提示 Updated；按 status=6 筛到 1 条；后台 `reopen` 复位后回到 9/0。
+## 自检对 Agent 开放：`get_config_check`（2026-11-30）
+
+排障时 Agent 最常被问两句话：「为什么没有新漏洞」「为什么没有任务在跑」。这两句的答案几乎都在配置面上，
+而 `config-check` 之前只有 REST，没有 MCP 工具 —— Agent 只能靠人贴截图，或者猜。
+
+新增 `get_config_check`（`system:read`），与 Web 端「配置自检」卡片**共用同一个实现**（`system.BuildItems`）。
+这不是省事，是防止口径分叉：同一套判断写两遍，迟早出现「界面绿、Agent 红」的矛盾，而两边都自以为对。
+
+工具总数 106→109（含上一轮的隔离区两个），读路径 50→52，写往返 51，未归类 0。
+
+### 顺带两个自检项
+
+**`vuln_scan`**：模板设了 `vullist` 但 `VulnerabilityScan` 里没勾 nuclei 插件 —— 注入分支整段跳过，
+任务照跑、永远没有漏洞结果。线上读数：`templates_with_vullist=6 nuclei_selected=0`。
+
+**`mcp_keys`**：访问面上「隐式全权」的 key。历史 key 的 `scope` 是空数组，按 `ScopeAllowed` 语义等同 `*`，
+看名字像单一用途的自动化 key，实际能删项目、能停任务。线上读数 `enabled=3 implicit_full=1`（`artex`），
+另外两条（`huntdeck-handoff` / `magpie-dsh`）是显式写了 scope 的。
+
+顺带清掉一条历史测试 key（`closure-r159`，`scope=["*"]`、`tools` 只有 1 项，是早期闭环测试留下的），
+现在线上只剩 operator 指定的三条：`artex` / `huntdeck-handoff` / `magpie-dsh`。
