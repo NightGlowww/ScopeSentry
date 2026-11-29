@@ -1729,6 +1729,53 @@ func countAssets(ctx context.Context, _ *mcp.CallToolRequest, input countAssetsI
 	return jsonToolResult(ginH{"total": total})
 }
 
+// dropIncompleteTailGroups 去掉结尾那个「行数少于 ipRowSpan」的 IP 组。
+//
+// 为什么会有这种组：REST 层按行数截页时，最后一个 IP 的端口行可能只带了一半，
+// 但 ipRowSpan 仍是整组的端口数（2026-11-30 实测 207.241.180.173：span=198、实际 174 行）。
+// 这种组留在结果里，调用方会以为这个 IP 只有 174 个端口。整组丢掉比给半截数据更诚实，
+// 丢掉的数量如实报在 droppedIncompleteGroups。
+func dropIncompleteTailGroups(rows []any) ([]any, int) {
+	if len(rows) == 0 {
+		return rows, 0
+	}
+	dropped := 0
+	for len(rows) > 0 {
+		last := rows[len(rows)-1]
+		m, ok := last.(map[string]any)
+		if !ok {
+			break
+		}
+		ip, _ := m["ip"].(string)
+		start := len(rows) - 1
+		for start > 0 {
+			prev, ok := rows[start-1].(map[string]any)
+			if !ok {
+				break
+			}
+			pIP, _ := prev["ip"].(string)
+			if pIP != ip {
+				break
+			}
+			start--
+		}
+		span := 0
+		if v, ok := m["ipRowSpan"].(float64); ok {
+			span = int(v)
+		}
+		switch v := m["ipRowSpan"].(type) {
+		case int:
+			span = v
+		}
+		if span <= 0 || span == len(rows)-start {
+			break
+		}
+		rows = rows[:start]
+		dropped++
+	}
+	return rows, dropped
+}
+
 // trimIPAssetGroups 按「整组」裁 IPAsset 的展开行。
 //
 // 为什么不能交给通用瘦身：IPAsset 的 list 是 IP×端口×服务 展开后的扁平行，
@@ -1854,6 +1901,12 @@ func listAssets(ctx context.Context, _ *mcp.CallToolRequest, input listAssetsInp
 	}
 	// IPAsset 先按整组裁，再交给通用瘦身兜底：按行砍会把某一组端口砍成半截（见 trimIPAssetGroups 注释）。
 	if index == "IPAsset" {
+		if rowsAny, ok := out["list"].([]any); ok {
+			if cleaned, dropped := dropIncompleteTailGroups(rowsAny); dropped > 0 {
+				out["list"] = cleaned
+				out["droppedIncompleteGroups"] = dropped
+			}
+		}
 		if trimmed, kept := trimIPAssetGroups(out["list"], mcpResultByteBudget); trimmed {
 			out["list"] = kept
 			out["truncated"] = true
