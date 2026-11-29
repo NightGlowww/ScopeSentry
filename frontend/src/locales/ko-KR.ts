@@ -1463,6 +1463,8 @@ export default {
     deleteFilteredDone: '{count}개 항목을 삭제했습니다',
     ipPageHint:
       'IP 기준 페이지 · 총 {total}개 IP (포트/서비스는 IP별로 병합되어 행 수가 페이지당 IP 수보다 많을 수 있습니다)',
+    ipPortsTruncated: '포트 목록 잘림',
+    ipPortsTruncatedTip: '이 IP는 포트×서비스 {total}행이며, 목록은 앞 200행만 표시합니다. 전체 목록은 IP 상세에서 확인하세요',
     copyUrl: 'URL 복사',
     copy: '복사',
     multiValueCount: '값 {n}개',

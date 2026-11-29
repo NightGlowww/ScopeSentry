@@ -1429,6 +1429,8 @@ export default {
       '当前没有任何筛选条件，将清空该集合的全部数据，且不可恢复。确定继续？',
     deleteFilteredDone: '已删除 {count} 条数据',
     ipPageHint: '按 IP 分页 · 共 {total} 个 IP（端口/服务按 IP 合并展示，行数会多于每页 IP 数）',
+    ipPortsTruncated: '端口已按单 IP 上限截断',
+    ipPortsTruncatedTip: '该 IP 共 {total} 行端口×服务，列表只显示前 200 行；完整端口请看单 IP 详情',
     copyUrl: '复制 URL',
     copy: '复制',
     multiValueCount: '共 {n} 个值',

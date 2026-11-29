@@ -1472,6 +1472,8 @@ export default {
     deleteFilteredDone: 'Deleted {count} items',
     ipPageHint:
       'Paged by IP · {total} IPs in total (ports and services are merged per IP, so rows can outnumber the IPs per page)',
+    ipPortsTruncated: 'Ports truncated',
+    ipPortsTruncatedTip: 'This IP has {total} port×service rows; the list shows the first 200. Open the IP detail for the full list',
     copyUrl: 'Copy URL',
     copy: 'Copy',
     multiValueCount: '{n} values',

@@ -97,9 +97,21 @@ const crudSchemas = reactive<CrudSchema[]>([
     field: 'ip',
     label: t('asset.IP'),
     minWidth: 140,
-    formatter: (_: Recordable, __: TableColumn, ip: string) => (
+    formatter: (_: Recordable, __: TableColumn, ip: string, row?: any) => (
       <div class="flex items-center">
         <span>{ip}</span>
+        {row?.portsTruncated ? (
+          <ElTooltip
+            content={t('asset.ipPortsTruncatedTip', {
+              total: row.portsTotal ?? 0
+            })}
+            placement="top"
+          >
+            <ElTag size="small" type="warning" class="ml-4px">
+              {t('asset.ipPortsTruncated')}
+            </ElTag>
+          </ElTooltip>
+        ) : null}
         <ElTooltip content={t('asset.copyIp')} placement="top">
           <Icon
             aria-label={t('asset.copyIp')}
