@@ -139,3 +139,24 @@
 **prod 实测（不是看代码猜的）**：在已登录页面把 `XMLHttpRequest.prototype.open` 里 `/api/github/task/list` 改写成不存在的路径，
 进入 GitHub 监控页 → 表格空态显示 `Failed to load, please retry`；`location.reload()` 后补丁随页面销毁，同一页恢复渲染真实行。
 一失败一成功两次观察，才算证明这条链路是活的。
+## 全站审计复跑：32 条路由 0 项违规（2026-11-30，v2.0.410）
+
+错误态这轮动过 53 个视图，必须证明没把布局和交互带坏。用 `scripts/ui-audit.browser.js` 在 prod 已登录页里跑完 32 条路由：
+
+| 指标 | 结果 |
+| --- | --- |
+| `notFound` | 32 条全为 false |
+| `pageOverflow` | 全 0 |
+| `paginationWithoutRows` | 全 0 |
+| `destructiveEnabledWithoutSelection` | 全 0 |
+| `unnamedIconControls` | 全 0 |
+
+基线已刷新到 `docs/ui-audit-baseline.json`（version 2.0.410）。空态页逐个复查文案，两类都对：
+
+- 有富提示的页（`scan policy` / `ICP task`）显示「还没有 X：点右上角新建…」，不是干巴巴的「暂无数据」；
+- 无富提示的页落到 `common.noData`；拉取失败时两者都优先显示「加载失败，请点击重试」。
+
+两个**看起来像问题、实际不是**的读数，顺手记下来免得下次重查：
+
+- `#/project-management/index` 与 `#/configuration/syslog` 审计里 `rows=0`，但页面根本不是表格：前者是项目卡片网格（Total 2），后者是 `.log-list` 自定义列表。
+  审计脚本按 `.el-table` 数行，这两页 N/A——**别照 rows=0 去修一个不存在的空表**。

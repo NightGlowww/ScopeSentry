@@ -188,6 +188,23 @@ func retestTask(ctx context.Context, _ *mcp.CallToolRequest, input retestTaskInp
 	if err := d.taskService.RetestTask(ginContext(ctx), id); err != nil {
 		return errorResult("重跑任务失败", err)
 	}
-	// 重跑会按原任务配置新建一条任务，回执带上原 id 便于调用方关联
-	return jsonToolResult(ginH{"retestedFrom": id})
+	// 语义澄清（2026-11-30）：RetestTask 走的是 CreateTaskScan(ctx, *t, id, false)，
+	// 任务 id 原样传回 —— 是「同一条任务重新投递」：status 回到 1、progress 归零、
+	// creatTime 刷新、endTime 清空，库里不会多出一条新任务。
+	// 回执必须把这件事说死，否则调用方会拿着 retestedFrom 去找一条并不存在的新任务。
+	receipt := ginH{
+		"retestedFrom":   id,
+		"taskId":         id,
+		"requeued":       true,
+		"derivedNewTask": false,
+		"note":           "同一条任务被重新投递：status→1、progress 归零、creatTime 刷新、endTime 清空；没有派生新任务",
+	}
+	// 回读让它自证：只报「已投递」而不报落地状态，等于让调用方信回执
+	if detail, err := d.taskService.GetTaskDetail(ginContext(ctx), id); err == nil && detail != nil {
+		receipt["status"] = detail.Status
+		receipt["progress"] = detail.Progress
+		receipt["creatTime"] = detail.CreatTime
+		receipt["name"] = detail.Name
+	}
+	return jsonToolResult(receipt)
 }
