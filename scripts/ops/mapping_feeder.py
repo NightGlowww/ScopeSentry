@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""按需补测绘任务：挑出「今天没扫过、且不是泛解析」的根域，用 default 档建任务。
+"""按需补测绘任务：挑出「还没扫过、且不是泛解析」的根域，用 default 档建任务。
 
-用法（在本地跑，通过 ssh + 管理 API 操作生产）：
-  python3 scripts/ops/mapping_feeder.py --limit 6 --dry-run
-  python3 scripts/ops/mapping_feeder.py --limit 6
+两种候选来源，优先用外部根域清单（huntdeck scope 派生的全部在范围根域）：
+  1. --roots-file（默认同目录 roots.txt）：每行一个根域，这是房源；
+  2. 库内 subdomain 根域聚合（条数 >= 5），补充历史已有的根域。
 
-选根域规则（2026-11-29 固化）：
-  1. 候选来自 subdomain 集合的根域聚合（条数 >= 5）；
-  2. 排除今天已经在任务里扫过的根域（task.creatTime >= 今天，逐行解析 target）；
+用法：
+  python3 mapping_feeder.py --local --limit 8 --max-queue 12 --dry-run
+  python3 mapping_feeder.py --local --limit 8 --max-queue 12
+本地跑（走 ssh）去掉 --local。
+
+选根域规则（2026-11-29 修订）：
+  1. 候选来自 roots.txt（外部清单，优先）+ 库内根域聚合（补充）；
+  2. 排除 task.target 里出现过的根域（扫过的不重复扫，重复测绘实测几乎没有新产出）；
   3. 排除泛解析根域：库里 wildcard 标签占比 >= 50%，或从生产主机随机标签能解析出地址；
-  4. 剩余按条数倒序取前 limit 个，用 default（纯测绘档，无目录扫描/漏洞扫描）建任务。
+  4. 按清单顺序/条数倒序取前 limit 个，用 default（纯测绘档）建任务。
 
 为什么要有它：根域重复测绘几乎没有新发现（实测 6 个已扫根域 10 分钟只多 13 条子域），
-产出量级由「新根域的数量」决定。手动一个个建不现实，所以把它固化成脚本。
+产出量级由「新根域的数量」决定。库内只有 189 个根域，外部清单有 2000+，所以清单是主房源。
 """
-import argparse, json, subprocess, sys, urllib.request
+import argparse, json, os, random, subprocess, sys, time, urllib.request
 
 BASE = 'http://100.115.186.92:8082'
 SSH = ['ssh', '-o', 'ConnectTimeout=25', 'prod-tx-sh-app-01']
-# --local：直接在本机（生产机）上跑，不再 ssh 自己。定时任务用这个模式。
 LOCAL = False
 NODE_TASK_KEY = 'NodeTask:node-jp-01'
 MONGO = ['docker', 'exec', 'scopesentry-mongodb', 'mongosh', '-u', 'admin', '-p',
@@ -48,44 +52,100 @@ def mongo_eval(js):
     # ssh 会把剩余参数拼成一条远端 shell 命令，所以 JS 必须整体做 shell 引用，
     # 否则 JS 里的括号和引号会被远端 bash 吃掉（2026-11-29 实测：print('a|12') 直接语法错）。
     import shlex
-    remote = ' '.join(MONGO) + ' --eval ' + shlex.quote(js)
-    p = subprocess.run(SSH + [remote], capture_output=True, text=True)
+    if LOCAL:
+        # 本机直跑：把 mongosh 和命令分开传，绝不能拼成一条字符串当可执行文件
+        # （2026-11-29 实测：--local 下拼串报 OSError: File name too long）。
+        p = subprocess.run(MONGO + ['--eval', js], capture_output=True, text=True)
+    else:
+        remote = ' '.join(MONGO) + ' --eval ' + shlex.quote(js)
+        p = subprocess.run(SSH + [remote], capture_output=True, text=True)
     return (p.stdout or p.stderr).strip()
 
 
-def candidates(limit):
-    js = ("const d=new Date();const pad=n=>(n<10?'0':'')+n;"
-          "const today=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' 00:00:00';"
-          "const recent=new Set();db.task.find({creatTime:{$gte:today}},{target:1}).forEach(t=>{"
-          "(t.target||'').split('\\n').forEach(l=>{l=l.trim().toLowerCase();if(l)recent.add(l);});});"
-          "const rows=db.subdomain.aggregate([{$match:{rootDomain:{$nin:[null,'']}}},"
-          "{$group:{_id:'$rootDomain',n:{$sum:1},wc:{$sum:{$cond:[{$in:['wildcard',{$ifNull:['$tags',[]]}]},1,0]}}}},"
-          "{$match:{n:{$gte:5}}},{$sort:{n:-1}},{$limit:300}]).toArray();"
-          "rows.filter(r=>!recent.has(String(r._id).toLowerCase())&&(r.wc/r.n)<0.5)"
-          ".slice(0,%d).forEach(r=>print(r._id+'|'+r.n));" % (limit * 3))
-    out = []
-    # mongosh 在 --eval 里会把脚本本身回显到 stdout，必须按「根域|数字」的形状严格过滤，
-    # 否则会把脚本源码当成候选（2026-11-29 实测踩过）。
+def scanned_and_stats():
+    """一次取回：已扫根域集合 + 库内根域的 (条数, wildcard 条数)。"""
+    js = ("const scanned=new Set();db.task.find({},{target:1}).forEach(t=>{"
+          "(t.target||'').split('\\n').forEach(l=>{l=l.trim().toLowerCase();if(l)scanned.add(l);});});"
+          "scanned.forEach(r=>print('S|'+r));"
+          "db.subdomain.aggregate([{$match:{rootDomain:{$nin:[null,'']}}},"
+          "{$group:{_id:'$rootDomain',n:{$sum:1},wc:{$sum:{$cond:[{$in:['wildcard',{$ifNull:['$tags',[]]}]},1,0]}}}}]).forEach("
+          "r=>print('R|'+r._id+'|'+r.n+'|'+r.wc));")
+    scanned, stats = set(), {}
     for line in mongo_eval(js).splitlines():
         s = line.strip()
-        if s.count('|') != 1:
-            continue
-        root, n = s.split('|')
-        if not n.isdigit() or '.' not in root or ' ' in root or '(' in root:
-            continue
-        out.append((root, int(n)))
+        if s.startswith('S|'):
+            v = s[2:].strip().lower()
+            if v and '.' in v and ' ' not in v and '(' not in v:
+                scanned.add(v)
+        elif s.startswith('R|'):
+            parts = s.split('|')
+            if len(parts) == 4 and parts[2].isdigit() and parts[3].isdigit():
+                stats[parts[1].strip().lower()] = (int(parts[2]), int(parts[3]))
+    return scanned, stats
+
+
+# 公共后缀本身不是根域：清单里若混进 *.co.il 这类条目，会选出一个永远空跑的靶。
+PUBLIC_SUFFIXES = {
+    'co.il', 'com.au', 'net.au', 'org.au', 'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'co.jp', 'or.jp',
+    'ne.jp', 'co.kr', 'or.kr', 'com.br', 'com.mx', 'com.ar', 'com.tr', 'com.sg', 'com.hk', 'com.tw',
+    'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'co.nz', 'co.za', 'co.in', 'co.id', 'com.my', 'com.ph',
+    'com.vn', 'com.pk', 'com.eg', 'com.sa', 'com.ua', 'com.pl', 'co.at', 'or.at', 'co.no', 'co.il',
+}
+
+
+def read_roots_file(path):
+    if not path or not os.path.exists(path):
+        return []
+    out = []
+    with open(path, 'r', encoding='utf-8', errors='ignore') as fh:
+        for line in fh:
+            v = line.strip().lower()
+            if not v or v.startswith('#') or '.' not in v or ' ' in v:
+                continue
+            if v in PUBLIC_SUFFIXES or v.startswith('www.'):
+                continue
+            out.append(v)
     return out
 
 
+def db_candidates(limit):
+    """库内根域补充房源：按条数倒序，命中已扫/泛解析占优的在调用方过滤。"""
+    js = ("db.subdomain.aggregate([{$match:{rootDomain:{$nin:[null,'']}}},"
+          "{$group:{_id:'$rootDomain',n:{$sum:1},wc:{$sum:{$cond:[{$in:['wildcard',{$ifNull:['$tags',[]]}]},1,0]}}}},"
+          "{$match:{n:{$gte:5}}},{$sort:{n:-1}},{$limit:%d}]).toArray()"
+          ".forEach(r=>print('C|'+r._id+'|'+r.n+'|'+r.wc));" % max(limit * 4, 200))
+    out = []
+    for line in mongo_eval(js).splitlines():
+        s = line.strip()
+        if not s.startswith('C|'):
+            continue
+        parts = s.split('|')
+        if len(parts) == 4 and parts[2].isdigit() and parts[3].isdigit():
+            out.append((parts[1].strip().lower(), int(parts[2]), int(parts[3])))
+    return out
+
+
+def apex_alive(root):
+    """apex 和 www 都不解析的根域，扫一遍只会空产出（2026-11-29 实测：死域任务 1~2 分钟后零新增）。"""
+    cmd = 'getent hosts %s >/dev/null 2>&1 || getent hosts www.%s >/dev/null 2>&1' % (root, root)
+    if LOCAL:
+        p = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    else:
+        p = subprocess.run(SSH + [cmd], capture_output=True, text=True)
+    return p.returncode == 0
+
+
 def is_wildcard(root):
-    label = 'sswc%d.%s' % (__import__('random').randint(10**6, 10**7), root)
-    p = subprocess.run(SSH + ['getent hosts %s >/dev/null && echo WILDCARD || echo CLEAN' % label],
-                       capture_output=True, text=True)
+    label = 'sswc%d.%s' % (random.randint(10**6, 10**7), root)
+    cmd = 'getent hosts %s >/dev/null 2>&1 && echo WILDCARD || echo CLEAN' % label
+    if LOCAL:
+        p = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    else:
+        p = subprocess.run(SSH + [cmd], capture_output=True, text=True)
     return 'WILDCARD' in p.stdout
 
 
 def create_task(tok, root, idx):
-    import time
     body = {'name': 'map-auto-%d-%d' % (int(time.time()), idx), 'target': root, 'ignore': '',
             'template': 'default', 'allNode': True, 'node': [], 'project': [], 'duplicates': ''}
     req = urllib.request.Request(BASE + '/api/task/add', data=json.dumps(body).encode(), method='POST',
@@ -99,12 +159,14 @@ def create_task(tok, root, idx):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--limit', type=int, default=6)
+    ap.add_argument('--limit', type=int, default=8)
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--local', action='store_true',
                     help='在生产机上直接跑（cron 用），不走 ssh')
     ap.add_argument('--max-queue', type=int, default=5,
                     help='节点队列积压达到这个数就不再补任务（默认 5）')
+    ap.add_argument('--roots-file', default=None,
+                    help='外部根域清单，默认脚本同目录 roots.txt')
     args = ap.parse_args()
     global SSH, LOCAL
     if args.local:
@@ -114,15 +176,42 @@ def main():
     if depth >= args.max_queue:
         print('queue depth %d >= %d, skip feeding' % (depth, args.max_queue))
         return 0
-    cand = candidates(args.limit)
+    roots_path = args.roots_file or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'roots.txt')
+    ext_roots = read_roots_file(roots_path)
+    scanned, stats = scanned_and_stats()
+    print('roots-file=%d scanned=%d known-roots=%d queue=%d' % (len(ext_roots), len(scanned), len(stats), depth))
+
     picked = []
-    for root, n in cand:
+    for root in ext_roots:
+        if root in scanned:
+            continue
+        n, wc = stats.get(root, (0, 0))
+        if n and wc / float(n) >= 0.5:
+            print('skip wildcard-tagged root: %s (%d/%d)' % (root, wc, n))
+            continue
+        if not apex_alive(root):
+            print('skip dead root:', root)
+            continue
         if is_wildcard(root):
             print('skip wildcard root:', root)
             continue
         picked.append((root, n))
         if len(picked) >= args.limit:
             break
+
+    if len(picked) < args.limit:
+        for root, n, wc in db_candidates(args.limit * 5):
+            if len(picked) >= args.limit:
+                break
+            if root in scanned or any(p[0] == root for p in picked):
+                continue
+            if n and wc / float(n) >= 0.5:
+                continue
+            if is_wildcard(root):
+                print('skip wildcard root:', root)
+                continue
+            picked.append((root, n))
+
     print('picked:', picked)
     if args.dry_run or not picked:
         return 0
