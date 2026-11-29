@@ -320,3 +320,47 @@ queue 里 payload 的 Parameters.AssetMapping 抽样：
 → 全节点近 5 分钟截图告警：0 条（此前 49 条/4 分钟）
 quiet-cut 正常兜底：hackerone-ext-content.com / remitly.com 各在静默 3 分钟后收尾
 ```
+## 第五段（2026-11-29 夜）：用 goroutine dump 抓到 wg 泄漏的真凶
+
+上一段用「静默 3 分钟就收尾」把任务救活了，但没回答「到底谁没返回」。这轮加了强制收尾时的全栈落盘，
+拿到 dump 后一眼看清。
+
+### 取证手法
+
+`dumpGoroutines()`（`internal/runner/runner.go`）：强制收尾时 `runtime.Stack(buf, true)` 写到
+`/apps/data/goroutine-dump-<ts>.txt`，日志同时留一行路径。一次 81 KB，够看全貌又不撑爆日志。
+
+### dump 读出来的三件事
+
+```
+155 个 goroutine，其中：
+  sync.WaitGroup.Wait × 1  <- 我加的 waiter（runner.go:104），等不到 Done
+  chan send        × 6  <- 全部停在 httpx 的 jarm.(*oneTimePool).Run（4~6 分钟）
+  passivescan      × 2  <- 任务级长驻，正常
+  其余             = 日志/通知/连接池/pebble/leveldb 的空转
+```
+
+关键判断：**dump 里没有任何扫描模块还在跑**（只有 passivescan 和阻塞的 jarm 池），
+也就是说 target 级 `wg.Wait()` 等的那个 `Done()` 永远不会来 —— 有 Add 没有匹配的 Done。
+
+### 真凶：跳过 WebCrawler 时留下的未配对 Add
+
+`modules/manage.go` 里每个模块都先 `op.ModuleRunWg.Add(1)`，再由模块自己的 `ModuleRun` 收尾 `Done()`。
+而 WebCrawler 被跳过时我用了 `passRunner` 顶替 —— 它没有 `op` 引用，自然不会 `Done()`，
+于是每个目标都留下一个永久挂起的计数：**模块全跑完，任务也不收尾**，只能靠静默超时兜底。
+
+改法：跳过时根本不 `Add`（`Add` 移到 else 分支里）。
+
+### 验收
+
+```
+改前（20:00–20:15）：force finish 8 次 / 23 个完成任务，约 1/3 的目标准靠超时收尾
+改后（20:30–20:55）：force finish 1 次 / 25 分钟；fin 197 -> 202（5 个任务正常进终态）
+```
+
+### 顺带发现的第二个泄漏（未修，已记录）
+
+`libs/httpx/common/hashes/jarm.(*oneTimePool).Run` 有 6 个 goroutine 卡在 `chan send` 4~6 分钟：
+httpx 的 JARM 指纹并发池在没人接收时不会退出。它们不占 `ModuleRunWg`，所以不影响任务收尾，
+但会在长跑节点上越积越多（每个指纹调用可能留几个）。下一步要么给 httpx 关掉 JARM，要么在
+assetmapping 的 httpx 参数里显式禁用。
