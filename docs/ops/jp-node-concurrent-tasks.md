@@ -515,7 +515,7 @@ services/task:     列表里 status=1 且不在集合里、却仍在 NodeTask:<n
 ```
 
 这条修正和吞吐脚本是配套的：脚本里「运行中 6 / 运行中集合 3」的矛盾，现在列表页也会如实分开展示。
-## 任务终态与巡检告警：两个「口径错了」的问题（2026-11-30）
+## 任务终态与巡检告警：三个问题（2026-11-30）
 
 ### 1) 跑到 100% 的任务被收成「失败」
 
@@ -558,6 +558,41 @@ feeder 用的 `default` 模板里 `VulnerabilityScan` 与 `DirScan` 都是**空�
 ```
 
 `quality-report` 的 `alerts` 已为空（此前 `no_findings` 常亮）。
+
+
+### 3) 跑到 10%~90% 的任务被一次发布打断后直接判死
+
+prod 实测（2026-11-30 05:45）：`status=4` 共 47 条，其中 **18 条创建于 11-29**，
+`failCode` 全是 `reconciledStale`，进度分别是 10/50/60/80/90%。
+把这些任务的 `progress/info` 拉出来看，模块是**跑完了**的（`outcome` 有产出、各 `*_end` 都有时间），
+`wallClock` 显示 `scanMinutes 14 / idleMinutes 433` —— 也就是说它扫了 14 分钟，然后空转 7 小时才被判死。
+
+时间点对得上：那批任务是 22:45–23:08 被判的，正是那次发版的窗口。
+**一次发版（节点 `os.Exit(0)` 重启）就会制造一批这种任务**，代价是整条任务重扫一遍。
+僵尸巡检（`SweepStaleTasks`）早就有「先重投、投满 3 次才判死」，
+但对账收尾（`reconcile.finalizeStaleTasks`）没有，直接 `StaleFinalizeReason → status=4`。
+
+改法（两条路径共用一把尺子）：
+
+```
+DecideStaleAction(progress, autoResumeCount, liveNodes, hookReady)   // 纯函数，单测钉住
+  progress >= 100                    -> StaleFinalize（收尾成完成，绝不重投）
+  autoResumeCount >= maxResumeAttempts(3) -> StaleFinalize（收尾成失败）
+  !liveNodes || !hookReady           -> StaleSkip（不动，下一轮再看）
+  其余                                -> StaleResume（投回队首 + autoResumeCount+1）
+```
+
+- 重投不自己实现队列：`reconcile.ResumeHook` 由 `task/common` 的 `init` 注册，
+  走的是同一个 `CreateTaskScanResume`（队首、跳过新任务配额、磁盘/内存闸都在里面）；
+  对账包因此不需要 import common，单测也不用连库。
+- 投递被挡（没有可用节点 / 磁盘闸 / 内存闸 / 同前缀上限）→ **保持现状**，下一轮再试。
+  把一次临时拥塞记成永久失败，是这个 bug 最贵的地方。
+- 重投成功要落痕：`autoResumeCount+1`、清掉 `failReason/failCode/failParams`、
+  `reconcileNote = 对账：节点已不在执行该任务，已重新投回队首继续跑`。
+- 没有存活节点时**不投**：投出去没人领，只会把三次机会烧光。
+
+验证：`go test ./internal/services/task/reconcile/...`（`TestDecideStaleAction` 6 个分支）；
+部署后观察一次发布打断的任务是否变成 `pending + reconcileNote`，而不是 `status=4`。
 
 ### 遗留判断（需要人拍板，未擅自执行）
 

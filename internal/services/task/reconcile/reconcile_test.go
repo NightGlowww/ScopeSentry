@@ -51,3 +51,31 @@ func TestStaleCompleteNote(t *testing.T) {
 		t.Fatalf("note = %q, completed task must not read as failure", got)
 	}
 }
+
+// 僵死任务的去向：先争取继续跑，投不动才收尾。
+// 2026-11-29 夜里一次发布（节点重启）把 18 条跑到 10%~90% 的任务打成失败，
+// 代价是整条任务重扫一遍 —— 这条规则就是为了不再这样。
+func TestDecideStaleAction(t *testing.T) {
+	cases := []struct {
+		name     string
+		progress int
+		attempts int
+		live     bool
+		hook     bool
+		want     StaleAction
+	}{
+		{"跑满 100% 一律收尾成完成，不重投", 100, 0, true, true, StaleFinalize},
+		{"重投次数用完了才判死", 80, maxResumeAttempts, true, true, StaleFinalize},
+		{"还没用完、有存活节点 → 重投", 80, maxResumeAttempts - 1, true, true, StaleResume},
+		{"没有存活节点 → 不动（投出去没人领，只烧次数）", 80, 0, false, true, StaleSkip},
+		{"没注册重投入口 → 不动（宁可晚收尾也不凭空判死）", 80, 0, true, false, StaleSkip},
+		{"零进度也按同一规则走", 0, 0, true, true, StaleResume},
+	}
+	for _, c := range cases {
+		if got := DecideStaleAction(c.progress, c.attempts, c.live, c.hook); got != c.want {
+			t.Fatalf("%s: progress=%d attempts=%d live=%v hook=%v got=%v want=%v",
+				c.name, c.progress, c.attempts, c.live, c.hook, got, c.want)
+		}
+	}
+}
+

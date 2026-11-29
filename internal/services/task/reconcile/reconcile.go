@@ -179,18 +179,25 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 		_ = redisc.Client.Del(ctx, "TaskInfo:tmp:"+id.Hex(), "TaskInfo:time:"+id.Hex()).Err()
 	}
 
-	// 终态收敛：没人在跑、不在队列、且有进度但久无写入的任务，按失败收尾。
+	// 终态收敛：没人在跑、不在队列、且有进度但久无写入的任务 —— 先重投，投不动才收尾。
 	// 放在回退之后：先让状态与现实对齐，再判断谁彻底没救了。
-	finalized, ferr := finalizeStaleTasks(ctx, keepSet)
+	anyLive := false
+	for _, ok := range live {
+		if ok {
+			anyLive = true
+			break
+		}
+	}
+	resumed, finalized, ferr := finalizeStaleTasks(ctx, keepSet, anyLive)
 	if ferr != nil {
 		logger.Error("taskreconcile: finalize stale: " + ferr.Error())
 	}
 
-	if demotedQueued+demotedOrphan+finalized > 0 {
-		logger.Info(fmt.Sprintf("taskreconcile: queued->pending=%d orphan->pending=%d stale->failed=%d (queued=%d current=%d)",
-			demotedQueued, demotedOrphan, finalized, len(queued), len(current)))
+	if demotedQueued+demotedOrphan+resumed+finalized > 0 {
+		logger.Info(fmt.Sprintf("taskreconcile: queued->pending=%d orphan->pending=%d stale->resumed=%d stale->failed=%d (queued=%d current=%d live=%v)",
+			demotedQueued, demotedOrphan, resumed, finalized, len(queued), len(current), anyLive))
 	}
-	return demotedQueued, demotedOrphan, finalized, nil
+	return demotedQueued, demotedOrphan, finalized + resumed, nil
 }
 
 // Start 每 2 分钟对一次账。TASK_RECONCILE=off 关闭。
@@ -232,6 +239,51 @@ const (
 	// progressTimeLayout 节点写进 hash 的时间格式（本地时区）。
 	progressTimeLayout = "2006-01-02 15:04:05"
 )
+
+// ResumeHook 由 task/common 在 init 里注册：把一个「跑了一部分、但已经没人再跑」的任务
+// 重新送回队首。
+//
+// 为什么不直接 import common：投递语义（队首、跳过新任务配额、磁盘/内存闸）只能有一份实现，
+// 而对账包要保持「只读状态 + 少量写」的形状，单测也不该被拉进整个任务服务。
+// 未注册时（单测、工具进程）对账一律不重投，只按原规则收尾。
+var ResumeHook func(ctx context.Context, id string) error
+
+// maxResumeAttempts 与 services/task/task 的 maxAutoResume 取同一个数：
+// 两个入口（僵尸巡检 / 对账收尾）对「重投几次才判死」必须是同一把尺子。
+const maxResumeAttempts = 3
+
+// StaleAction 僵死任务的下一步。
+type StaleAction int
+
+const (
+	// StaleSkip 什么都不做，下一轮再看（没有存活节点 / 没有重投入口）。
+	StaleSkip StaleAction = iota
+	// StaleResume 重新投回队首继续跑。
+	StaleResume
+	// StaleFinalize 收尾落终态：进度 100% 记完成，其余记失败。
+	StaleFinalize
+)
+
+// DecideStaleAction 决定「有进度、但没有任何节点在跑它」的任务该重投还是收尾。
+//
+// 判据顺序（每条都有线上实测依据）：
+//  1. 进度 100% → 直接收尾成完成，绝不重投：活已经干完了，重投等于白扫一遍；
+//  2. 已重投满 maxResumeAttempts 次 → 收尾成失败，避免无限循环；
+//  3. 没有任何存活节点 → 不动：投出去没人领，只会把这三次机会烧光
+//     （2026-11-29 一次性发布打断 18 条任务，就是这个形态）；
+//  4. 没注册重投入口 → 不动，宁可晚收尾也不凭空判死。
+func DecideStaleAction(progress, autoResumeCount int, liveNodes, hookReady bool) StaleAction {
+	if progress >= 100 {
+		return StaleFinalize
+	}
+	if autoResumeCount >= maxResumeAttempts {
+		return StaleFinalize
+	}
+	if !hookReady || !liveNodes {
+		return StaleSkip
+	}
+	return StaleResume
+}
 
 // nodeStaleAfter 节点心跳停更多久算离线。与 watchdog.StaleAfter 取同一个数：
 // 扫描器配置更新是 os.Exit(0) 重启，实测从退出到心跳恢复约 7 分钟，
@@ -326,27 +378,29 @@ func lastProgressEnd(ctx context.Context, taskID string) time.Time {
 	return latest
 }
 
-// finalizeStaleTasks 把僵死任务收尾成失败，返回收尾数量。
+// finalizeStaleTasks 处理「有进度、但没有任何节点在跑」的任务：先重投，投不动才收尾。
+// 返回（重投数, 收尾数）。
 // 只处理 status=0、有进度、非用户停止、且不在队列/不在执行中的任务。
-func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{}) (int, error) {
+func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{}, liveNodes bool) (int, int, error) {
 	col := mongodb.DB.Collection("task")
 	cur, err := col.Find(ctx, bson.M{
 		"status":        0,
 		"progress":      bson.M{"$gt": 0},
 		"stoppedByUser": bson.M{"$ne": true},
-	}, options.Find().SetProjection(bson.M{"_id": 1, "progress": 1, "name": 1}))
+	}, options.Find().SetProjection(bson.M{"_id": 1, "progress": 1, "name": 1, "autoResumeCount": 1}))
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer func() { _ = cur.Close(ctx) }()
 
 	now := time.Now()
-	finalized := 0
+	resumed, finalized := 0, 0
 	for cur.Next(ctx) {
 		var row struct {
-			ID       primitive.ObjectID `bson:"_id"`
-			Progress int                `bson:"progress"`
-			Name     string             `bson:"name"`
+			ID              primitive.ObjectID `bson:"_id"`
+			Progress        int                `bson:"progress"`
+			Name            string             `bson:"name"`
+			AutoResumeCount int                `bson:"autoResumeCount"`
 		}
 		if derr := cur.Decode(&row); derr != nil {
 			continue
@@ -356,6 +410,24 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 		}
 		lastEnd := lastProgressEnd(ctx, row.ID.Hex())
 		if !ShouldFinalizeStale(lastEnd, now, staleFinalizeGrace) {
+			continue
+		}
+		// 先争取「继续跑」，再考虑收尾。
+		// 一条跑到 80% 的任务被判失败，代价是重扫一遍；而一次发布（节点重启）
+		// 就会制造一批这种任务 —— 2026-11-29 夜里 18 条，全部落在 10%~90%。
+		switch DecideStaleAction(row.Progress, row.AutoResumeCount, liveNodes, ResumeHook != nil) {
+		case StaleSkip:
+			continue
+		case StaleResume:
+			if rerr := ResumeHook(ctx, row.ID.Hex()); rerr != nil {
+				// 投递被挡（没有可用节点 / 磁盘闸 / 内存闸 / 同前缀上限）不代表任务有问题：
+				// 保持现状，下一轮对账再试。顺手判死等于把一次临时拥塞记成永久失败。
+				logger.Warn(fmt.Sprintf("taskreconcile: resume stale deferred: %s (%v)", row.Name, rerr))
+				continue
+			}
+			logger.Info(fmt.Sprintf("taskreconcile: stale task resumed: %s (%s) progress=%d attempts=%d",
+				row.Name, row.ID.Hex(), row.Progress, row.AutoResumeCount+1))
+			resumed++
 			continue
 		}
 		// 终态必须带 endTime：列表按它排序、按它做时间窗筛选，留空等于这条记录
@@ -395,7 +467,7 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 			finalized++
 		}
 	}
-	return finalized, cur.Err()
+	return resumed, finalized, cur.Err()
 }
 
 // progressFresh 判断这个任务最近是否还在写进度（收尾窗口内不能回退）。
