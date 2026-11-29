@@ -26,6 +26,42 @@ const info = ref<ConsoleInfo | null>(null)
 const loading = ref(false)
 const error = ref('')
 
+// 配置自检：把 /api/system/config-check 的结论搬到界面上。
+// 此前这个接口只有 API、没有页面 —— 「配了模板但没勾 nuclei 插件」这类问题
+// 只能靠 curl 才发现，看板上只表现为「没有新漏洞」。
+type CheckItem = { name: string; ok: boolean; detail: string }
+const checks = ref<CheckItem[]>([])
+const checksOk = ref(true)
+const checksLoading = ref(false)
+const checksError = ref('')
+// 自检项的中文/英文标签：后端返回的是稳定英文键，未知键回落原样显示
+const CHECK_LABEL_KEYS: Record<string, string> = {
+  templates: 'checkItemTemplates',
+  subfinder_providers: 'checkItemSubfinder',
+  github_monitor: 'checkItemGithub',
+  nodes: 'checkItemNodes',
+  llm: 'checkItemLlm',
+  vuln_scan: 'checkItemVulnScan'
+}
+const checkLabel = (name: string) => {
+  const key = CHECK_LABEL_KEYS[name]
+  return key ? t(key) : name
+}
+const loadChecks = async () => {
+  checksLoading.value = true
+  try {
+    const res: any = await request.get({ url: '/api/system/config-check' })
+    const d = res?.data || {}
+    checks.value = (d.items || []) as CheckItem[]
+    checksOk.value = !!d.ok
+    checksError.value = ''
+  } catch (e: any) {
+    checksError.value = e?.message || t('checkLoadFailed')
+  } finally {
+    checksLoading.value = false
+  }
+}
+
 const load = async () => {
   loading.value = true
   try {
@@ -96,6 +132,7 @@ const depTag = (dep?: { connected: boolean; latencyMs: number; error?: string })
 
 onMounted(() => {
   load()
+  loadChecks()
   loadStorage()
   const { isLeader: statusLeader } = useSingleTabLeader('system-status')
   useVisibleInterval(() => {
@@ -119,6 +156,28 @@ onMounted(() => {
         <ElButton type="primary" :loading="loading" @click="load">{{ t('refresh') }}</ElButton>
       </ElCol>
     </ElRow>
+
+    <ElCard shadow="never" class="mb-12px">
+      <template #header>
+        <div class="check-header">
+          <span>{{ t('checkTitle') }}</span>
+          <ElTag :type="checksOk ? 'success' : 'danger'" effect="light">
+            {{ checksOk ? t('checkPass') : t('checkFail') }}
+          </ElTag>
+          <ElButton size="small" :loading="checksLoading" @click="loadChecks">
+            {{ t('refresh') }}
+          </ElButton>
+        </div>
+      </template>
+      <div v-if="checksError" class="err">{{ checksError }}</div>
+      <div v-for="item in checks" :key="item.name" class="check-row">
+        <ElTag :type="item.ok ? 'success' : 'warning'" effect="plain" size="small">
+          {{ item.ok ? t('checkPass') : t('checkFail') }}
+        </ElTag>
+        <span class="check-name">{{ checkLabel(item.name) }}</span>
+        <span class="check-detail" :title="item.detail">{{ item.detail }}</span>
+      </div>
+    </ElCard>
 
     <ElRow :gutter="12" class="mb-12px">
       <ElCol :span="6">
@@ -289,5 +348,29 @@ onMounted(() => {
   margin-left: 12px;
   color: var(--el-color-danger);
   font-size: 12px;
+}
+.check-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.check-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+.check-row:last-child {
+  border-bottom: none;
+}
+.check-name {
+  min-width: 150px;
+  font-weight: 500;
+}
+.check-detail {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  word-break: break-all;
 }
 </style>

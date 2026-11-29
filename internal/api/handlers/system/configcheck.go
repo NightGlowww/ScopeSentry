@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/api/response"
+	"github.com/Autumn-27/ScopeSentry/internal/constants"
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	dbredis "github.com/Autumn-27/ScopeSentry/internal/database/redis"
 	"github.com/Autumn-27/ScopeSentry/internal/services/jev"
@@ -72,6 +73,53 @@ type checkItem struct {
 	Detail string `json:"detail"`
 }
 
+// toStrSlice 把 bson 数组转成字符串切片（只保留字符串元素，其它忽略）。
+func toStrSlice(v interface{}) []string {
+	out := []string{}
+	switch x := v.(type) {
+	case bson.A:
+		for _, it := range x {
+			if s, ok := it.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+	case []interface{}:
+		for _, it := range x {
+			if s, ok := it.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+	case []string:
+		out = append(out, x...)
+	}
+	return out
+}
+
+// sliceHasString 把 bson 里拿到的数组（bson.A / []interface{} / []string）当字符串集合查。
+func sliceHasString(v interface{}, want string) bool {
+	switch x := v.(type) {
+	case bson.A:
+		for _, it := range x {
+			if s, ok := it.(string); ok && s == want {
+				return true
+			}
+		}
+	case []interface{}:
+		for _, it := range x {
+			if s, ok := it.(string); ok && s == want {
+				return true
+			}
+		}
+	case []string:
+		for _, s := range x {
+			if s == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ConfigCheck 只读自检，不改任何东西。
 func ConfigCheck(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
@@ -87,6 +135,9 @@ func ConfigCheck(c *gin.Context) {
 	var tplTotal int
 	var critNotes []string
 	var optNotes []string
+	// 漏洞面统计：见下面第 6 项
+	var tplWithVulList, tplNucleiSelected int
+	var vulnMismatch []string
 	cur, _ := mongodb.DB.Collection("ScanTemplates").Find(ctx, bson.M{})
 	if cur != nil {
 		var docs []bson.M
@@ -96,6 +147,16 @@ func ConfigCheck(c *gin.Context) {
 		for _, d := range docs {
 			params, _ := d["Parameters"].(bson.M)
 			name, _ := d["name"].(string)
+			// 漏洞面：vullist 设了清单，但 VulnerabilityScan 里没勾 nuclei 插件
+			// （注入分支见 services/task/common.GetScanTemplate：不在数组里就整段跳过）
+			if len(toStrSlice(d["vullist"])) > 0 {
+				tplWithVulList++
+				if sliceHasString(d["VulnerabilityScan"], constants.PluginNuclei) {
+					tplNucleiSelected++
+				} else if name != "" && len(vulnMismatch) < 5 {
+					vulnMismatch = append(vulnMismatch, name)
+				}
+			}
 			var critMissing, optMissing []string
 			for _, m := range criticalModules {
 				if !moduleConfigured(params, m) {
@@ -127,6 +188,22 @@ func ConfigCheck(c *gin.Context) {
 		tplDetail += " optional_not_configured: " + strings.Join(optNotes, " ")
 	}
 	items = append(items, checkItem{"templates", tplMissing == 0, tplDetail})
+
+	// 6) 漏洞面：模板设了漏洞模板清单（vullist），但没勾选 nuclei 插件。
+	//
+	// 代码语义（services/task/common.GetScanTemplate）：只有 VulnerabilityScan 数组里含 nuclei 插件 hash 时，
+	// 才会把 vullist 拼成 "-t …" 注入该阶段；不在数组里就整段跳过 —— 任务照跑、日志不报错，
+	// 只是永远不会有漏洞结果。2026-11-30 实测：9 个模板 vullist 都写着「All Poc」，VulnerabilityScan 全为空，
+	// 于是全站不跑 nuclei，而看板上只是「没有新漏洞」，看不出是配置没接上。
+	vulnDetail := "templates_with_vullist=" + itoa(tplWithVulList) +
+		" nuclei_selected=" + itoa(tplNucleiSelected)
+	if len(vulnMismatch) > 0 {
+		vulnDetail += " 设置了清单但没勾 nuclei 插件: " + strings.Join(vulnMismatch, ",")
+	}
+	if tplWithVulList > 0 && tplNucleiSelected == 0 {
+		vulnDetail += "（这些模板不会产出漏洞：注入分支要求 VulnerabilityScan 含 nuclei 插件）"
+	}
+	items = append(items, checkItem{"vuln_scan", !(tplWithVulList > 0 && tplNucleiSelected == 0), vulnDetail})
 
 	// 2) subfinder provider：有 key 却没接进去的，单独点出来
 	var sfVal string
