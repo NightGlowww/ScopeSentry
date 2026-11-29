@@ -524,3 +524,33 @@ ipRowSpan=200  portsTruncated=true  portsTotal=1814
 
 即截断和标记在 UI 的真实数据通路上同样成立；配合已发布的 bundle（`/assets/zh-CN-BINP0S0G.js` 内含该文案）
 与三语键校验，标签的显示条件与文案都到位。
+## IP 展开视图单页上限 50（2026-11-30）
+
+单 IP 已经限了 200 行，但**页大小**还开着：前端 page-sizes 给到 `[10, 20, 50, 100, 200, 500, 1000]`，
+1000 个 IP × 最多 200 行 = 最多 20 万行，浏览器表格会直接拖死。这道闸要在服务端和前端同时收。
+
+```
+服务端 ip.go：maxIPAssetPageIPs = 50（注意与 read_model.go 的 maxIPPageSize=200 是两个不同上限，
+              一个是「展开视图的 IP 数」，一个是「读模型的分页大小」，不要混）
+前端 IP.vue：page-sizes 收敛为 [10, 20, 50]，注释写明与服务端同源
+```
+
+验收（`POST /api/assets/ip` 实测，search 为空取全量）：
+
+```
+requested ps=10    rows=91   distinct_ips=10   total=4082
+requested ps=50    rows=371  distinct_ips=50   total=4082
+requested ps=1000  rows=371  distinct_ips=50   total=4082   ← 被收敛
+```
+
+### 顺带记一个门禁坑
+
+本轮 `mcp_budget` / `mcp_rowspan` 先报了 FAIL，真实原因是**临时 MCP key 已被删除**（401），
+但脚本把每个工具都记成「调用失败: HTTP Error 401」，看起来像工具坏了。
+
+```
+现状：门禁不区分「凭据失效」与「工具故障」
+待办：两个门禁在正式跑之前先 tools/list 探一次 key，401/403 时打印 MCP_KEY_INVALID 并直接退出
+```
+
+换成新 key 后 7 道 MCP 门禁全绿、`VERIFY_ALL=PASS`。
