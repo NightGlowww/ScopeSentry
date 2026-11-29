@@ -78,6 +78,10 @@ var (
 	vulnerabilityFields = []string{
 		"url", "vulnid", "vulnname", "matched", "project", "level", "time",
 		"taskName", "rootDomain", "tags", "status", "hash",
+		// 确认来路：导出的表格里必须能看出「这条是谁确认的、人工还是自动」。
+		// 这几个字段 2026-11-30 才在 models.Vulnerability 里声明，导出清单当时没跟上——
+		// 于是界面上看得到、导出来的表格里又没了。
+		"statusSource", "confirmedBy", "confirmedAt", "verifyState",
 	}
 )
 
