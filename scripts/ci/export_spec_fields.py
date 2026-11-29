@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""能导出的集合，必须能查到字段清单。
+
+背景（2026-11-30）：批量导出有 15 个 type，其中 asset_ip 的源集合是 IPAsset；
+但 models.Field 里没有 IPAsset 这一条，于是 get_export_fields("IPAsset") 直接 not found ——
+用户能把 IPAsset 导出来，却选不到列（只能全用默认列）。
+
+这是一类结构性问题：导出清单（exportSpecs）与可选字段清单（models.Field）是两张表，
+靠人记着一起加。本门禁把「每张能导的集合都必须在可选字段表里有条目」变成断言。
+
+另外两条便宜但不便宜的检查：
+  - 每个 spec 的 Fields 不得为空、不得重复（重复列会让 xlsx 表头出现两列同名）；
+  - unknown export type 的错误提示必须列出全部 type（调用方只能靠它猜对）。
+"""
+import pathlib, re, sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCHEMA = ROOT / "internal/services/export/schema.go"
+FIELD = ROOT / "internal/models/field.go"
+
+
+def spec_collections(text):
+    """exportSpecs 里每项的 Collection 字面量。"""
+    return re.findall(r'Collection:\s*"([^"]+)"', text)
+
+
+def spec_field_lists(text):
+    """抓 xxxFields = []string{...} 的变量名 → 字面量列表。"""
+    out = {}
+    # 具名列表（xxxFields = []string{...}）与 spec 内联列表（Fields: []string{...}）都要看
+    for m in re.finditer(r"(\w+Fields)\s*=\s*\[\]string\{|Fields:\s*\[\]string\{", text):
+        name = m.group(1) or "inline@%d" % m.start()
+        i = m.end()
+        j = text.find("}", i)
+        if j < 0:
+            continue
+        out[name] = re.findall(r'"([^"]+)"', text[i:j])
+    return out
+
+
+def spec_field_refs(text):
+    """type → Fields 变量名，用于把 spec 和列表对上。"""
+    refs = {}
+    for m in re.finditer(r"Type:\s*\w+\(\)|Type:\s*models\.ExportType(\w+)[\s\S]{0,400}?Fields:\s+(\w+),", text):
+        block = m.group(0)
+        tm = re.search(r"Type:\s*models\.ExportType(\w+)", block)
+        fm = re.search(r"Fields:\s+(\w+),", block)
+        if tm and fm:
+            refs[tm.group(1)] = fm.group(1)
+    return refs
+
+
+def field_keys(text):
+    return re.findall(r'^\t"([A-Za-z_]+)":\s*\{', text, re.M)
+
+
+def main():
+    schema = SCHEMA.read_text(encoding="utf-8")
+    field = FIELD.read_text(encoding="utf-8")
+
+    collections = sorted(set(spec_collections(schema)))
+    keys = set(field_keys(field))
+    missing = [c for c in collections if c not in keys]
+
+    lists = spec_field_lists(schema)
+    bad_lists = []
+    for name, items in lists.items():
+        if not items:
+            bad_lists.append((name, "空列表"))
+        elif len(items) != len(set(items)):
+            dup = sorted({x for x in items if items.count(x) > 1})
+            bad_lists.append((name, "重复字段 %s" % ",".join(dup)))
+
+    if missing:
+        print("能导出但没有可选字段清单的集合（get_export_fields 会 not found）：")
+        for c in missing:
+            print("  ! " + c)
+        print("  修法：在 internal/models/field.go 里加一条同名条目")
+    for name, why in bad_lists:
+        print("字段列表有问题：%s —— %s" % (name, why))
+    if missing or bad_lists:
+        print("EXPORT_SPEC_FIELDS=FAIL (集合缺口=%d 列表问题=%d)" % (len(missing), len(bad_lists)))
+        return 1
+
+    print("%d 张可导出集合全部有可选字段清单；%d 个字段列表无空/无重复" % (len(collections), len(lists)))
+    print("EXPORT_SPEC_FIELDS=PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1258,6 +1258,30 @@ update OK  → after : name=…-v2 vullist=[All Poc] sub=2 url=2（未列出的�
 
 `verify_all.sh` 的 `go` 项一直只跑 `build + vet`，**`TestXxx` 从未被执行**。
 这次改模块口径时 `template_validate_test.go` 还按旧口径断言（缺 DirScan 应报错），红着也没人知道——
-直到我手工跑 `go test` 才发现。新增门禁 `go_tests`：全量 `go test ./...`，**72 个包通过**。
+本地门禁现在 **30 道**。
 
-本地门禁现在 **29 道**。
+## 导出有**三套名字**，别混（2026-11-30 线上逐个探过）
+
+同一件事「导出」在三个地方用三套标识符，混用会得到 not found / unknown export type：
+
+| 入口 | 取值集合 | 例子（有效） | 例子（无效） |
+| --- | --- | --- | --- |
+| `get_export_fields(index)` | **集合名**（`models.Field` 的键，16 个） | `asset` `subdomain` `UrlScan` `httpAsset` `RootDomain` `app` `mp` `crawler` `otherAsset` `DirScanResult` `SensitiveResult` `SubdomainTakerResult` `vulnerability` `IPAsset` `asset_fileleak` `asset_npoc_service` | `url` `ip` `poc` `sensitive` `cip` |
+| `create_export_task(index)` | **检索索引**（`helper.SearchKey`，8 个） | `asset` `SensitiveResult` `DirScanResult` `vulnerability` `subdomain` `SubdomainTakerResult` `UrlScan` `PageMonitoring` | `IPAsset` `httpAsset` `url` `ip` |
+| `preview_batch_export(type)` | **batch 导出类型**（`exportSpecs`，15 个） | `site` `domain` `ip` `url` `ip_port` `cip` `wih` `asset_ip` `asset_domain` `asset_site` `asset_wih` `vulnerability` `sensitive` `fileleak` `npoc_service` | `asset` `subdomain` `httpAsset` |
+
+三套集合的关系不是包含：`url` 只在 batch 口径里合法；`subdomain` 在集合名与检索索引里合法、在 batch 口径里非法（那边叫 `domain`）；
+`IPAsset` 是集合名，但**不在**检索索引里，所以能 `get_export_fields(IPAsset)`、不能 `create_export_task(index=IPAsset)`。
+
+工具描述现在写的是各自真实清单（`preview_batch_export` 的 type 列表由 `export.ExportTypes()` 拼出来，不会写死）；
+`get_export_fields` 报错时直接列出可用集合名（`models.ExportFieldKeys()`），不用猜。
+
+### 新门禁 `export_spec`
+
+「能导出的集合，必须能查到字段清单」：`exportSpecs` 里出现的每个 `Collection` 都要在 `models.Field` 里有同名条目。
+第一版就抓到两个真缺口 —— `IPAsset`（`type=asset_ip` 的源集合）和 `asset_fileleak` / `asset_npoc_service`
+（节点侧写入、服务端只读导出的两张表）：导出有它们，`get_export_fields` 却是 `not found`，用户只能全用默认列。
+补进 `models.Field` 后 PASS。负向测试：把 `IPAsset` 改名成 `IPAssetX`，门禁立刻 `EXPORT_SPEC_FIELDS=FAIL (集合缺口=1)`。
+
+顺带一条：`export_spec` 还检查每个字段列表非空且无重复 —— 重复列会让 xlsx 出现两列同名，
+下游按列名取值时拿到哪一列是由 excelize 决定的，属于「看起来对、其实不确定」。

@@ -180,8 +180,9 @@ def main():
         ('get_console_info', {}),
         ('get_dashboard_stats', {}),
         ('get_export_fields', {'index': 'asset'}),
-        # 导出预演：只读、不落文件。用 asset 类型 + 1 行级筛选，线上几百毫秒。
-        ('preview_batch_export', {'type': 'asset', 'project': ''}),
+        # 导出预演：只读、不落文件。type 取 batch 口径（不是集合名），vulnerability 只有个位数行，
+        # 20 行预览 + count 都是毫秒级；用 asset/subdomain 会去数几十万行。
+        ('preview_batch_export', {'type': 'vulnerability'}),
         ('get_system_info', {}),
         ('intel_for_assets', {'limit': 1}),
         ('list_asset_groups', {}),

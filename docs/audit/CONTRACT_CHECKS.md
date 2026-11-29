@@ -92,6 +92,8 @@ SS_BASE=http://<host>:8082 SS_TOKEN=<JWT> [MCP_KEY 或 SS_MCP_KEY=<ssk_...>] bas
 
 新增不变量时：先想清楚「它失败时用户会看到什么」，再按同样的 `ok/bad` 风格追加一节。
 新增 MCP 工具时：同时在 `scripts/ci/mcp_sweep.py` 的 READ/GUARD 表里加一行，否则它不会被任何回归覆盖。
+新增可导出集合时：`exportSpecs` 里的 `Collection` 必须在 `internal/models/field.go` 有同名条目，
+否则 `get_export_fields` 报 not found、界面上只能全用默认列 —— 由 `export_spec_fields.py` 守（负向测试过）。
 
 ## 界面文案不许硬编码中文（i18n_guard.py）
 
@@ -258,8 +260,12 @@ bash scripts/ci/verify_all.sh        # 全部本地门禁，末行 VERIFY_ALL=PA
 node scripts/ci/i18n_keys.js         # 单跑 i18n key 检查
 ```
 
-`verify_all.sh` 跑 7 道本地门禁（typecheck / i18n_keys / i18n_guard / feedback / payload /
-scope_drift / mcp_closure）+ `go build` + `go vet`；`column_field` 需要线上凭据，没给就 SKIP。
+`verify_all.sh` 目前跑 **30 道**本地门禁（清单以脚本里的 `gate` 行为准：typecheck / unit_tests /
+i18n_keys / i18n_hardcode / feedback / payload / scope_drift / mcp_closure / mcp_pairing /
+mcp_schema_strict / go / closure_budget / ui_closure / ui_error_state / task_projection / vuln_fields /
+export_spec / docs_count / quality_contract / module_policy / go_tests / dead_code / cell_css / failcode /
+backend_i18n / mcp_param 等）+ `go build` + `go vet`；需要线上凭据的（column_field / mcp_output /
+filter_matrix / mcp_scope_enforce / write_ghost）没给就 SKIP，`integration` 需要真实 Mongo/Redis。
 判定契约只有一条：每条门禁的输出里必须出现 `=PASS`，否则打印尾部并以 1 退出 ——
 避免「脚本跑失败但汇总看着是绿的」。
 

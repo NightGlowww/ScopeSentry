@@ -1,5 +1,7 @@
 package models
 
+import "sort"
+
 // Field 定义所有可导出字段
 var Field = map[string][]string{
 	"asset": {
@@ -32,6 +34,19 @@ var Field = map[string][]string{
 	"UrlScan": {
 		"input", "source", "outputtype", "output", "status", "length", "time",
 		"body", "project", "taskName", "resultId", "rootDomain", "tags",
+	},
+	// 节点侧写入、服务端只读导出的两张集合（type=fileleak / npoc_service）。
+	// 字段名沿用 ARL-Next 的 bson 名，与 export/schema.go 里两条 spec 的 Fields 一致。
+	"asset_fileleak": {
+		"url", "site", "title", "status_code", "content_length", "insert_time", "update_date",
+	},
+	"asset_npoc_service": {
+		"scheme", "host", "port", "target", "insert_time",
+	},
+	// IPAsset 是批量导出 type=asset_ip 的源集合；少了这一条，get_export_fields(IPAsset) 直接 not found，
+	// 于是「能导」但「选不到列」——由 scripts/ci/export_spec_fields.py 守。
+	"IPAsset": {
+		"ip", "ports", "project", "taskName", "rootDomain", "time",
 	},
 	"vulnerability": {
 		"url", "vulnid", "vulname", "matched", "project", "level", "time",
@@ -83,4 +98,15 @@ func IsOtherAssetField(field string) bool {
 		}
 	}
 	return false
+}
+
+// ExportFieldKeys 返回可选字段清单里出现过的全部集合名（排序）。
+// 用途：get_export_fields 报错时直接列出可用值 —— 调用方不该靠猜或翻源码。
+func ExportFieldKeys() []string {
+	keys := make([]string, 0, len(Field))
+	for k := range Field {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }

@@ -757,9 +757,12 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name: "preview_batch_export",
+		// type 的取值来自 exportSpecs（export.ExportTypes()），和 get_export_fields 的集合名是两套，
+		// 这里直接把真实清单拼进描述，避免又写成「asset/subdomain/url/ip」这种半对半错的示例。
 		Description: "导出预演：返回该类数据的实际列名（fields）、全部可选字段（availableFields）、" +
 			"前 20 行内容与命中总数 total。批量导出前先跑一次，确认列和量级再花钱导。" +
-			"availableFields 与 get_export_fields 是两条独立清单，两者都应包含你需要的字段。",
+			"availableFields 与 get_export_fields 是两条独立清单，两者都应包含你需要的字段。" +
+			"type 取值：" + strings.Join(export.ExportTypes(), "/") + "。",
 	}, previewBatchExport)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
@@ -3237,7 +3240,9 @@ func listExportRecords(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) 
 }
 
 type getExportFieldsInput struct {
-	Index string `json:"index" jsonschema:"数据类型，如 asset/subdomain/url/ip/poc/vulnerability"`
+	// 这里的取值是**集合名**（models.Field 的键），和 create_export_task 的检索索引不是同一套：
+	// 线上实测 url/ip/poc/sensitive/cip 都不在这张表里，写进示例会把人带进 not found。
+	Index string `json:"index" jsonschema:"集合名；可用 asset/subdomain/UrlScan/httpAsset/RootDomain/app/mp/crawler/otherAsset/DirScanResult/SensitiveResult/SubdomainTakerResult/vulnerability/IPAsset/asset_fileleak/asset_npoc_service"`
 }
 
 func getExportFields(ctx context.Context, _ *mcp.CallToolRequest, input getExportFieldsInput) (*mcp.CallToolResult, any, error) {
@@ -3249,13 +3254,14 @@ func getExportFields(ctx context.Context, _ *mcp.CallToolRequest, input getExpor
 	}
 	fields, err := d.exportService.GetExportFields(ctx, input.Index)
 	if err != nil {
-		return errorResult("获取导出字段失败", err)
+		// 报错要能自解释：把可用集合名列出来，调用方不用去翻代码或猜。
+		return errorResult("获取导出字段失败（可用集合名："+strings.Join(models.ExportFieldKeys(), ",")+"）", err)
 	}
 	return jsonToolResult(ginH{"index": input.Index, "fields": fields})
 }
 
 type previewBatchExportInput struct {
-	Type      string   `json:"type" jsonschema:"导出类型，如 asset/subdomain/url/ip/vulnerability/sensitive/asset_site/cip"`
+	Type      string   `json:"type" jsonschema:"导出类型（与 get_export_fields 的集合名不是同一套）；传错会返回 supported 列表，也在工具描述里"`
 	Project   string   `json:"project,omitempty" jsonschema:"只导该项目（项目名）"`
 	TaskName  string   `json:"taskName,omitempty" jsonschema:"只导该任务的产出（任务名，不是任务 ID）"`
 	StartTime string   `json:"startTime,omitempty" jsonschema:"起始时间 YYYY-MM-DD HH:MM:SS（含）"`
@@ -3294,7 +3300,7 @@ func previewBatchExport(ctx context.Context, _ *mcp.CallToolRequest, input previ
 }
 
 type createExportTaskInput struct {
-	Index            string                   `json:"index" jsonschema:"数据类型，如 asset/subdomain/url/ip"`
+	Index            string                   `json:"index" jsonschema:"检索索引（不是集合名）：asset/SensitiveResult/DirScanResult/vulnerability/subdomain/SubdomainTakerResult/UrlScan/PageMonitoring"`
 	Fields           []string                 `json:"fields" jsonschema:"要导出的字段列表，可先用 get_export_fields 查询"`
 	FileType         string                   `json:"fileType,omitempty" jsonschema:"文件类型：xlsx/json，默认 xlsx（csv 会被导出文件名校验拒绝）"`
 	Quantity         int                      `json:"quantity,omitempty" jsonschema:"导出行数上限，默认 1000，最大 200000"`
