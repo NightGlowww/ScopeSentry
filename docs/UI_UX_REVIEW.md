@@ -381,5 +381,50 @@ option 的 value 字面量 "resultSet" 也在（说明选项与文案都进包�
    本来就是空的（每轮才解析），于是「立即运行」对合法配置永远报「计划任务没有目标」。
    改成 `Target 空 && ResultSetID 也空`才拦。
 
-另一条验收笔记：查下拉选项**不要按 class 找**（Element 的虚拟列表用的不是 `el-select-dropdown__item`，
-按它查永远是 0 条，会误判成「下拉没渲染」）；直接按可见文本找，或读 select 的当前值。
+另一条验收笔记（第 221 轮更正）：上一轮写「按 `el-select-dropdown__item` 查永远是 0 条」是**错的** ——
+`ElSelectV2` 的选项同样是 `.el-select-dropdown__item`，查到 0 条的真实原因是当时 popper 还没展开
+（`.el-select__popper` 的 `display:none`）。正确判据是「先确认 popper 可见（`display` 非 none 且高度 > 0），
+再在 popper 内部按 class 找选项」。
+
+## 第 221 轮：从结果集建任务，全链路真点通（含反向入口）
+
+上一轮停在「选了结果集，但节点/模板两个下拉展开不了」。这轮把三个卡点逐个定位掉，并把闭环走完。
+
+**卡点一：节点下拉其实打开了，点错了地方。** `ElSelectV2` 的下拉 popper 上沿在 `y=667`，
+选项矩形在 `y=728..762`（中心 745）；我一直在点 667，命中的是 popper 的上边框。
+改按选项矩形中心点 → `node-jp-01` 标签立刻出现。
+
+**卡点二：模板下拉的 popper 卡在入场动画。** 它有内容、`display:block`、`aria-hidden=false`，
+但 `opacity:0` 且 `transform: matrix(1,0,0,0,0,0)`（scaleY 0）—— 停在 `el-zoom-in-top-enter-from`。
+这是**后台标签页**里 Vue `Transition` 依赖的 `requestAnimationFrame` 被节流，动画不推进；
+前景浏览器里不会出现这种状态。绕法：不碰 popper，聚焦后 `ArrowDown` + `Enter`，
+选中结果与视觉状态无关（键盘路径两轮都稳）。
+
+**卡点三：模板字段"点不到"。** 弹窗 body 是 `.el-scrollbar__wrap`（`scrollHeight=856` / `clientHeight=600`），
+模板在折叠线以下，`elementFromPoint` 在那个坐标返回的是遮罩层。先 `scrollTop = scrollHeight` 再量坐标。
+
+**闭环证据**（prod `7da83de7`，全部真实点击/按键）：
+
+```
+任务页 → 新建任务 → 目标来源「从结果集」→ 选 2 条 · e2e → 节点 node-jp-01 → 模板 deep-dirscan → 保存
+→ toast「任务创建成功」
+→ 任务 taskNum=2，target = ci-e2e-1.invalid / ci-e2e-2.invalid，resultSetId 持久化，template 落的是模板 id
+```
+
+**新增反向入口**：原来只有「资产列表 → 保存为结果集」，存完就没有回去的路。
+结果集页每行加「建任务」，打开建任务弹窗时预置 `targetSource=resultSet` + 该条 id。
+`AddTask` 加两个可选 props（`presetTargetSource` / `presetResultSetId`）；
+预置赋值必须写在 `targetSource` 的 watch **之后** —— 那个 watch（flush: pre）会把非 resultSet 来源的
+`resultSetId` 清空，先写会被它抹掉。下拉 label 由列表拼出来，所以预置时强制 `loadResultSets(true)`，
+否则框里只有一个裸 id。
+
+**反向入口验收**（prod `befde1b19`，真实点击）：
+
+```
+结果集页 → 行内「建任务」→ 弹窗「新建任务」：目标来源=从结果集，结果集=3 条 · ui-check · 2026-11-30 05:37:47
+→ 填名 → 模板 deep-dirscan → 保存 → toast「任务创建成功」
+→ 任务 taskNum=3，target = rs-ui-1/2/3.invalid，resultSetId 与预置一致
+```
+
+两次验收建的测试任务与结果集都已删掉（`deleted:1` ×2），prod 队列没留垃圾任务。
+

@@ -1377,12 +1377,22 @@ delete_result_set(confirm=true)          → deleted=1, missing=[]；再 get 报
 UrlScan 支持按 id 解析，其余类型明确提示不支持）；管理页在 `#/asset-information/result-set`，
 能看列表、开详情抽屉（全文 + 复制全部）、删除。
 
+反向入口（第 221 轮）：结果集页每行有「建任务」，直接开建任务弹窗并预置「从结果集 + 该条 id」。
+预置是通过 `AddTask` 的两个可选 props（`presetTargetSource` / `presetResultSetId`）做的，
+赋值写在 `targetSource` 的 watch 之后（那个 watch 会清掉非 resultSet 来源的 `resultSetId`），
+并强制拉一次列表 —— 否则框里只有一个裸 id 没有 label。
+
 REST 面（同一仓库）：`POST /api/result-set`、`GET /api/result-set/list`、`GET /api/result-set/:id`、
 `POST /api/result-set/delete`（需 confirm=true）。
 
 `POST /api/task/add` 也认 `resultSetId`（与 MCP 的 `create_scan_task(resultSetId)` 同一条路）：
 handler 把 items 拼成 `target`、`targetSource` 置 `general`，与 `target` 互斥。
-`models.Task` 里的 `ResultSetID` 是 `bson:"-"` —— 只是入参，不落库。
+
+`models.Task.ResultSetID` 是**落库**的（`bson:"resultSetId,omitempty"`）。一次性任务建完就有了
+解析好的 `target`，这个字段只是留痕；**计划任务**靠它每轮重新读结果集
+（`services/task/common/common.go`：`ResultSetID` 优先于 `Target`，读失败直接报错而不是扫空）。
+`/api/task/scheduled/add` 只校验结果集存在、不解析；所以计划任务的 `target` 本来就是空的，
+`RunScheduledTaskNow` 的守卫是「`Target` 与 `ResultSetID` 都空」才拦。
 
 线上实测（2026-11-30）：`POST /api/task/add {resultSetId}` → 建出的任务 `taskNum=2`，
 `get_task.target` = `"ci-rs-a.invalid\nci-rs-b.invalid"`；同时传 `target` 返回 400。
