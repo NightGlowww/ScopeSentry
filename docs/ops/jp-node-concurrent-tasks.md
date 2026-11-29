@@ -146,3 +146,50 @@ index 1bbe9f3..51e40f6 100644
  	}
  }
 ```
+
+## 后续（2026-11-29 补）：并发任务必须用集合登记「运行中」
+
+并发开启后暴露了一个更致命的问题：**节点在跑 2 个任务，服务端只看见 1 个**。
+
+### 现象
+
+- 节点日志 17:08:24 / 17:08:26 连续 `Task begin`，容器内两个目标同时在跑（telenor.se、nubank.com.br）
+- 库里 `task` 只有 1 条 status=1；另一条挂着 `progress=8` 却是 status=0
+- 队列长度不变、任务「永远待开始」，用户侧观感就是「队列卡死」
+- 另有一条历史 failReason：`reconciled: 未在任何节点执行，状态回退为待开始`（累计 7 条）
+
+### 根因
+
+`node:<节点名>:currentTask` 是**单值字符串键**。两个任务并行时后写的覆盖先写的，于是：
+
+1. `internal/services/task/reconcile` 只把 currentTask 里的那一个 id 当作「运行中」，
+   另一个正在跑的任务不满足「在队列 ∪ 在跑」，被回退成 status=0；
+2. 回退的同时它还删掉 `TaskInfo:tmp:<id>` / `TaskInfo:time:<id>`，
+   于是 TaskProgress 也无法把该任务翻回运行中；
+3. 状态在 0/1 之间来回抖，节点侧 `Task begin` 会重复出现（同一个 id 跑了两遍）。
+
+### 修法
+
+节点侧（`~/ss-scan/internal/task/task.go`）：
+
+- `Task begin` 时 `SADD node:<节点>:runningTasks <taskID>`；任务结束时 `SREM`；
+- 同步把 `currentTask` 改写成逗号分隔的 CSV，老服务端仍能读到其中一个 id；
+- 顺手修 `task dispatcher started: 0 concurrent task loops`（格式串漏 `%d`，运维看不到实际并发数）。
+
+服务端（本仓库）：
+
+- 新增 `internal/utils/nodetasks`：`SetKey` / `LegacyKey` / `ParseIDs` / `IDsOf`（集合优先、CSV 兜底）/ `Hosts`（任务 id → 节点名）；
+- `reconcile`：`current` 集合用 `IDsOf` 填充；
+- `watchdog.busyTaskIDs`：改走 `Hosts`，停滞检测才能看见第二个任务；
+- `watchdog.reconcileZombieNodes`：按 id 逐个 `SREM` 后释放，不再只处理一个；
+- `repositories/node.NodeRuntime`：展示取集合第一个 id。
+
+### 验收（生产实测）
+
+```
+SMEMBERS node:node-jp-01:runningTasks  -> 2 个 id
+GET      node:node-jp-01:currentTask    -> "<idA>,<idB>"
+mongo task                              -> running=2  pending=10（此前 running=1）
+节点日志                                 -> task dispatcher started: 2 concurrent task loops
+reconciled 回退条数                       -> 7（修复后 170 秒内不再增长）
+```
