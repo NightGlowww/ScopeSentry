@@ -829,3 +829,31 @@ UNIT_TESTS=PASS · VERIFY_ALL=PASS
 
 教训：同一个现象（span 不一致）有两个来源——分页切和瘦身切。只修一处永远绿不了，
 而门禁的价值正在于它不接受「修了一半」。
+## 瘦身回执要说清「砍的是哪个列表、砍掉多少行」（2026-11-30）
+
+128 KB 预算上线后，回执只有一句 `truncated: true`。对调用方来说这不够用：
+它知道「被截断了」，但不知道该缩小 pageSize 还是加 filter，也不知道少了哪些数据。
+
+补三个字段（`internal/mcp/server.go`）：
+
+```
+truncatedList   被裁的列表路径（如 list / items）
+requestedRows   裁之前有多少行
+returnedRows    裁之后剩多少行
+```
+
+实测（pageSize=200，两个最重的列表工具）：
+
+```
+list_tasks   108515 bytes  truncated=True  list=list  requested=200  returned=100
+list_assets  118352 bytes  truncated=True  list=list  requested=200  returned=100
+```
+
+`mcp_response_budget.py` 增加契约：只要 `truncated=true`，就必须带这三个字段，且必须满足
+`requestedRows > returnedRows > 0`；缺字段或数字不自洽直接 FAIL。
+
+顺带确认了上一轮的判断：`list_tasks` 与 `list_assets(asset)` 的行**没有跨行分组语义**
+（每行是一个独立任务/资产），按行砍不会像 IPAsset 那样把 span 砍坏——所以这里只需要回执说清楚，
+不需要整组保护。真正需要整组保护的是带 rowspan 的 IPAsset，已单独处理。
+
+门禁：`MCP_RESPONSE_BUDGET=PASS`、`MCP_ROWSPAN=PASS`、`UI_LIST_ERROR_STATE=PASS`、`VERIFY_ALL=PASS`。

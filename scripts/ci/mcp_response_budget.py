@@ -79,6 +79,20 @@ def main():
             bad.append((label, size, "工具报错"))
         elif size > BUDGET:
             bad.append((label, size, "超过 %d KB 预算" % (BUDGET // 1024)))
+        else:
+            # 被瘦身时必须说清楚「裁的是哪个列表、砍掉多少行」，否则调用方无从调整 pageSize
+            try:
+                payload = json.loads(text)
+            except Exception:
+                payload = None
+            if isinstance(payload, dict) and payload.get("truncated"):
+                lst = payload.get("truncatedList")
+                before = payload.get("requestedRows")
+                after = payload.get("returnedRows")
+                if not lst or not isinstance(before, int) or not isinstance(after, int):
+                    bad.append((label, size, "被瘦身却没给 truncatedList/requestedRows/returnedRows"))
+                elif not (before > after > 0):
+                    bad.append((label, size, "行数不自洽：requested=%s returned=%s" % (before, after)))
     if bad:
         for label, size, why in bad:
             print("  ! %-26s %8d bytes  %s" % (label, size, why))
