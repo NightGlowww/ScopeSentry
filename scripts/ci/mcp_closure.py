@@ -92,6 +92,7 @@ NOTES = {
     'apply_scan_policy': '策略试算（不写库、不建任务）；需要至少一个真实策略样本，线上无策略时该分支跳过',
     'create_export_task': '会落文件并占磁盘；成功路径由 verify_contract.sh 的 SS_EXPORT_ROUNDTRIP 单独开关跑',
     'delete_nodes': '节点是扫描执行体，误删影响扫面；只验不存在的名字',
+    'create_result_set': '会写一条 result_set 记录（不触发扫描）；成功路径见本轮线上往返：建集 → get 回读 → 用 resultSetId 建任务 → 清理',
 }
 
 def read(p):

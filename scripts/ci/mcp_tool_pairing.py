@@ -24,6 +24,7 @@ PAIRS = {
     "create_asset_scope": "delete_asset_scopes",
     "create_dictionary": "delete_dictionary",
     "create_export_task": "delete_export_files",
+    "create_result_set": "delete_result_set",
     "create_icp_task": "stop_icp_tasks",
     "create_project": "delete_projects",
     "create_scan_policy": "delete_scan_policies",

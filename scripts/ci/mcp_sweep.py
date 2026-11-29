@@ -195,6 +195,7 @@ def main():
         ('get_storage_report', {}),
         ('list_dictionaries', {'kind': 'dir', 'pageIndex': 1, 'pageSize': 2}),
         ('list_export_records', {}),
+        ('list_result_sets', {'limit': 5}),
         ('list_fingerprints', {'pageIndex': 1, 'pageSize': 2}),
         ('list_github_tasks', {'pageIndex': 1, 'pageSize': 2}),
         ('list_vulnerability_quarantine', {'pageIndex': 1, 'pageSize': 2}),
@@ -271,6 +272,10 @@ def main():
         ('list_github_tasks', {'state': 9}),
         ('triage_vulnerability_quarantine', {'ids': [NOPE], 'action': 'confirm'}),
         ('update_project', {'id': NOPE, 'name': 'no-such-project-sweep'}),
+        ('get_result_set', {'id': NOPE}),
+        # 空 items 必须在入参层被拒（去空去重后一条不剩）
+        ('create_result_set', {'items': ['', '  ']}),
+        ('delete_result_set', {'id': NOPE, 'confirm': True}),
         ('update_scan_template', {'template_id': NOPE, 'name': 'no-such-template-sweep'}),
         ('triage_vulnerability_quarantine', {'ids': [NOPE], 'action': 'bogus'}),
         ('assign_tasks_project', {'ids': [], 'projectId': ''}),

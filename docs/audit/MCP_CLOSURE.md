@@ -21,6 +21,7 @@
 | `create_export_task` | `asset:write` | 拒绝分支 / 写往返 | 建 xlsx 导出（index=subdomain、fields=[host]、quantity=5）→ list_export_records 出现新文件 4fec3d71….xlsx |
 | `create_icp_task` | `icp:write` | 拒绝分支 / 写往返 | 建 ci-rt-icp-*（type=domain、provider=none 不触外部源）→ list_icp_tasks 回读 state=1 且 queries 一致 |
 | `create_project` | `project:write` | 拒绝分支 / 写往返 | 建 ci-rt-prj-*（target=ci-rt-*.invalid）→ list_projects 可见 → delete_projects(默认不删资产) → 列表归零 |
+| `create_result_set` | `asset:write` | 拒绝分支 | 会写一条 result_set 记录（不触发扫描）；成功路径见本轮线上往返：建集 → get 回读 → 用 resultSetId 建任务 → 清理 |
 | `create_scan_policy` | `task:write` | 拒绝分支 / 写往返 | 建 ci-rt 临时策略 → REST policy/list 可见 → 删除 → 列表归零 |
 | `create_scan_task` | `task:write` | 拒绝分支 / 写往返 | 建 ci-rt-task-*（target=ci-rt-*.invalid、node=[node-jp-01]、template=deep-dirscan）→ get_task 回读 status=0、名字一致 |
 | `create_scan_template` | `template:write` | 拒绝分支 / 写往返 | 两条路径各建一次 ci-rt-tpl-*（template_json 克隆 deep-dirscan / modules+含 null 的 parameters）→ list 可见 → delete_scan_templates → 归零 |
@@ -35,6 +36,7 @@
 | `delete_nodes` | `node:write` | 拒绝分支 | 节点是扫描执行体，误删影响扫面；只验不存在的名字 |
 | `delete_port_dict_entries` | `asset:write` | 拒绝分支 / 写往返 | 上一条的清理步：confirm=true 按 id 删除后条数回到原值 |
 | `delete_projects` | `project:write` | 拒绝分支 / 写往返 | 建 ci-rt-prj-* 临时项目 → list_projects 可见 → delete_projects(默认不删资产) → 列表归零（线上实测 2026-11-30） |
+| `delete_result_set` | `asset:write` | 拒绝分支 |  |
 | `delete_scan_policies` | `task:write` | 拒绝分支 / 写往返 | 上一条的清理步：按 id 删除后 REST 列表归零（效果已复核） |
 | `delete_scan_templates` | `template:write` | 拒绝分支 / 写往返 | clone deep-dirscan（template_json 路径）与 modules+null parameters 路径各建一次 ci-rt-tpl-* → list 可见 → 删除 → 列表归零（2026-11-30 两条路径都实测） |
 | `delete_scheduled_tasks` | `task:write` | 拒绝分支 / 写往返 | 上一条的清理步：删除后详情读不到 |
@@ -53,6 +55,7 @@
 | `get_poc` | `asset:read` | 读 / 拒绝分支 |  |
 | `get_project` | `project:read` | 读 / 拒绝分支 |  |
 | `get_quality_report` | `system:read` | 读 |  |
+| `get_result_set` | `asset:read` | 拒绝分支 |  |
 | `get_scan_policy` | `task:read` | 读 / 拒绝分支 |  |
 | `get_scan_template` | `template:read` | 读 / 拒绝分支 |  |
 | `get_scheduled_task` | `task:read` | 读 / 拒绝分支 |  |
@@ -82,6 +85,7 @@
 | `list_port_dict` | `asset:read` | 读 |  |
 | `list_projects` | `project:read` | 读 |  |
 | `list_projects_data` | `project:read` | 读 |  |
+| `list_result_sets` | `asset:read` | 读 |  |
 | `list_scan_policies` | `task:read` | 读 |  |
 | `list_scan_templates` | `template:read` | 读 |  |
 | `list_scheduled_tasks` | `task:read` | 读 |  |
@@ -125,9 +129,9 @@
 
 | 维度 | 数量 |
 | --- | --- |
-| 工具总数 | 114 |
-| 读路径验证 | 54 |
-| 拒绝分支验证 | 74 |
+| 工具总数 | 118 |
+| 读路径验证 | 55 |
+| 拒绝分支验证 | 77 |
 | 写往返验证 | 53 |
 | 仅前条件说明 | 0 |
 | 未归类 | 0 |

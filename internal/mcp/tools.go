@@ -784,6 +784,29 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 		Description: "删除导出的文件与记录",
 	}, deleteExportFiles)
 
+	// ---- 结果集：把一批目标存下来，之后能取回、也能直接拿去建任务 ----
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name: "create_result_set",
+		Description: "把一批目标串存成结果集（去空去重，上限 5000），返回 resultSetId。" +
+			"用途：把这次筛出来/选中的站点留到以后再用 —— create_scan_task(targetTp=select) 只覆盖「选完立刻扫」。" +
+			"对标 ARL-Next assetSite / site 的 save_result_set。",
+	}, createResultSet)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "get_result_set",
+		Description: "取回结果集的完整 items（create_result_set 的读侧）",
+	}, getResultSet)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "list_result_sets",
+		Description: "列出最近的结果集元信息（id/type/total/note/createdAt；items 用 get_result_set 取）",
+	}, listResultSets)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "delete_result_set",
+		Description: "删除结果集（需 confirm=true），create_result_set 的反操作",
+	}, deleteResultSet)
+
 	// ---- 插件安装 / 重检 / 卸载 ----
 	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "reinstall_plugin",
@@ -1564,6 +1587,7 @@ type createScanTaskInput struct {
 	TargetNumber   int                 `json:"targetNumber,omitempty" jsonschema:"search 模式下目标数量上限，0 表示不限制"`
 	TargetIds      []string            `json:"targetIds,omitempty" jsonschema:"select 模式下选中的资产 ObjectID 列表"`
 	BindProject    string              `json:"bindProject,omitempty" jsonschema:"绑定项目 ObjectID，扫描结果归属"`
+	ResultSetID    string              `json:"resultSetId,omitempty" jsonschema:"用结果集当目标（create_result_set 返回的 id）；与 target 不能同时给"`
 	ScheduledTasks bool                `json:"scheduledTasks,omitempty" jsonschema:"是否创建为计划任务（true 时只建周期任务、不额外立刻跑一次；建好后用 list_scheduled_tasks 查看、set_scheduled_task_state 停用）"`
 	Hour           int                 `json:"hour,omitempty" jsonschema:"计划任务间隔-小时"`
 	Minute         int                 `json:"minute,omitempty" jsonschema:"计划任务间隔-分钟"`
@@ -1593,9 +1617,23 @@ func createScanTask(ctx context.Context, _ *mcp.CallToolRequest, input createSca
 		targetSource = "general"
 	}
 
+	// 结果集当目标：把 items 拼成 target。两者同时给会说不清以谁为准，直接拒绝。
+	target := input.Target
+	if id := strings.TrimSpace(input.ResultSetID); id != "" {
+		if strings.TrimSpace(target) != "" {
+			return errorResult("resultSetId 与 target 不能同时给：想用结果集就别再传 target", nil)
+		}
+		rs, rsErr := resultSetRepo().GetByID(ctx, id)
+		if rsErr != nil {
+			return errorResult("结果集不存在或 ID 非法", rsErr)
+		}
+		target = strings.Join(rs.Items, "\n")
+		targetSource = "general"
+	}
+
 	taskModel := &models.Task{
 		Name:           input.Name,
-		Target:         input.Target,
+		Target:         target,
 		Node:           input.Node,
 		Template:       input.Template,
 		AllNode:        input.AllNode,
