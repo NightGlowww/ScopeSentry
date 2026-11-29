@@ -250,6 +250,8 @@ def main():
         ('delete_nodes', {'names': ['no-such-node-sweep']}),
         ('delete_port_dict_entries', {'ids': [NOPE], 'confirm': True}),
         ('delete_scan_policies', {'ids': [NOPE]}),
+        ('delete_projects', {'ids': [NOPE]}),
+        ('delete_scan_templates', {'ids': [NOPE]}),
         ('delete_task', {'ids': [NOPE]}),
         # 归属补录：空 ids 与非法 id 必须在入参/服务层被拒（合法但不存在的 id 返回 updated=0 + note，
         # 不算失败——解除归属时「本来就是空」也会是 0，硬判错会变成误报）

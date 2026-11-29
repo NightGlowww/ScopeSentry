@@ -2536,6 +2536,16 @@ func deleteProjects(ctx context.Context, _ *mcp.CallToolRequest, input deletePro
 	if len(ids) == 0 {
 		return errorResult("ids 不能为空", nil)
 	}
+	// 一条都不存在时不能回 ok：删掉 0 个却报成功，是最容易被 Agent 当真的假成功（同 delete_scan_policies）。
+	found := 0
+	for _, id := range ids {
+		if prj, _ := d.projectService.GetProjectContent(ginContext(ctx), id); prj != nil {
+			found++
+		}
+	}
+	if found == 0 {
+		return errorResult("项目不存在: "+strings.Join(ids, ","), nil)
+	}
 	if err := d.projectService.DeleteProjects(ginContext(ctx), ids, input.DeleteAssets); err != nil {
 		return errorResult("删除项目失败", err)
 	}
