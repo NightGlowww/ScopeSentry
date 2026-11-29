@@ -1110,11 +1110,13 @@ export default {
     rebalanceDone: 'Moved {n} task(s)',
     queueShort: 'queue {n}',
     queueWithHeavy: '{n} ({k} heavy)',
-    queueEtaHeavyLine: 'heavy {k} x {min} min',
-    queueEtaLightLine: 'light {k} x {min} min',
-    queueEtaUntrusted: 'too few samples',
+    queueEtaHeavyClass: 'heavy',
+    queueEtaLightClass: 'light',
+    queueEtaLine: '{cls} {k} x {min} min',
+    queueEtaLineNoSample: '{cls} {k} (too few samples)',
+    queueEtaUnknownLine: '{k} not yet identified (snapshot lag, counted at the overall median)',
     queueEtaLowConfidence:
-      'Too few samples: that class is filled with the overall median {avg} min (runs under 2 minutes are smoke and do not count).',
+      'Classes with too few samples fall back to the overall median {avg} min (runs under 2 minutes are smoke and do not count).',
     cmdFailTip:
       'External tools (subdomain/crawler/dirscan) exited non-zero {total} times, {recent} in last 10 min. Failures silently reduce asset output.',
     cmdFail: 'Tool failures',

@@ -76,6 +76,12 @@ type NodeData struct {
 	QueueLightSamples int `json:"queueLightSamples"`
 	// QueueEtaLowConfidence 参与累加的某一堆没样本或样本不足（<2 条）：ETA 只能当量级看。
 	QueueEtaLowConfidence bool `json:"queueEtaLowConfidence"`
+	// QueueUnknown 队列里快照还没覆盖到的条数（LLEN 比 30 秒快照多出来的那几条）。
+	//
+	// 以前界面把「queueLen - queueHeavy」一律算成轻任务，于是快照刚入队还没看到的那条
+	// 被写成「轻任务 1 条」，而 ETA 里它其实走的是 unknown 兜底（2026-11-29 线上实测
+	// 「heavy 4 x 779 min · light 1 x ...」）。三个数分开给，界面才不会张冠李戴。
+	QueueUnknown int `json:"queueUnknown"`
 }
 
 type Message struct {

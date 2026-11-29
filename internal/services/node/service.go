@@ -211,6 +211,7 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 				nodeData.QueueEtaLowConfidence = est.LowConfidence
 				nodeData.QueueHeavySamples = est.Heavy.Samples
 				nodeData.QueueLightSamples = est.Light.Samples
+				nodeData.QueueUnknown = unknownN
 				nodeData.QueueHeavyAvgMin = int(math.Round(est.Heavy.Minutes))
 				nodeData.QueueLightAvgMin = int(math.Round(est.Light.Minutes))
 				nodeData.QueueAvgMinutes = int(math.Round(estTaskMinutes(samples.all(), 1, 1440)))

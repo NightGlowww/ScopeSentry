@@ -287,25 +287,29 @@ const nodeColums = reactive<TableColumn[]>([
       const avgMin = Number(row.queueAvgMin) || 0
       const heavyMin = Number(row.queueHeavyAvgMin) || 0
       const lightMin = Number(row.queueLightAvgMin) || 0
-      const lightTotal = Math.max(0, v - heavy)
+      // 三个数分开算：queueLen = 重 + 轻 + 未识别。以前把「len - 重」一律当轻任务，
+      // 快照还没覆盖到的那条就被写成「轻任务 1 条」，而 ETA 里它走的是兜底中位。
+      const unknown = Math.max(0, Number(row.queueUnknown) || 0)
+      const lightTotal = Math.max(0, v - heavy - unknown)
       // 样本不足的那一堆不能把兜底值当实测值展示（2026-11-29：轻任务池只有两条 1 分钟的
       // 冒烟夹具，界面写「轻任务 1 分钟」，读起来像实测结论）。
       const parts: string[] = []
       if (heavy > 0) {
         parts.push(
-          t('node.queueEtaHeavyLine', {
-            k: heavy,
-            min: heavyMin > 0 ? heavyMin : t('node.queueEtaUntrusted')
-          })
+          heavyMin > 0
+            ? t('node.queueEtaLine', { cls: t('node.queueEtaHeavyClass'), k: heavy, min: heavyMin })
+            : t('node.queueEtaLineNoSample', { cls: t('node.queueEtaHeavyClass'), k: heavy })
         )
       }
       if (lightTotal > 0) {
         parts.push(
-          t('node.queueEtaLightLine', {
-            k: lightTotal,
-            min: lightMin > 0 ? lightMin : t('node.queueEtaUntrusted')
-          })
+          lightMin > 0
+            ? t('node.queueEtaLine', { cls: t('node.queueEtaLightClass'), k: lightTotal, min: lightMin })
+            : t('node.queueEtaLineNoSample', { cls: t('node.queueEtaLightClass'), k: lightTotal })
         )
+      }
+      if (unknown > 0) {
+        parts.push(t('node.queueEtaUnknownLine', { k: unknown }))
       }
       if (row.queueEtaLowConfidence === true) {
         parts.push(t('node.queueEtaLowConfidence', { avg: avgMin }))

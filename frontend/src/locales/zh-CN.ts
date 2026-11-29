@@ -1077,11 +1077,13 @@ export default {
     rebalanceDone: '已迁移 {n} 个任务',
     queueShort: '队列 {n}',
     queueWithHeavy: '{n}（重任务 {k}）',
-    queueEtaHeavyLine: '重任务 {k} 条 × {min} 分钟',
-    queueEtaLightLine: '轻任务 {k} 条 × {min} 分钟',
-    queueEtaUntrusted: '样本不足',
+    queueEtaHeavyClass: '重任务',
+    queueEtaLightClass: '轻任务',
+    queueEtaLine: '{cls} {k} 条 × {min} 分钟',
+    queueEtaLineNoSample: '{cls} {k} 条（样本不足）',
+    queueEtaUnknownLine: '未识别 {k} 条（快照还没覆盖，按全部任务中位估）',
     queueEtaLowConfidence:
-      '样本不足：这部分按全部任务中位 {avg} 分钟兜底（少于 2 分钟的冒烟样本不计入基准）。',
+      '样本不足的部分按全部任务中位 {avg} 分钟兜底（少于 2 分钟的冒烟样本不计入基准）。',
     cmdFailTip:
       '外部工具（子域/爬虫/目录扫描）非零退出 {total} 次，其中最近 10 分钟 {recent} 次。失败会静默减少资产产出。',
     cmdFail: '工具失败',

@@ -200,8 +200,10 @@ def main():
 
     # 13: 样本可信度契约（2026-11-29：轻任务池只有两条 1 分钟冒烟夹具，
     #     界面把 1 分钟当实测基准展示 —— 这道断言专门防它复发）
-    if nodes:
-        n0 = nodes[0]
+    d12b, err12b = call('list_nodes', {})
+    if ok(d12b is not None, 'list_nodes 返回 JSON（样本可信度契约）', err12b or ''):
+        rows13 = d12b.get('list') or []
+        n0 = rows13[0] if rows13 else {}
         for key in ('queueHeavySamples', 'queueLightSamples'):
             v = n0.get(key)
             ok(isinstance(v, int) and v >= 0, '节点带 %s 且为非负整数' % key,
@@ -214,6 +216,14 @@ def main():
         ok(isinstance(n0.get('queueEtaLowConfidence'), bool),
            '节点带 queueEtaLowConfidence（布尔，界面据此标「样本不足」）',
            json.dumps(n0)[:200])
+        # 三个数必须能对上：queueLen = 重 + 轻 + 未识别。界面靠它区分「轻任务」和
+        # 「快照还没看到的那条」，少一个字段就会把后者写成轻任务（2026-11-29 实测）。
+        ok(isinstance(n0.get('queueUnknown'), int) and (n0.get('queueUnknown') or 0) >= 0,
+           '节点带 queueUnknown（快照未覆盖条数）', json.dumps(n0)[:200])
+        qlen = n0.get('queueLen') or 0
+        ok((n0.get('queueHeavy') or 0) + (n0.get('queueUnknown') or 0) <= qlen or qlen == 0,
+           '重任务 + 未识别 不能大于 queueLen',
+           'heavy=%s unknown=%s len=%s' % (n0.get('queueHeavy'), n0.get('queueUnknown'), qlen))
         if (n0.get('queueLightAvgMin') or 0) > 0:
             ok((n0.get('queueLightSamples') or 0) >= 1,
                '轻任务中位有值就必须有样本支撑',
