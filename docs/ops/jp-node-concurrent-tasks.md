@@ -408,3 +408,42 @@ pkg/utils/requests.go:484     Jarm:                      true,
 22:42:00  Task begin: ...map-auto-1795959011-0
 重复 begin 统计：每个 id 各 1 次（上一版同一 task 一分钟内 begin 两次）
 ```
+## 第七段（2026-11-30 凌晨）：并发上限重新标定 + endTime 格式统一
+
+### 并发任务数：2 → 4 会打满 CPU，落在 3
+
+jarm 泄漏和「恢复阻塞 worker」都修完之后，节点在 2 并发时 CPU 只有 17%、load 2.1，明显没吃满，
+于是往上压了一档做对照：
+
+```
+MAX_TASKS=4 → 容器 CPU 660%（cgroup 上限 600%，已经在被限流）、load 6.88、mem 1.74 GB
+             4 个任务同时在跑（wnba/acorns/vinci/activitylog），running set SCARD=4
+MAX_TASKS=3 → 容器 CPU 322%、load 5.64、mem 761 MB，dispatcher 日志 "3 concurrent task loops"
+```
+
+结论：4 并发会撞到 600% 的 cgroup 上限，单任务延迟被拉长而总产出不划算；3 并发留出余量。
+最终配置 `MAX_TASKS=3`，`/opt/scopesentry/scan/compose.yaml`（改动前备份 `compose.yaml.bak-maxtasks`）。
+
+### endTime 两种格式并存，时间筛选会静默算错
+
+排查「fin15m 统计比真实增量还大」时发现的：
+
+```
+total=307  iso(带 T)=11  space=260  empty=33  missing=3
+那 11 条全部 status=4、endTime 都是同一个 2026-11-29T10:17:21.292Z
+```
+
+来源是我自己前一晚清理僵尸任务的运维脚本里写了 `endTime: new Date().toISOString()`。
+影响：所有按 `endTime` 做字符串比较的地方（任务列表时间筛选、导出、以及我用它算的小时完成量）
+都会把这 11 条**永远算进窗口内**，因为它们以 `T`(0x54) 开头、字典序永远大于 `空格`(0x20) 开头的阈值。
+
+处理：
+
+- 数据修复：11 条按本地时区重写成 `YYYY-MM-DD HH:MM:SS`，`iso_left=0`；
+- 口径纠正：以后运维脚本写 endTime 一律用空间格式（服务端 `helper.GetNowTimeString()` 同款），
+  不要用 `toISOString()`。
+
+### 顺带确认
+
+- MCP 输出契约在 3 并发新镜像上重跑：`MCP_OUTPUT=PASS`（50 项，含 currentTasks 四条并发契约）。
+- 临时 MCP key 用完即删（DELETE 200），生产只剩 artex / huntdeck-handoff / magpie-dsh 三把。
