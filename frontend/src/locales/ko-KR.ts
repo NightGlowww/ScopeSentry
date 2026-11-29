@@ -1044,6 +1044,7 @@ export default {
     icpTask: 'ICP 작업',
     scanPolicy: '스캔 정책',
     vulnQuarantine: '격리 구역',
+    resultSet: '결과 집합',
     fofa: 'FOFA 작업 생성',
     taskManagement: '작업 관리',
     scanTask: '스캔 작업',
@@ -2689,5 +2690,27 @@ export default {
     query: '조회',
     reset: '초기화',
     emptyText: '데이터 없음'
+  },
+  resultSet: {
+    title: '결과 집합',
+    hint: '선택한 대상을 한 묶음으로 저장해 나중에 다시 쓰거나 바로 스캔 대상으로 쓸 수 있습니다.',
+    createdAt: '생성 시간',
+    sourceType: '출처 구분',
+    total: '대상 수',
+    note: '메모',
+    detail: '상세',
+    noType: '미지정',
+    copyAll: '모든 대상 복사',
+    copied: '{n}개 복사됨',
+    copyFailed: '복사 실패(클립보드 권한 없음)',
+    loadFailed: '결과 집합을 불러오지 못했습니다',
+    detailFailed: '결과 집합 내용을 불러오지 못했습니다',
+    deleteConfirm: '이 결과 집합({total}개 대상)을 삭제할까요? 되돌릴 수 없습니다.',
+    deleted: '삭제됨',
+    selectFirst: '먼저 저장할 자산을 선택하세요',
+    saved: '결과 집합 저장됨: {id} ({n}개)',
+    saveFailed: '결과 집합 저장 실패',
+    unsupportedType: '이 자산 유형은 결과 집합으로 저장할 수 없습니다(asset / RootDomain / subdomain / UrlScan)',
+    saveEntry: '결과 집합으로 저장'
   }
 }

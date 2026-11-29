@@ -1020,6 +1020,7 @@ export default {
     icpTask: 'ICP 任务',
     scanPolicy: '扫描策略',
     vulnQuarantine: '漏洞隔离区',
+    resultSet: '结果集',
     fofa: 'FOFA 建任务',
     taskManagement: '任务管理',
     scanTask: '扫描任务',
@@ -2646,5 +2647,27 @@ export default {
     query: '查询',
     reset: '重置',
     emptyText: '暂无数据'
+  },
+  resultSet: {
+    title: '结果集',
+    hint: '把资产列表里选中/筛选出的目标存成一批，之后能取回、也能直接当任务目标。',
+    createdAt: '创建时间',
+    sourceType: '来源维度',
+    total: '目标数',
+    note: '备注',
+    detail: '详情',
+    noType: '未标注',
+    copyAll: '复制全部目标',
+    copied: '已复制 {n} 条',
+    copyFailed: '复制失败（浏览器不允许写剪贴板）',
+    loadFailed: '结果集加载失败，请重试',
+    detailFailed: '结果集内容加载失败',
+    deleteConfirm: '删除这个结果集（{total} 条目标）？删除后不可恢复。',
+    deleted: '已删除',
+    selectFirst: '请先勾选要保存的资产',
+    saved: '已保存结果集：{id}（{n} 条）',
+    saveFailed: '保存结果集失败',
+    unsupportedType: '该资产类型暂不支持保存结果集（支持资产 / 根域名 / 子域名 / URL）',
+    saveEntry: '保存为结果集'
   }
 }

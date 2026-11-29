@@ -30,6 +30,7 @@ import { useIcon } from '@/hooks/web/useIcon'
 import { Icon } from '@/components/Icon'
 import exportData from '../export/exportData.vue'
 import { delBySearchApi, delDataApi } from '@/api/asset'
+import { createResultSetApi } from '@/api/resultSet'
 import { useRoute } from 'vue-router'
 import { defineProps, defineEmits } from 'vue'
 import { CrudSchema } from '@/hooks/web/useCrudSchemas'
@@ -181,6 +182,38 @@ const openExport = () => {
   exportDialogVisible.value = true
 }
 const ids = ref<string[]>([])
+
+// 保存为结果集：把勾选的资产存成一批目标（后端按 ObjectID 解析成 URL/域名，与建任务同一套逻辑）。
+// 只有 asset / RootDomain / subdomain / UrlScan 四类在任务创建里支持按 id 解析目标，其余类型明确拒绝，
+// 而不是存一个空集进去。
+const RESULT_SET_INDEXES = ['asset', 'RootDomain', 'subdomain', 'UrlScan']
+const saveResultSet = async () => {
+  if (!RESULT_SET_INDEXES.includes(props.index)) {
+    ElMessage.warning(t('resultSet.unsupportedType'))
+    return
+  }
+  const selected = await getIds()
+  if (!selected.length) {
+    ElMessage.warning(t('resultSet.selectFirst'))
+    return
+  }
+  try {
+    const res = await createResultSetApi({
+      assetType: props.index,
+      ids: selected,
+      type: props.index
+    })
+    const data = (res?.data || {}) as { resultSetId?: string; total?: number }
+    ElMessage.success(
+      t('resultSet.saved', {
+        id: String(data.resultSetId || '').slice(0, 8),
+        n: data.total || 0
+      })
+    )
+  } catch (error) {
+    // 失败提示由 axios 拦截器统一弹出，这里不重复弹
+  }
+}
 
 const getIds = async () => {
   const elTableExpose = (await props.getElTableExpose()) as any
@@ -564,6 +597,9 @@ const openCreateTask = async () => {
             >
             <ElDropdownItem :icon="TASKicon" @click="openCreateTask">{{
               t('task.addTask')
+            }}</ElDropdownItem>
+            <ElDropdownItem @click="saveResultSet">{{
+              t('resultSet.saveEntry')
             }}</ElDropdownItem>
           </ElDropdownMenu>
         </template>

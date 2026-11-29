@@ -1051,6 +1051,7 @@ export default {
     icpTask: 'ICP tasks',
     scanPolicy: 'Scan policy',
     vulnQuarantine: 'Quarantine',
+    resultSet: 'Result sets',
     fofa: 'FOFA tasks',
     taskManagement: 'Task',
     scanTask: 'Scan Tasks',
@@ -2716,5 +2717,27 @@ export default {
     query: 'Query',
     reset: 'Reset',
     emptyText: 'No Data'
+  },
+  resultSet: {
+    title: 'Result sets',
+    hint: 'Save the selected targets as a batch you can retrieve later or scan directly.',
+    createdAt: 'Created',
+    sourceType: 'Source',
+    total: 'Targets',
+    note: 'Note',
+    detail: 'Detail',
+    noType: 'unlabeled',
+    copyAll: 'Copy all targets',
+    copied: 'Copied {n} lines',
+    copyFailed: 'Copy failed (clipboard not allowed)',
+    loadFailed: 'Failed to load result sets',
+    detailFailed: 'Failed to load result set content',
+    deleteConfirm: 'Delete this result set ({total} targets)? This cannot be undone.',
+    deleted: 'Deleted',
+    selectFirst: 'Select the assets to save first',
+    saved: 'Saved result set {id} ({n} targets)',
+    saveFailed: 'Failed to save result set',
+    unsupportedType: 'This asset type cannot be saved as a result set (asset / RootDomain / subdomain / UrlScan only)',
+    saveEntry: 'Save as result set'
   }
 }

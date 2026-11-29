@@ -21,6 +21,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/api/routes/poc"
 	"github.com/Autumn-27/ScopeSentry/internal/api/routes/project"
 	projectAggregationRoutes "github.com/Autumn-27/ScopeSentry/internal/api/routes/project_aggregation"
+	resultset "github.com/Autumn-27/ScopeSentry/internal/api/routes/resultset"
 	sroutes "github.com/Autumn-27/ScopeSentry/internal/api/routes/sensitive_rule"
 	"github.com/Autumn-27/ScopeSentry/internal/api/routes/system"
 	"github.com/Autumn-27/ScopeSentry/internal/api/routes/task"
@@ -131,6 +132,9 @@ func SetupRouter() *gin.Engine {
 		poc.RegisterPocRoutes(api)
 
 		export.RegisterExportRoutes(api)
+
+		// 结果集：把选中项存下来，之后能取回、也能直接当任务目标
+		resultset.RegisterResultSetRoutes(api)
 
 		// 注册全量备份 / 恢复路由
 		backupRoutes.RegisterBackupRoutes(api)

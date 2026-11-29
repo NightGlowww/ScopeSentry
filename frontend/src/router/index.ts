@@ -204,6 +204,17 @@ export const asyncRouterMap: AppRouteRecordRaw[] = [
         }
       },
       {
+        // 结果集：把选中项存下来，之后取回或当任务目标（此前只有 MCP，人这边没有入口）
+        path: 'result-set',
+        component: () => import('@/views/AssetInsight/ResultSet.vue'),
+        name: 'Asset-ResultSet',
+        meta: {
+          title: t('router.resultSet'),
+          icon: 'mdi:folder-star-outline',
+          noCache: true
+        }
+      },
+      {
         path: 'policy',
         component: () => import('@/views/AssetInsight/ScanPolicy.vue'),
         name: 'Asset-Policy',
