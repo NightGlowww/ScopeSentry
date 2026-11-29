@@ -229,6 +229,9 @@ func DownloadExport(c *gin.Context) {
 		c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	case strings.HasSuffix(strings.ToLower(fileName), ".json"):
 		c.Header("Content-Type", "application/json; charset=utf-8")
+	case strings.HasSuffix(strings.ToLower(fileName), ".csv"):
+		// 不带 charset 的话中文列名在部分浏览器里乱码；CSV 尤其常见
+		c.Header("Content-Type", "text/csv; charset=utf-8")
 	}
 	c.File(filePath)
 }

@@ -199,7 +199,10 @@ func (s *service) IsValidFileName(fileName string) bool {
 
 	name := parts[0]
 	fileType := parts[1]
-	if fileType != "json" && fileType != "xlsx" {
+	// csv 是 2026-11-30 加的：批量导出（/api/export/batch）本来就是流式 CSV，
+	// 但文件名白名单只认 json/xlsx，于是「导出成 CSV」只能是发完即丢 —— 既不能登记记录，
+	// 也不能再用下载接口取回。基线名仍然是 ^[a-z0-9-]+$，路径穿越照样进不来。
+	if fileType != "json" && fileType != "xlsx" && fileType != "csv" {
 		return false
 	}
 	matched, err := regexp.MatchString(`^[a-z0-9-]+$`, name)

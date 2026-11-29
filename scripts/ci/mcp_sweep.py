@@ -280,6 +280,7 @@ def main():
         ('export_task_workbook', {'taskId': NOPE, 'format': 'xlsx'}),
         # 未知导出类型必须报错：静默回退成某个集合会让预演结果骗人
         ('preview_batch_export', {'type': 'no_such_export_type'}),
+        ('export_batch_csv', {'type': 'no_such_export_type'}),
         ('recheck_plugin', {'node': 'no-such-node-sweep', 'hash': 'abc', 'module': 'x'}),
         ('restart_node', {'node': 'no-such-node-sweep'}),
         ('set_port_dict_entry', {'name': '', 'value': '80'}),

@@ -766,6 +766,14 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, previewBatchExport)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name: "export_batch_csv",
+		Description: "按 batch 类型导出 CSV（后台写文件 + 登记进导出记录，可用 REST /api/export/download 取）。" +
+			"这是 preview_batch_export 的配套写操作：能预览的 15 个类型都能导，包括 create_export_task 导不了的表" +
+			"（fileleak / npoc_service 不在检索索引里）。" +
+			"type 取值：" + strings.Join(export.ExportTypes(), "/") + "。",
+	}, exportBatchCSV)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "create_export_task",
 		Description: "创建数据导出任务（异步生成文件），返回文件名用于后续下载/删除",
 	}, createExportTask)
