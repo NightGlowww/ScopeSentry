@@ -84,6 +84,9 @@ gate closure_budget python3 scripts/ci/rest_closure.py --budget 0
 gate ui_closure   python3 scripts/ci/ui_api_closure.py
 # 列表错误态覆盖率：加载失败必须能显示成「加载失败」而不是空表格（缺口只许降不许升）
 gate ui_error_state python3 scripts/ci/ui_list_error_state.py
+# 列表投影 vs 前端读的字段：后端写了新字段、投影没带上，界面就会永远显示空
+# （failCode/bindProject/reconcileNote 三次同型，2026-11-30 固化）
+gate task_projection python3 scripts/ci/task_projection_fields.py
 # 死代码：包级函数零引用必须删掉或登记原因（「写好了没人调」是这轮挖出三处断链的共同形态）
 gate dead_code    python3 scripts/ci/dead_code.py
 # 死样式：表格 formatter 的 vnode 不带 scope 标记，写进 <style scoped> 的单元格类名永远匹配不到

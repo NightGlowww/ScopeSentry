@@ -204,6 +204,10 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 		"bindProject": 1,
 		// 扫描档位：列表要能显示「仅测绘」，否则用户看不出这条任务为什么没有漏洞结果。
 		"scanProfile": 1,
+		// 巡检收尾说明：status=3 但由巡检（而非节点回执）收尾的任务带这句话。
+		// 投影漏掉它，界面就只能显示「已完成」，说不出「它是被收的尾、停在哪一步」
+		// —— 与 failCode/bindProject 同一类错误，第三次踩（2026-11-30）。
+		"reconcileNote": 1,
 	}
 
 	// 分页查询
