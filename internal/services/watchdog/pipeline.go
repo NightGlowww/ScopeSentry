@@ -30,8 +30,8 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	"github.com/Autumn-27/ScopeSentry/internal/database/redis"
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
-	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/taskstats"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -58,6 +58,33 @@ func terminalSet(progress int, reason, code string, params bson.M, now time.Time
 		set["failParams"] = params
 	}
 	return set
+}
+
+// templatesWithVulnStage 返回真正会跑漏洞扫描的模板名。
+//
+// 模板里 VulnerabilityScan / DirScan 是「模块 hash → 参数」的映射，空映射等于不跑。
+// 光看字段存在会把空阶段也算进来（线上 default 模板就是 {}, {} 的形状）。
+func templatesWithVulnStage(ctx context.Context) []string {
+	col := mongodb.DB.Collection("ScanTemplates")
+	cur, err := col.Find(ctx, bson.M{}, options.Find().SetProjection(bson.M{"name": 1, "VulnerabilityScan": 1}))
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = cur.Close(ctx) }()
+	out := []string{}
+	for cur.Next(ctx) {
+		var row struct {
+			Name              string                 `bson:"name"`
+			VulnerabilityScan map[string]interface{} `bson:"VulnerabilityScan"`
+		}
+		if derr := cur.Decode(&row); derr != nil || row.Name == "" {
+			continue
+		}
+		if len(row.VulnerabilityScan) > 0 {
+			out = append(out, row.Name)
+		}
+	}
+	return out
 }
 
 // bsonInt 把 bson.M 里拿到的数值转成 int（Find 出来是 int32/int64，直接断言会 panic）。
@@ -160,15 +187,32 @@ func Check(ctx context.Context) (map[string]interface{}, error) {
 	setAlert(ctx, alerts, "tasks_stalled", queued > 0 && !busy && finished2h == 0,
 		"队列里有 "+itoa(queued)+" 个任务，但没有任何节点在跑、且 2 小时内无任务完成——调度或链路卡住了")
 
-	// 2) 无产出：6h 完成 >=3 个任务但 0 新漏洞
-	finished6h, _ := task.CountDocuments(ctx, bson.M{
-		"endTime":    bson.M{"$gte": ts(now.Add(-6 * time.Hour))},
-		"status":     bson.M{"$in": []int{3, 4}},
-		"failReason": notExpired,
-	})
+	// 2) 无产出：6h 完成 >=3 个**带漏洞扫描**的任务，却 0 新漏洞。
+	//
+	// 这个口径必须跟模板对齐（2026-11-30 实测）：线上 feeder 用的 default 模板里
+	// VulnerabilityScan / DirScan 都是空的，只做资产测绘；把「测绘任务的完成数」拿去
+	// 要求「新漏洞」必然恒假，告警就永久亮着——永久告警比没有告警更糟，
+	// 它训练人去忽略这一栏。所以先算出哪些模板真的含漏洞扫描，只统计这些任务。
+	vulnTemplates := templatesWithVulnStage(ctx)
+	finished6h := int64(0)
+	if len(vulnTemplates) > 0 {
+		finished6h, _ = task.CountDocuments(ctx, bson.M{
+			"endTime":    bson.M{"$gte": ts(now.Add(-6 * time.Hour))},
+			"status":     bson.M{"$in": []int{3, 4}},
+			"failReason": notExpired,
+			"template":   bson.M{"$in": vulnTemplates},
+		})
+	}
 	new6h, _ := vuln.CountDocuments(ctx, bson.M{"time": bson.M{"$gte": ts(now.Add(-6 * time.Hour))}})
-	setAlert(ctx, alerts, "no_findings", finished6h >= 3 && new6h == 0,
-		"6 小时内完成了 "+itoa(int(finished6h))+" 个任务，但没有任何新漏洞——检查 WebCrawler/DirScan/VulnerabilityScan 是否在链路里")
+	// 隔离区也是产出：候选先进 vulnerabilityQuarantine 等证据核验，
+	// 只数 vulnerability 会把「有候选但都在核验」误判成链路断了。
+	quar := mongodb.DB.Collection("vulnerabilityQuarantine")
+	newQuar6h, _ := quar.CountDocuments(ctx, bson.M{"time": bson.M{"$gte": ts(now.Add(-6 * time.Hour))}})
+	noFindMsg := "6 小时内完成了 " + itoa(int(finished6h)) + " 个带漏洞扫描的任务，但没有任何新漏洞（含隔离区候选）——检查 WebCrawler/DirScan/VulnerabilityScan 是否在链路里"
+	if len(vulnTemplates) == 0 {
+		noFindMsg = "当前没有任何模板启用 VulnerabilityScan：线上任务只做资产测绘、不会产出漏洞——需要漏洞面时给模板加上该阶段"
+	}
+	setAlert(ctx, alerts, "no_findings", len(vulnTemplates) > 0 && finished6h >= 3 && new6h+newQuar6h == 0, noFindMsg)
 
 	// 3) 僵尸节点：心跳停更 + currentTask 挂着 → 释放队列
 	zombies := reconcileZombieNodes(ctx, task, queued)
@@ -206,11 +250,16 @@ func Check(ctx context.Context) (map[string]interface{}, error) {
 			" 分钟没有进度写入，已判定失败（节点仍在执行，需重启释放队列）："+strings.Join(stalledNodes, "、"))
 
 	return map[string]interface{}{
-		"queued":   queued,
-		"busy":     busy,
-		"zombies":  zombies,
-		"phantoms": phantoms,
-		"expired":  expired,
+		"queued": queued,
+		"busy":   busy,
+		// 漏洞面覆盖：哪些模板真的会跑漏洞扫描、窗口内跑了几个、隔离区新增多少
+		"vulnTemplates":      vulnTemplates,
+		"finished6hWithVuln": finished6h,
+		"newVuln6h":          new6h,
+		"newQuarantine6h":    newQuar6h,
+		"zombies":            zombies,
+		"phantoms":           phantoms,
+		"expired":            expired,
 		// 卡住判定：任务数、涉及节点、以及当前生效的窗口（分钟）
 		"stalled":         stalledTasks,
 		"stalledNodes":    stalledNodes,
