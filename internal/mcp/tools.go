@@ -3310,7 +3310,16 @@ func deleteExportFiles(ctx context.Context, _ *mcp.CallToolRequest, input delete
 	if err != nil {
 		return errorResult("删除导出文件失败", err)
 	}
-	res := ginH{"ok": true, "deleted": len(names), "filesRemoved": len(onDisk), "recordsRemoved": records}
+	// deleted 只报「真的删掉了几个」（文件或记录任一命中即算），不是把入参条数回显一遍：
+	// 之前传一个不存在的文件名也回 ok:true/deleted:1，运维脚本据此判断「已清理」会误判（2026-11-30）。
+	removed := len(onDisk)
+	if int(records) > removed {
+		removed = int(records)
+	}
+	if removed == 0 {
+		return errorResult("导出文件不存在: "+strings.Join(names, ","), nil)
+	}
+	res := ginH{"ok": true, "deleted": removed, "filesRemoved": len(onDisk), "recordsRemoved": records}
 	if len(noFile) > 0 {
 		res["missingFiles"] = noFile
 	}
