@@ -59,6 +59,7 @@ type Throughput = {
   assets24h: number
   subdomains24h: number
   sampled: number
+  stragglers24h: number
 }
 const thr = ref<Throughput | null>(null)
 const thrLoading = ref(false)
@@ -240,6 +241,10 @@ onMounted(() => {
         <ElCol :span="4">
           <div class="stat-label">{{ t('thrSubs') }}</div>
           <div class="stat-value">{{ thr.subdomains24h }}</div>
+        </ElCol>
+        <ElCol :span="4">
+          <div class="stat-label">{{ t('thrStragglers') }}</div>
+          <div class="stat-value">{{ thr.stragglers24h }}</div>
         </ElCol>
       </ElRow>
       <div v-else class="hint">{{ t('thrEmpty') }}</div>

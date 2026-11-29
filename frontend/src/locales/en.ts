@@ -2547,6 +2547,7 @@ export default {
     thrAssets: 'New assets',
     thrSubs: 'New subdomains',
     thrMinutes: 'min',
+    thrStragglers: 'Backlog finished',
     thrEmpty: 'No data (no task finished in the last 24h)',
     checkPass: 'OK',
     checkFail: 'Needs attention',

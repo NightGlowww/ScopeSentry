@@ -2480,6 +2480,7 @@ export default {
     thrAssets: '新增资产',
     thrSubs: '新增子域',
     thrMinutes: '分钟',
+    thrStragglers: '历史积压收尾',
     thrEmpty: '暂无数据（可能 24 小时内没有任务收尾）',
     checkPass: '通过',
     checkFail: '待处理',

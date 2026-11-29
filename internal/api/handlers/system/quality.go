@@ -165,8 +165,12 @@ func BuildQualityReport(reqCtx context.Context) gin.H {
 	//
 	// 用 creatTime→endTime 的墙钟（含排队）：这条数就是用户实际等待的时长，
 	// 比「纯扫描时长」更接近体感。排队过期被标记失败的任务不计入（它们没跑过）。
+	//
+	// 耗时只统计「24h 内创建」的任务：窗口内收尾的老任务（排队几天才跑完、
+	// 或被巡检延迟收尾）会把 P90 拉到几天量级，看起来像「每个任务都要几小时」，
+	// 实际是历史积压。这类单独计数（stragglers24h），两种事实分开说。
 	var durs []float64
-	finishedOK, failed24 := 0, 0
+	finishedOK, failed24, stragglers := 0, 0, 0
 	if cur, err := task.Find(ctx, bson.M{
 		"endTime":    bson.M{"$gte": cutoff},
 		"status":     bson.M{"$in": []int{3, 4}},
@@ -184,9 +188,12 @@ func BuildQualityReport(reqCtx context.Context) gin.H {
 			}
 			cs, _ := r["creatTime"].(string)
 			es, _ := r["endTime"].(string)
+			if cs < cutoff {
+				stragglers++
+			}
 			t0, e0 := time.ParseInLocation(layout, cs, time.Local)
 			t1, e1 := time.ParseInLocation(layout, es, time.Local)
-			if e0 == nil && e1 == nil && t1.After(t0) {
+			if e0 == nil && e1 == nil && t1.After(t0) && cs >= cutoff {
 				durs = append(durs, t1.Sub(t0).Minutes())
 			}
 		}
@@ -212,6 +219,9 @@ func BuildQualityReport(reqCtx context.Context) gin.H {
 		"assets24h":     assets24,
 		"subdomains24h": subs24,
 		"sampled":       len(durs),
+		// stragglers24h: 24h 内收尾、但不是 24h 内创建的任务（排队几天/延迟收尾）。
+		// 它们不计入耗时统计，但要让人看见「积压还在被消化」。
+		"stragglers24h": stragglers,
 	}
 
 	return out

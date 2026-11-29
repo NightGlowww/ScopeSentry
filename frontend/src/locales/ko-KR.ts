@@ -2521,6 +2521,7 @@ export default {
     thrAssets: '신규 자산',
     thrSubs: '신규 서브도메인',
     thrMinutes: '분',
+    thrStragglers: '적체 마감',
     thrEmpty: '데이터 없음(24시간 내 마감된 작업 없음)',
     checkPass: '통과',
     checkFail: '확인 필요',
