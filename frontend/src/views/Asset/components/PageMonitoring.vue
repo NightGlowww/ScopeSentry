@@ -60,7 +60,7 @@ const searchKeywordsData = [
 
 const SEARCH_KEY = 'asset:pagemonitoring:search'
 const searchParams = ref(sessionStorage.getItem(SEARCH_KEY) || '')
-const emptyHint = useEmptyHint(searchParams)
+const emptyHint = useEmptyHint(searchParams, () => !!fetchError.value)
 const handleSearch = (data: any) => {
   searchParams.value = data
   sessionStorage.setItem(SEARCH_KEY, data || '')
@@ -325,7 +325,7 @@ const { tableRegister, tableState, tableMethods } = useTable({
   },
   immediate: false
 })
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
 const { getList, getElTableExpose } = tableMethods
 function tableHeaderColor() {
   return { background: 'var(--app-surface-2)' }

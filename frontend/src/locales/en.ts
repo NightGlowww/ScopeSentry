@@ -151,6 +151,7 @@ export default {
     search: 'Search',
     autoScroll: 'Auto Scroll',
     noData: 'No Data',
+    loadFailed: 'Failed to load, please retry',
     searchResult: 'Search Results',
     lines: 'lines',
     copy: 'Copy',

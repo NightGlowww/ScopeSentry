@@ -126,7 +126,7 @@ const searchKeywordsData = [
 ]
 const SEARCH_KEY = 'asset:vul:search'
 const searchParams = ref(sessionStorage.getItem(SEARCH_KEY) || '')
-const emptyHint = useEmptyHint(searchParams)
+const emptyHint = useEmptyHint(searchParams, () => !!fetchError.value)
 const indexName = 'vulnerability'
 const handleSearch = (data: any) => {
   searchParams.value = data
@@ -498,7 +498,7 @@ const onTimeFilterChange = (v?: string) => {
   handleSearch(searchParams.value || '')
 }
 
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
 const { getList, getElTableExpose } = tableMethods
 pageSize.value = 20
 function tableHeaderColor() {

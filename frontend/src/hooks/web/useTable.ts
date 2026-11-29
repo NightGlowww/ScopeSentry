@@ -26,6 +26,9 @@ export const useTable = (config: UseTableConfig) => {
   const pageSize = ref(20)
   const total = ref(0)
   const dataList = ref<any[]>([])
+  // 列表加载失败时记住错误：以前这里只 console.log，界面表现为「空表格」，
+  // 用户会以为是没有数据而不是请求失败（2026-11-30 UX 审计）。
+  const fetchError = ref<unknown>(null)
 
   watch(
     () => currentPage.value,
@@ -79,6 +82,7 @@ export const useTable = (config: UseTableConfig) => {
      */
     getList: async () => {
       loading.value = true
+      fetchError.value = null
       try {
         const res = await config?.fetchDataApi()
         console.log('fetchDataApi res', res)
@@ -89,7 +93,9 @@ export const useTable = (config: UseTableConfig) => {
           }
         }
       } catch (err) {
-        console.log('fetchDataApi error')
+        // 保留 console 便于开发排查，同时把错误挂到 fetchError，界面据此显示「加载失败」而不是空表格
+        console.error('fetchDataApi error', err)
+        fetchError.value = err
       } finally {
         loading.value = false
       }
@@ -190,7 +196,10 @@ export const useTable = (config: UseTableConfig) => {
       pageSize,
       total,
       dataList,
-      loading
-    }
+      loading,
+      fetchError
+    },
+    // retry 让页面在「加载失败」态里给一个重试入口，不用让用户自己刷新整页
+    retry: () => methods.getList()
   }
 }

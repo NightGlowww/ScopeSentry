@@ -151,6 +151,7 @@ export default {
     search: '搜索',
     autoScroll: '自动滚动',
     noData: '暂无数据',
+    loadFailed: '加载失败，请点击重试',
     searchResult: '搜索结果',
     lines: '行',
     copy: '复制',

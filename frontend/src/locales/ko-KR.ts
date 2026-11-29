@@ -151,6 +151,7 @@ export default {
     search: '검색',
     autoScroll: '자동 스크롤',
     noData: '데이터 없음',
+    loadFailed: '불러오지 못했습니다. 다시 시도하세요',
     searchResult: '검색 결과',
     lines: '줄',
     copy: '복사',

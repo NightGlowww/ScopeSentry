@@ -68,7 +68,7 @@ const setMaxHeight = () => {
 
 const SEARCH_KEY = 'asset:rootdomain:search'
 const searchParams = ref(sessionStorage.getItem(SEARCH_KEY) || '')
-const emptyHint = useEmptyHint(searchParams)
+const emptyHint = useEmptyHint(searchParams, () => !!fetchError.value)
 const handleSearch = (data: any) => {
   searchParams.value = data
   sessionStorage.setItem(SEARCH_KEY, data || '')
@@ -311,7 +311,7 @@ const onTimeFilterChange = (v?: string) => {
   // total 由 useTable 的 fetchDataApi 在 getList() 里一并刷新，这里不需要额外取总数
 }
 
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
 const { getList, getElTableExpose } = tableMethods
 function tableHeaderColor() {
   return { background: 'var(--app-surface-2)' }

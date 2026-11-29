@@ -85,7 +85,7 @@ const searchKeywordsData = [
 ]
 const SEARCH_KEY = 'asset:sensitiveinformation:search'
 const searchParams = ref(sessionStorage.getItem(SEARCH_KEY) || '')
-const emptyHint = useEmptyHint(searchParams)
+const emptyHint = useEmptyHint(searchParams, () => !!fetchError.value)
 const handleSearch = (data: any) => {
   searchParams.value = data
   sessionStorage.setItem(SEARCH_KEY, data || '')
@@ -470,7 +470,7 @@ const onTimeFilterChange = (v?: string) => {
   handleSearch(searchParams.value || '')
 }
 
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
 const { getList, getElTableExpose } = tableMethods
 
 let allNumber = ref(0)

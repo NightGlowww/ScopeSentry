@@ -77,7 +77,7 @@ const setMaxHeight = () => {
 
 const SEARCH_KEY = 'asset:ip:search'
 const searchParams = ref(sessionStorage.getItem(SEARCH_KEY) || '')
-const emptyHint = useEmptyHint(searchParams)
+const emptyHint = useEmptyHint(searchParams, () => !!fetchError.value)
 const handleSearch = (data: any) => {
   searchParams.value = data
   sessionStorage.setItem(SEARCH_KEY, data || '')
@@ -245,7 +245,7 @@ const onTimeFilterChange = (v?: string) => {
   // total 由 useTable 的 fetchDataApi 在 getList() 里一并刷新，这里不需要额外取总数
 }
 
-const { loading, dataList, total, currentPage, pageSize } = tableState
+const { loading, dataList, total, currentPage, pageSize, fetchError } = tableState
 // 单独设置 IP 组件的 pageSize 默认值
 pageSize.value = 10 // 可以根据需要修改为你想要的默认值
 const { getList, getElTableExpose } = tableMethods
