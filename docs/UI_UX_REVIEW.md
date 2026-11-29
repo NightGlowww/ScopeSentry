@@ -244,3 +244,16 @@
 **验证过它会红**：人为把漏洞表状态列的下拉压到 48px → 报 `over=62`；恢复后 0 处。
 
 顺带量出真实缺口：状态列 130px 时 `.el-select__placeholder` **sw=68 / cw=62**，还差 6px —— 肉眼几乎看不出，但确实裁了最后一点。加到 150 后全站 33 条路由 `clippedControls: 0`。
+## 一次「以为是 bug、其实是自己的检测方法错了」的排查（2026-11-30）
+
+做漏洞详情的端到端验收时：点行内「Detail」，我查 `.el-drawer`（用 offsetParent 非空判可见）→ 什么都没找到，
+差点记成「详情打不开」。再查 DOM 才发现**弹窗一直开着**：`.el-dialog` 里 8,254 字符，URL / 风险等级 / 模板 / 命中都在；
+接口层也正常：`POST /api/assets/vulnerability/detail` 返回 req 237 字节 + res 7,802 字节。
+
+根因是判断方法错了：**Element Plus 的弹窗/抽屉挂在 position: fixed 的 overlay 里，offsetParent 恒为 null**。
+用它判可见，会把所有打开着的弹层当成不存在。
+
+顺手修了 `ui-audit.browser.js` 的 `vis()`：优先用 `el.checkVisibility(...)`，回退到 `getBoundingClientRect()` 尺寸判断。
+修完重跑三条路由，指标仍全 0——说明之前不是「没测到弹层所以是 0」，而是本来就没问题。
+
+教训：**验收脚本的「看不到」不等于产品的「没有」**。遇到「点了没反应」，先确认探测手段对这类 DOM 是否成立，再判断是不是 bug。

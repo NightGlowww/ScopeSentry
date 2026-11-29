@@ -12,7 +12,17 @@ async function uiAudit(routes, opts) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   // 列表页首屏要等接口返回，900ms 时可能还在骨架屏
   const wait = (opts && opts.wait) || 1600
-  const vis = (el) => el && el.offsetParent !== null
+  // 可见性判断不能用 offsetParent：Element Plus 的弹窗/抽屉内容挂在 position:fixed 的
+  // overlay 里，offsetParent 恒为 null，于是「打开的弹窗」会被当成不存在
+  // （2026-11-30 实测：漏洞详情弹窗明明开着，用它判断却是 false）。
+  const vis = (el) => {
+    if (!el) return false
+    if (typeof el.checkVisibility === 'function') {
+      return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    }
+    const r = el.getBoundingClientRect()
+    return (r.width > 0 || r.height > 0) && getComputedStyle(el).visibility !== 'hidden'
+  }
   const out = []
 
   for (const route of routes) {
