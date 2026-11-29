@@ -1096,3 +1096,21 @@ releasedFrom=vulnerabilityQuarantine releasedBy=ci-prov
 必须同时满足「确实还在被写」与「模型确实声明了」。两个方向都查，门禁才既不会误报也不会保护死字段。
 
 它当场抓到两处：`verifiedAt` 的写入方漏登记（真正写在 `vulnverify/autoclean/sweeper.go`），补齐后 PASS。
+## 自检补齐到 10 项：新增「字典引用」（2026-11-30，第 200 轮）
+
+扫描参数里的 `{dict.cat.name}` / `{port.name}` 是在下发前由 `ParameterParser` 替换的。
+找不到时它**原样留在参数里**发给节点，只写一条服务端日志 —— 扫描器收到的是字面量占位符，
+端口扫描/子域爆破静默退化，界面上完全看不出来。
+
+线上实测：17 处方引用全部命中（`{dict.subdomain.default}` / `{dict.dir.default}` / `{port.top1000}`，
+字典 28 个、端口字典 3 个），但此前**没有任何东西保证**以后改模板时不会引用一个不存在的字典。
+
+新增自检项 `dict_refs`：扫所有模板 `Parameters` 里的占位符，与 `dictionary(category.name)`、`PortDict(name)` 对账。
+
+```
+dict_refs | OK | refs=17 dictionaries=28 port_dicts=3
+```
+
+自检现在 10 项：`templates` / `vuln_scan` / `mcp_keys` / `backups` / `scheduled_jobs` / `dict_refs` /
+`subfinder_providers` / `github_monitor` / `nodes` / `llm`。每一项都是「配置存在但消费者可能没接上」的形状，
+全部同时出现在 Web 端「配置自检」卡片与 MCP `get_config_check`（同一份 `BuildItems`）。
