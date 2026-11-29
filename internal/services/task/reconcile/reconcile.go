@@ -202,6 +202,11 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 
 // Start 每 2 分钟对一次账。TASK_RECONCILE=off 关闭。
 func Start(ctx context.Context) {
+	// 没有重投入口时，僵死任务只会被跳过（既不全收尾也不重投），
+	// 界面上表现为「待开始 80%」永远不动 —— 比判死更难发现，所以启动就说一声。
+	if ResumeHook == nil {
+		logger.Warn("taskreconcile: ResumeHook 未注册（task/common 未加载？），僵死任务只会跳过不重投")
+	}
 	go func() {
 		t := time.NewTicker(2 * time.Minute)
 		defer t.Stop()
