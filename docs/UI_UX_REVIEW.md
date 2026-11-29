@@ -257,3 +257,26 @@
 修完重跑三条路由，指标仍全 0——说明之前不是「没测到弹层所以是 0」，而是本来就没问题。
 
 教训：**验收脚本的「看不到」不等于产品的「没有」**。遇到「点了没反应」，先确认探测手段对这类 DOM 是否成立，再判断是不是 bug。
+
+## 第 211 轮：导出弹窗的两个「点了也没用」
+
+IP 资产页（`IPAsset`）与页面监控（`PageMonitoring`）的导出弹窗，字段区一直是空白：
+这两个 index 不在 `models.Field` 里，`POST /api/export/fields` 返回 500，
+而 `getField()` 没有 try/catch —— `res.data` 抛 TypeError，`fields` 留空、`checkedField` 留空，
+用户点 Create 才被后端 `400 fields cannot be empty` 拒。**界面上没有任何一句话说清为什么。**
+
+补的是两头：后端把这两个集合补进字段表（上一轮），前端把失败路径兜住 ——
+`catch` 后给错误文案、Create 直接禁用、一个字段都没勾时提示「至少勾选一个」。
+
+线上验收（真浏览器，prod `c5906912`）：
+
+```
+IP 页        导出弹窗字段：ip / ports / project / taskName / rootDomain / time（6 个）+ All
+页面监控页   导出弹窗字段：url / hash / created_at / updated_at（4 个）+ All
+取消勾选 All → Create 按钮 disabled=true，提示 "Select at least one field to export"
+```
+
+顺带记一条工程教训：给这个弹窗加注释时写了 `// ...`，而 `<style scoped>` 没有 `lang`，
+按纯 CSS 解析 —— `ts:check` 绿、vitest 绿、`verify_all` 全绿，**到 `pnpm build:pro` 才炸**。
+typecheck 只做类型检查、不编译模板与样式，所以这一整类错误都能穿过所有本地门禁。
+新增 `style_syntax` 门禁补这个洞（184 个 .vue，纯 CSS 块里的 `//` 行直接 FAIL）。

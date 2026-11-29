@@ -260,10 +260,10 @@ bash scripts/ci/verify_all.sh        # 全部本地门禁，末行 VERIFY_ALL=PA
 node scripts/ci/i18n_keys.js         # 单跑 i18n key 检查
 ```
 
-`verify_all.sh` 目前跑 **30 道**本地门禁（清单以脚本里的 `gate` 行为准：typecheck / unit_tests /
+`verify_all.sh` 目前跑 **31 道**本地门禁（清单以脚本里的 `gate` 行为准：typecheck / unit_tests /
 i18n_keys / i18n_hardcode / feedback / payload / scope_drift / mcp_closure / mcp_pairing /
 mcp_schema_strict / go / closure_budget / ui_closure / ui_error_state / task_projection / vuln_fields /
-export_spec / docs_count / quality_contract / module_policy / go_tests / dead_code / cell_css / failcode /
+export_spec / style_syntax / docs_count / quality_contract / module_policy / go_tests / dead_code / cell_css / failcode /
 backend_i18n / mcp_param 等）+ `go build` + `go vet`；需要线上凭据的（column_field / mcp_output /
 filter_matrix / mcp_scope_enforce / write_ghost）没给就 SKIP，`integration` 需要真实 Mongo/Redis。
 判定契约只有一条：每条门禁的输出里必须出现 `=PASS`，否则打印尾部并以 1 退出 ——
