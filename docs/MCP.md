@@ -554,3 +554,27 @@ requested ps=1000  rows=371  distinct_ips=50   total=4082   ← 被收敛
 ```
 
 换成新 key 后 7 道 MCP 门禁全绿、`VERIFY_ALL=PASS`。
+## 门禁的凭据先验：401 不再伪装成「工具坏了」（2026-11-30）
+
+上一轮 `mcp_budget` / `mcp_rowspan` 报 FAIL，真实原因只是临时 MCP key 被删了；但脚本把每个工具都记成
+「调用失败: HTTP Error 401」，`mcp_output_contract` 更糟——54 条检查逐条记成 `NONJSON`，
+看起来像服务端整体坏了。门禁的失败信息指向错误方向，比没有门禁更浪费人。
+
+四个 MCP 门禁现在都先探一次 `tools/list`：
+
+```
+mcp_tool_smoke.py        → MCP_KEY_INVALID: MCP key 无效或已删除（HTTP 401） / MCP_SMOKE=FAIL
+mcp_response_budget.py   → 同上 / MCP_RESPONSE_BUDGET=FAIL
+mcp_rowspan_invariant.py → 同上 / MCP_ROWSPAN=FAIL
+mcp_output_contract.py   → 同上 / MCP_OUTPUT=FAIL (key 无效)
+```
+
+验证（两个方向都测）：
+
+```
+SS_MCP_KEY=bogus   → 四条都只输出一行 MCP_KEY_INVALID + 对应 FAIL，不再逐条刷错误
+SS_MCP_KEY=<有效>  → 7 道门禁全绿，VERIFY_ALL=PASS（含 mcp_output 54 checks / mcp_smoke 48/48）
+```
+
+顺手记一个实现细节：`mcp_output_contract.py` 原本没有 `urllib`（它靠 subprocess 调 curl），
+加探针时需要补 `import urllib.error/request`——否则探针自己先 NameError，反而更难查。

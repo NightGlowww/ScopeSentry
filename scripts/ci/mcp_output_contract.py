@@ -25,6 +25,8 @@ import json
 import os
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 
 BASE = os.environ.get('SS_BASE', 'http://127.0.0.1:8082').rstrip('/')
 KEY = os.environ.get('SS_MCP_KEY', '').strip()
@@ -80,6 +82,26 @@ def ok(cond, what, detail=''):
     return False
 
 
+
+# 先用一次 tools/list 验 key：凭据失效（401/403）必须一眼看出是 key 的问题，
+# 否则 54 条检查会逐条记成「NONJSON」，指向错误的方向（2026-11-30 踩过）。
+if KEY:
+    _probe = urllib.request.Request(
+        BASE + '/mcp',
+        data=json.dumps({'jsonrpc': '2.0', 'id': 0, 'method': 'tools/list', 'params': {}}).encode(),
+        method='POST',
+        headers={'Content-Type': 'application/json',
+                 'Accept': 'application/json, text/event-stream',
+                 'X-API-Key': KEY},
+    )
+    try:
+        urllib.request.urlopen(_probe, timeout=60).read()
+    except urllib.error.HTTPError as _exc:
+        if _exc.code in (401, 403):
+            print('MCP_KEY_INVALID: MCP key 无效或已删除（HTTP %d）' % _exc.code)
+            print('MCP_OUTPUT=FAIL (key 无效)')
+            raise SystemExit(1)
+        raise
 def main():
     print('== MCP 输出契约 ==')
 

@@ -56,8 +56,13 @@ def minimal_args(schema):
 
 
 def is_readonly(name):
+    """按「下划线分段」判断读写，不能用子串匹配。
+
+    踩过的坑：`asset_` 里含 `set_`，于是 get_asset_detail / list_asset_groups /
+    asset_distribution 全被误判成写工具，读类冒烟少覆盖了 6 个（2026-11-30）。
+    """
     low = name.lower()
-    if any(b in low for b in READ_BLOCK):
+    if any(low.startswith(b) or ("_" + b) in low for b in READ_BLOCK):
         return False
     return any(low.startswith(p) or low == p for p in READ_PREFIX)
 
@@ -144,6 +149,25 @@ def main():
     key = os.environ.get("SS_MCP_KEY", "")
     if not base or not key:
         raise SystemExit("需要 SS_BASE 与 SS_MCP_KEY")
+
+    # 先用一次 tools/list 验 key：凭据失效（401/403）必须一眼看出是 key 的问题，
+    # 不能被后面几十个工具逐条记成「调用失败」，那会指向错误的方向（2026-11-30 踩过）。
+    _probe = urllib.request.Request(
+        base + '/mcp',
+        data=json.dumps({'jsonrpc': '2.0', 'id': 0, 'method': 'tools/list', 'params': {}}).encode(),
+        method='POST',
+        headers={'Content-Type': 'application/json',
+                 'Accept': 'application/json, text/event-stream',
+                 'X-API-Key': key},
+    )
+    try:
+        urllib.request.urlopen(_probe, timeout=60).read()
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            print('MCP_KEY_INVALID: MCP key 无效或已删除（HTTP %d）' % exc.code)
+            print('MCP_SMOKE=FAIL')
+            return 1
+        raise
 
     listing = rpc(base, key, "tools/list", {})
     tools = (listing.get("result") or {}).get("tools") or []
