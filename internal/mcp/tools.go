@@ -562,6 +562,11 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, deleteScanPolicies)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "update_project",
+		Description: updateProjectToolDesc,
+	}, updateProject)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "delete_projects",
 		Description: "删除项目；默认只解除资产归属，deleteAssets=true 才连资产一起删",
 	}, deleteProjects)

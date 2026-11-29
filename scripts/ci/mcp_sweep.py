@@ -267,6 +267,7 @@ def main():
         # state 是筛选条件不是自由文本：越界值必须报错，不能静默返回空列表
         ('list_github_tasks', {'state': 9}),
         ('triage_vulnerability_quarantine', {'ids': [NOPE], 'action': 'confirm'}),
+        ('update_project', {'id': NOPE, 'name': 'no-such-project-sweep'}),
         ('triage_vulnerability_quarantine', {'ids': [NOPE], 'action': 'bogus'}),
         ('assign_tasks_project', {'ids': [], 'projectId': ''}),
         ('assign_tasks_project', {'ids': ['zzz'], 'projectId': ''}),
