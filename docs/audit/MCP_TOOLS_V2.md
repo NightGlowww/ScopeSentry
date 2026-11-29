@@ -1,5 +1,7 @@
 # MCP 工具面补齐 v2 —— 资产组 / 地契 / ICP / 审计（只读）
 
+> **历史快照（工具面 53 个时期）**：记录当时的设计与差集核对方法，计数已过时。最新口径见 `docs/audit/MCP_CLOSURE.md`。
+
 范围：只改 `internal/mcp`、`internal/services/mcpguard`、`docs/MCP.md`。未部署、未改库、未改前端。
 依据：`docs/audit/MCP_GAPS.md` §3.1 的 P0/P1 只读缺口（M1 资产组、M2 地契、M3 ICP 任务、M12 审计日志）。
 

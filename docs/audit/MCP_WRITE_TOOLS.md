@@ -1,5 +1,7 @@
 # MCP 写侧第一批 —— 资产组 / 地契 / ICP 任务
 
+> **历史快照（工具面 58 个时期）**：记录当时写工具的成对约定，计数已过时。最新口径见 `docs/audit/MCP_CLOSURE.md`。
+
 范围：只改 `internal/mcp`、`internal/services/mcpguard`、`frontend/src/views/Configuration/ApiKey.vue`、`docs/MCP.md`。
 未部署、未改库、未改服务层（`internal/services/{assets/assetgroup,icp}` 一行未动）。
 

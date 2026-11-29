@@ -89,6 +89,8 @@ gate ui_error_state python3 scripts/ci/ui_list_error_state.py
 gate task_projection python3 scripts/ci/task_projection_fields.py
 # 漏洞溯源字段：谁确认的 / 自动还是人工 / 从哪儿放回来的 —— 写库不算，模型声明了才看得见
 gate vuln_fields   python3 scripts/ci/vuln_field_exposure.py
+# 文档里的工具数必须等于代码：文档说谎会让 Agent 漏掉一半能力（110 vs 49 的实测）
+gate docs_count    python3 scripts/ci/docs_tool_count.py
 # 死代码：包级函数零引用必须删掉或登记原因（「写好了没人调」是这轮挖出三处断链的共同形态）
 gate dead_code    python3 scripts/ci/dead_code.py
 # 死样式：表格 formatter 的 vnode 不带 scope 标记，写进 <style scoped> 的单元格类名永远匹配不到
