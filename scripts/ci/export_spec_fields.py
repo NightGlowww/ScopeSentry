@@ -17,6 +17,7 @@ import pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCHEMA = ROOT / "internal/services/export/schema.go"
 FIELD = ROOT / "internal/models/field.go"
+SEARCH = ROOT / "internal/utils/helper/search.go"
 
 
 def spec_collections(text):
@@ -54,6 +55,26 @@ def field_keys(text):
     return re.findall(r'^\t"([A-Za-z_]+)":\s*\{', text, re.M)
 
 
+def search_key_indices(text):
+    """helper.SearchKey 的顶层索引名（嵌套一层，遇到顶格 } 结束）。"""
+    lines = text.splitlines()
+    start = None
+    for i, ln in enumerate(lines):
+        if ln.startswith("var SearchKey = map[string]map[string]string{"):
+            start = i + 1
+            break
+    if start is None:
+        return None
+    out = []
+    for ln in lines[start:]:
+        if ln.startswith("}"):
+            break
+        m = re.match(r'\t"([A-Za-z_]+)":\s*\{', ln)
+        if m:
+            out.append(m.group(1))
+    return out
+
+
 def main():
     schema = SCHEMA.read_text(encoding="utf-8")
     field = FIELD.read_text(encoding="utf-8")
@@ -82,7 +103,31 @@ def main():
         print("EXPORT_SPEC_FIELDS=FAIL (集合缺口=%d 列表问题=%d)" % (len(missing), len(bad_lists)))
         return 1
 
-    print("%d 张可导出集合全部有可选字段清单；%d 个字段列表无空/无重复" % (len(collections), len(lists)))
+    # 反方向：检索索引（create_export_task 的 index）也必须能查到字段清单。
+    # PageMonitoring 就是这么漏的 —— REST 导出对它还有一条 hash $size 2 的特殊口径，
+    # 说明它是一等公民，但可选字段表里没有它。
+    indices = search_key_indices(SEARCH.read_text(encoding="utf-8"))
+    if indices is None:
+        print("  ! 解析 helper.SearchKey 失败（export_spec 门禁需要它）")
+        print("EXPORT_SPEC_FIELDS=FAIL")
+        return 1
+    no_fields = [i for i in indices if i not in keys]
+    if no_fields:
+        print("能检索/能导出但没有可选字段清单的索引（get_export_fields 会 not found）：")
+        for i in no_fields:
+            print("  ! " + i)
+    # 反过来：有字段清单但不在检索索引里 → create_export_task 导不了（只能 preview/选字段）。
+    # 这不是错误，但要显式列出来，避免文档写着「三套名字」却没人知道差在哪。
+    export_only = [c for c in collections if c not in indices]
+    print("字段可查、但 create_export_task 导不了（SearchKey 无此索引）：%s"
+          % (", ".join(export_only) if export_only else "无"))
+
+    if no_fields:
+        print("EXPORT_SPEC_FIELDS=FAIL (索引缺口=%d)" % len(no_fields))
+        return 1
+
+    print("%d 张可导出集合全部有可选字段清单；%d 个检索索引全部可查字段；%d 个字段列表无空/无重复"
+          % (len(collections), len(indices), len(lists)))
     print("EXPORT_SPEC_FIELDS=PASS")
     return 0
 

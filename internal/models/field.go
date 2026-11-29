@@ -35,6 +35,13 @@ var Field = map[string][]string{
 		"input", "source", "outputtype", "output", "status", "length", "time",
 		"body", "project", "taskName", "resultId", "rootDomain", "tags",
 	},
+	// 页面监控：REST 导出对它有一条特殊口径（hash $size 2，只导有变更的页面），
+	// 而这里长期没有条目 —— 于是 create_export_task(index=PageMonitoring) 能导、
+	// get_export_fields(PageMonitoring) 却是 not found，选不到列。
+	// content 是整页 HTML 数组，故意不列进可选字段（要正文用页面监控详情接口）。
+	"PageMonitoring": {
+		"url", "hash", "created_at", "updated_at",
+	},
 	// 节点侧写入、服务端只读导出的两张集合（type=fileleak / npoc_service）。
 	// 字段名沿用 ARL-Next 的 bson 名，与 export/schema.go 里两条 spec 的 Fields 一致。
 	"asset_fileleak": {

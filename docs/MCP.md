@@ -1267,7 +1267,7 @@ update OK  → after : name=…-v2 vullist=[All Poc] sub=2 url=2（未列出的�
 | 入口 | 取值集合 | 例子（有效） | 例子（无效） |
 | --- | --- | --- | --- |
 | `get_export_fields(index)` | **集合名**（`models.Field` 的键，16 个） | `asset` `subdomain` `UrlScan` `httpAsset` `RootDomain` `app` `mp` `crawler` `otherAsset` `DirScanResult` `SensitiveResult` `SubdomainTakerResult` `vulnerability` `IPAsset` `asset_fileleak` `asset_npoc_service` | `url` `ip` `poc` `sensitive` `cip` |
-| `create_export_task(index)` | **检索索引**（`helper.SearchKey`，8 个） | `asset` `SensitiveResult` `DirScanResult` `vulnerability` `subdomain` `SubdomainTakerResult` `UrlScan` `PageMonitoring` | `IPAsset` `httpAsset` `url` `ip` |
+| `create_export_task(index)` | **检索索引**（`helper.SearchKey`，13 个） | `asset` `subdomain` `UrlScan` `PageMonitoring` `RootDomain` `app` `mp` `crawler` `DirScanResult` `SensitiveResult` `SubdomainTakerResult` `vulnerability` `IPAsset` | `httpAsset` `otherAsset` `url` `ip` |
 | `preview_batch_export(type)` | **batch 导出类型**（`exportSpecs`，15 个） | `site` `domain` `ip` `url` `ip_port` `cip` `wih` `asset_ip` `asset_domain` `asset_site` `asset_wih` `vulnerability` `sensitive` `fileleak` `npoc_service` | `asset` `subdomain` `httpAsset` |
 
 三套集合的关系不是包含：`url` 只在 batch 口径里合法；`subdomain` 在集合名与检索索引里合法、在 batch 口径里非法（那边叫 `domain`）；
@@ -1285,3 +1285,20 @@ update OK  → after : name=…-v2 vullist=[All Poc] sub=2 url=2（未列出的�
 
 顺带一条：`export_spec` 还检查每个字段列表非空且无重复 —— 重复列会让 xlsx 出现两列同名，
 下游按列名取值时拿到哪一列是由 excelize 决定的，属于「看起来对、其实不确定」。
+
+### 自我纠正：检索索引不是 8 个，是 13 个
+
+上一版我把 `helper.SearchKey` 数成 8 个（只扫了前 60 行就下结论），据此写成「三套名字」的表格，
+于是 `create_export_task` 的描述少列了 `PageMonitoring` / `RootDomain` / `app` / `mp` / `crawler` / `IPAsset`。
+这一版按行扫描到顶格 `}` 为止重新取：**13 个**，描述与表格都改了。
+教训跟前面几次一样：口径靠一次 grep 是数不准的，得解析结构。
+
+### `export_spec` 的反方向：索引也要能查字段
+
+`PageMonitoring` 就是这么漏的 —— REST 导出对它还有一条特殊口径（`searchQuery["hash"] = $size 2`，
+只导有变更的页面），说明它是一等公民；但 `models.Field` 里没有条目，
+`create_export_task(index=PageMonitoring)` 能导、`get_export_fields(PageMonitoring)` 却是 not found。
+现在是断言：`SearchKey` 的 13 个索引必须都在 `models.Field` 里。负向测试（`PageMonitoring`→`PageMonitoringX`）立刻 FAIL。
+
+还剩下的口径差（门禁会打印、不算错）：`asset_fileleak` / `asset_npoc_service` 有字段清单、能 preview，
+但 `SearchKey` 里没有索引，所以 `create_export_task` 导不了这两张表。要开就得给它们补搜索字段映射。

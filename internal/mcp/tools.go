@@ -3300,7 +3300,7 @@ func previewBatchExport(ctx context.Context, _ *mcp.CallToolRequest, input previ
 }
 
 type createExportTaskInput struct {
-	Index            string                   `json:"index" jsonschema:"检索索引（不是集合名）：asset/SensitiveResult/DirScanResult/vulnerability/subdomain/SubdomainTakerResult/UrlScan/PageMonitoring"`
+	Index            string                   `json:"index" jsonschema:"检索索引（helper.SearchKey，不是集合名）：asset/subdomain/UrlScan/PageMonitoring/RootDomain/app/mp/crawler/DirScanResult/SensitiveResult/SubdomainTakerResult/vulnerability/IPAsset"`
 	Fields           []string                 `json:"fields" jsonschema:"要导出的字段列表，可先用 get_export_fields 查询"`
 	FileType         string                   `json:"fileType,omitempty" jsonschema:"文件类型：xlsx/json，默认 xlsx（csv 会被导出文件名校验拒绝）"`
 	Quantity         int                      `json:"quantity,omitempty" jsonschema:"导出行数上限，默认 1000，最大 200000"`
