@@ -80,3 +80,34 @@ task 分布：huntdeck-bugcrowd-origin-energy-20261121-084515 -> 56,794
 **结论**：节点侧要真正止血，探测必须按「正在爆破的父后缀」做（`<随机>.portal.myconnect.com.au`），
 而不是只查根域。这是下一轮在扫描 agent 里要改的地方（`modules/subdomainscan/ksubdomain`）——
 改完要重新构建 JP 节点镜像并重启容器。
+
+## 判据补充（2026-11-29）：apex 探测挡不住的野生 CNAME，用「每条 IP 摊到的子域数」挡
+
+生产实测七个根域（subs = 库内子域条数，ips = 去重 IP 数）：
+
+| 根域 | subs | ips | 每条 IP 子域数 | 结论 |
+| --- | ---: | ---: | ---: | --- |
+| getdelta.io | 47,156 | 596 | 79.1 | 泛解析，抓到 |
+| lansweeper.com | 7,113 | 74 | 96.1 | 泛解析，抓到 |
+| felixforus.ca | 13,654 | 2 | 6,827 | 泛解析，抓到 |
+| swapcard.com | 12,186 | 8 | 1,523 | 泛解析，抓到 |
+| coinmarketcap.com | 21,032 | 592 | 35.5 | 泛解析，抓到 |
+| telenor.se | 1,153 | 400 | 2.9 | 正常，不误杀 |
+| nubank.com.br | 366 | 157 | 2.3 | 正常，不误杀 |
+
+为什么原来的 apex 随机标签探测挡不住：
+
+```
+getent hosts sswc<rand>.getdelta.io       -> NXDOMAIN   （探测判「干净」）
+getent hosts sswc<rand>.coinmarketcap.com -> A 记录      （探测判「泛解析」）
+```
+
+野生 CNAME 只挂在特定层级（如 *.portal.myconnect.com.au），apex 下随便编的标签解析不出来，
+所以「随机标签能解析」这个判据对这类泛解析天然失效。数据形状是唯一不依赖标签、也不依赖 DNS 行为的判据。
+
+落点：scripts/ops/mapping_feeder.py 的 wildcard_by_data(n, ips)，两条并列判据 ——
+ips <= 3 且 n/ips >= 50（极少数 IP 扛全部子域），或 n >= 5000 且 n/ips >= 20（条数与 IP 密度失衡）。
+回归测试 scripts/ops/test_mapping_feeder.py 覆盖上表七例与边界。
+
+同一判据对「已标签占比」是互补的：标签靠 sweep 慢慢回填，入队闸门必须当场就能判断，
+否则被污染的根域会被反复排进队列，每次再灌进上万条同源子域。
