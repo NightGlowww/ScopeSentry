@@ -2716,6 +2716,7 @@ export default {
     saved: '결과 집합 저장됨: {id} ({n}개)',
     saveFailed: '결과 집합 저장 실패',
     unsupportedType: '이 자산 유형은 결과 집합으로 저장할 수 없습니다(asset / RootDomain / subdomain / UrlScan)',
-    saveEntry: '결과 집합으로 저장'
+    saveEntry: '결과 집합으로 저장',
+    createTask: '작업 생성'
   }
 }

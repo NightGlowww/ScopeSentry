@@ -57,6 +57,9 @@ const props = defineProps<{
   targetIds: string[]
   getFilter?: () => { [key: string]: any }
   searchParams?: string
+  // 从「结果集」页直接建任务时预置来源与选中的结果集（2026-11-30）
+  presetTargetSource?: string
+  presetResultSetId?: string
 }>()
 
 interface RuleForm {
@@ -518,6 +521,17 @@ watch(
     }
   }
 )
+// 预置：从「结果集」页点「建任务」进来时，来源与结果集都该是选好的。
+// 必须写在上面的 watch 之后 —— 赋 targetSource 会排一次回调（flush: pre），
+// 回调里会把非 resultSet 来源的 resultSetId 清空，预置要最后落地才不会被抹掉。
+if (props.presetTargetSource) {
+  taskData.targetSource = props.presetTargetSource
+}
+if (props.presetResultSetId) {
+  taskData.resultSetId = props.presetResultSetId
+  // 强制拉一次，否则下拉里只有一个裸 id（label 由列表拼出来）
+  loadResultSets(true)
+}
 interface Project {
   value: string
   label: string

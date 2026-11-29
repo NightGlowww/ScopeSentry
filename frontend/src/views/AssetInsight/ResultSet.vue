@@ -2,6 +2,8 @@
 import { computed, reactive, ref } from 'vue'
 import { ElButton, ElDrawer, ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { ContentWrap } from '@/components/ContentWrap'
+import { Dialog } from '@/components/Dialog'
+import AddTask from '../Task/components/AddTask.vue'
 import { Table, TableColumn } from '@/components/Table'
 import { useTable } from '@/hooks/web/useTable'
 import { useI18n } from '@/hooks/web/useI18n'
@@ -71,6 +73,18 @@ const copyItems = async () => {
   }
 }
 
+// 反向入口：结果集里存的就是「要扫的那批目标」，从这里直接开建任务弹窗，
+// 省得先去任务页再回来选一遍（预置来源=结果集 + 本条 id）。
+const taskVisible = ref(false)
+const presetResultSetId = ref('')
+const openCreateTask = (row: ResultSetMeta) => {
+  presetResultSetId.value = row.id
+  taskVisible.value = true
+}
+const closeTaskDialog = () => {
+  taskVisible.value = false
+}
+
 const confirmDelete = (row: ResultSetMeta) => {
   ElMessageBox.confirm(t('resultSet.deleteConfirm', { total: row.total }), t('common.delWarning'), {
     type: 'warning'
@@ -116,11 +130,14 @@ const columns = reactive<TableColumn[]>([
   {
     field: 'action',
     label: t('common.operation'),
-    width: 190,
+    width: 280,
     formatter: (row: ResultSetMeta) => (
       <div>
         <ElButton type="primary" link onClick={() => openDetail(row)}>
           {t('resultSet.detail')}
+        </ElButton>
+        <ElButton type="primary" link onClick={() => openCreateTask(row)}>
+          {t('resultSet.createTask')}
         </ElButton>
         <ElButton type="danger" link onClick={() => confirmDelete(row)}>
           {t('common.delete')}
@@ -166,6 +183,25 @@ const columns = reactive<TableColumn[]>([
       </template>
     </div>
   </ElDrawer>
+
+  <Dialog
+    v-model="taskVisible"
+    :title="t('task.addTask')"
+    center
+    style="border-radius: 15px; box-shadow: 5px 5px 10px rgba(0, 0, 0, 0.3)"
+  >
+    <AddTask
+      :closeDialog="closeTaskDialog"
+      :getList="getList"
+      :create="true"
+      :schedule="false"
+      taskid=""
+      tp="scan"
+      :targetIds="[]"
+      presetTargetSource="resultSet"
+      :presetResultSetId="presetResultSetId"
+    />
+  </Dialog>
 </template>
 
 <style scoped>

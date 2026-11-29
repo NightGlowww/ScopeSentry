@@ -2743,6 +2743,7 @@ export default {
     saved: 'Saved result set {id} ({n} targets)',
     saveFailed: 'Failed to save result set',
     unsupportedType: 'This asset type cannot be saved as a result set (asset / RootDomain / subdomain / UrlScan only)',
-    saveEntry: 'Save as result set'
+    saveEntry: 'Save as result set',
+    createTask: 'New task'
   }
 }

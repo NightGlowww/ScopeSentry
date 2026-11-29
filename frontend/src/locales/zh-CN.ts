@@ -2673,6 +2673,7 @@ export default {
     saved: '已保存结果集：{id}（{n} 条）',
     saveFailed: '保存结果集失败',
     unsupportedType: '该资产类型暂不支持保存结果集（支持资产 / 根域名 / 子域名 / URL）',
-    saveEntry: '保存为结果集'
+    saveEntry: '保存为结果集',
+    createTask: '建任务'
   }
 }
