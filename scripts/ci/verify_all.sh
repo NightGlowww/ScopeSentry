@@ -57,6 +57,8 @@ if [ -n "${SS_MCP_KEY:-}" ]; then
   gate mcp_output python3 scripts/ci/mcp_output_contract.py
   # 只读工具面全量冒烟：44 个读类工具逐个真调一次（喂真实 id），比契约脚本更能捞出死工具
   gate mcp_smoke python3 scripts/ci/mcp_tool_smoke.py
+  # 返回体积预算：pageSize=200 时 list_assets/list_tasks 曾经 200-690 KB，Agent 一次就吃满上下文
+  gate mcp_budget python3 scripts/ci/mcp_response_budget.py
 else
   printf '  SKIP %-18s 需要 SS_BASE + SS_MCP_KEY\n' mcp_output
 fi

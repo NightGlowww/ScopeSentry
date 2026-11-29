@@ -364,3 +364,38 @@ VERIFY_ALL=PASS
 
 这条门禁的价值不在今天（当前 0 处），而在于下次有人为了让代码「写起来顺手」把入参改回 `json.RawMessage` 或嵌套 map 时，
 CI 会直接拦住，并且报出的是「schema 会拒掉什么」，而不是等到线上调用方传真实数据才发现。
+## MCP 返回体积预算：128 KB（2026-11-30）
+
+实测（pageSize=200，改动前）：
+
+```
+list_assets(IPAsset)  689 KB
+list_assets(asset)    319 KB
+list_tasks            208 KB
+list_assets(UrlScan)   88 KB
+```
+
+Agent 一次调用就能把上下文吃满，而它真正要的通常只是 host/port/title 这类短字段。
+
+服务端加 `jsonToolResultSlim`（`internal/mcp/server.go`），只给列表类工具用（list_assets / list_tasks / list_nuclei_results / list_sensitive_rules）：
+
+```
+1. 未超 128 KB → 原样返回（绝大多数调用，形状不变）
+2. 超预算     → 先把 >512 字符的字符串截断，保留前缀 + 「…(已截断，原文 N 字符)」
+3. 仍超预算   → 把最长的列表按一半反复砍，直到进预算
+4. 顶层标注   → truncated / truncatedReason / truncatedHint（提示用 get_asset_detail 或缩小 pageSize）
+```
+
+每一步都是「重新 marshal 完整结构」，不会返回半截 JSON。踩过一个坑：第一版给列表元素置 nil 来「裁短」，
+`len` 根本没变、预算降不下来——必须通过父容器重新赋值（`n[key] = arr[:len/2]`）。
+
+效果：
+
+```
+list_assets(IPAsset)  689 KB → 87 KB（list_len=202，truncated=true，reason 可见）
+list_assets(asset)    319 KB → 112 KB
+最大返回 112767 bytes，预算 204800 bytes
+MCP_RESPONSE_BUDGET=PASS (6 个读工具)
+```
+
+门禁 `scripts/ci/mcp_response_budget.py` 已接进 verify_all（有 `SS_MCP_KEY` 才跑），`VERIFY_ALL=PASS`。
