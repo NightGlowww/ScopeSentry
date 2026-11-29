@@ -435,3 +435,37 @@ ps=200 回执：pageSize=20 pageSizeCapped=20，note 说明收敛原因
 ```
 
 教训写在代码注释里：**当校验所依赖的不变量本身不稳定时，先收敛输入，不要基于它裁剪输出**。
+## 单个 IP 端口行上限 200：一个畸形 IP 就能撑爆一页（2026-11-30）
+
+上一段留下的疑问（ipRowSpan 在不同页里从 8 跳到 1814）查清了，结论不是「不变量不稳定」，而是**数据本身就是那样**：
+
+```
+Mongo 里 194.156.202.140 有 876 个端口，展开成 1814 条「端口×服务」行，ipRowSpan=1814 是对的。
+之前看到的「1814 vs 226」是我自己的裁剪代码把 payload 砍了，span 反而没错。
+```
+
+所以真正的问题不是 span，而是**一个 IP 就能产出 1814 行 / 几百 KB**：
+一页 20 个 IP 只要撞上一个这样的，表格要渲染上千行、接口返回半 MB。
+
+改法（`internal/services/assets/ip/ip.go`）：
+
+```
+maxRowsPerIP = 200
+1. 按「整端口」挑：某个端口放不下就整组跳过，绝不切半个端口组（否则 portRowSpan 与实际行数对不上，
+   前端合并单元格会错位）；
+2. IPRowSpan 改为「这一页实际吐出的行数」——它本来就是给前端 rowspan 用的，必须和行数一致；
+3. 被截断时在首行标 portsTruncated=true、portsTotal=<原始行数>，两个数各自有意义；
+4. 完整端口列表走单 IP 详情（get_asset_profile / 详情接口）。
+```
+
+验收（那台畸形 IP 现在必然被截）：
+
+```
+list_assets(search="ip=194.156.202.140") →
+  rows=200  bytes=56607（此前是 1814 行 / 数百 KB）
+  ipRowSpan=200（== 实际行数）  portsTruncated=true  portsTotal=1814
+  port_groups=101  rows_sum=200 == rows  → 端口组没有被切开
+```
+
+单测 `internal/services/assets/ip/flatten_cap_test.go` 覆盖两条不变量：
+`IPRowSpan` 必须等于实际行数；超大 IP 必须被截到 200 以内且端口组完整。
