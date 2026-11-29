@@ -1522,6 +1522,9 @@ export default {
   },
   subdomain: {
     subdomainName: '子域名',
+    wildcardTag: '泛解析',
+    wildcardTagTip:
+      '该主机解析到的地址与同根域下上千个主机完全相同：泛解析伪造出来的名字也会「被发现」，不是真实资产。已打 wildcard 标签。',
     recordType: '记录类型',
     recordValue: '记录值'
   },

@@ -1554,6 +1554,9 @@ export default {
   },
   subdomain: {
     subdomainName: '서브도메인',
+    wildcardTag: '와일드카드',
+    wildcardTagTip:
+      '같은 루트 도메인의 수천 개 호스트와 완전히 같은 주소로 해석됩니다. 와일드카드 DNS가 임의의 이름에 응답한 결과이며 실제 자산이 아닙니다.',
     recordType: '레코드 유형',
     recordValue: '레코드 값'
   },

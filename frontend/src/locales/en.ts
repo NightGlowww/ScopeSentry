@@ -1565,6 +1565,9 @@ export default {
   },
   subdomain: {
     subdomainName: 'Subdomain',
+    wildcardTag: 'wildcard',
+    wildcardTagTip:
+      'Resolves to exactly the same addresses as thousands of siblings under this root: a wildcard zone answers every made-up name. Not a real asset. Tagged wildcard.',
     recordType: 'Record Type',
     recordValue: 'Record Value'
   },

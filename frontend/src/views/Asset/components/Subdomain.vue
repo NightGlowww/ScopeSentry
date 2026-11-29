@@ -146,13 +146,25 @@ const crudSchemas = reactive<CrudSchema[]>([
       // 只有 A/AAAA/CNAME 指向真实主机时才按 https 优先补链接；
       // TXT/NS/MX/PTR 与非法值一律纯文本。多值走「首值 + N」，超宽由 CSS 截断。
       const values = splitHostValues(host)
+      // 泛解析伪资产：后端按「同一根域下上千个主机解析到完全相同的地址集」打 wildcard 标签
+      // （2026-11-29 实测 myconnect.com.au 一个任务就产出 56,794 条这种主机）。
+      // 标签直接标在主机名旁边，不用切到筛选器也能看出这条记录是怎么来的。
+      const wildcardTags = Array.isArray(row.tags) ? row.tags : []
+      const isWildcard = wildcardTags.indexOf('wildcard') >= 0
       return (
-        <HostValueCell
-          value={values}
-          href={resolveSubdomainHref(row, values[0])}
-          policy="assume-https"
-          copyLabel={t('asset.copySubdomain')}
-        />
+        <div class="flex items-center gap-4px">
+          <HostValueCell
+            value={values}
+            href={resolveSubdomainHref(row, values[0])}
+            policy="assume-https"
+            copyLabel={t('asset.copySubdomain')}
+          />
+          {isWildcard ? (
+            <ElTooltip content={t('subdomain.wildcardTagTip')} placement="top">
+              <ElTag type="info" size="small">{t('subdomain.wildcardTag')}</ElTag>
+            </ElTooltip>
+          ) : null}
+        </div>
       )
     }
   },
