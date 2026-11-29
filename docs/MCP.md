@@ -782,3 +782,50 @@ i18n          · common.loadFailed = 加载失败，请点击重试 / Failed to 
 
 还剩一处同类问题没修：Task.vue 等页面没用 useEmptyHint，仍走 Table 默认的「暂无数据」。
 那批页面要在各自页面里绑 `:empty-text`，属于逐个接线的收尾工作。
+## 列表错误态铺开 + 一个被门禁逼出来的真 bug（2026-11-30）
+
+### 错误态：8 个高频页接线，覆盖率门禁只许降
+
+```
+新接线（各自绑 :empty-text="listEmptyText"，fetchError 优先于「暂无数据」）：
+  Task / Node / ScanPolicy / ApiKey / McpAudit / IcpTask / Cert / StatFinger
+覆盖：用 useTable 的视图 53 个 → 已接 30 个，缺口 23 个（基线 23）
+门禁：scripts/ci/ui_list_error_state.py —— 缺口数 > 基线就失败；缩小了会提示把基线调小
+```
+
+### 门禁逼出来的真问题：IPAsset 的 span 对不上
+
+`mcp_rowspan` 先报了两条：
+
+```
+ip 2600:140b:6c00:7e::17c7:3857        ipRowSpan=29  实际 12 行
+ip=2600:140b:… port=443                portRowSpan=27 实际 12 行
+```
+
+排查顺序与结论（每一步都否掉了一个先前假设）：
+
+```
+1. 以为聚合分页按行切 → 加了 clampSplitGroups（收敛 span + 标注 splitAcrossPages）并部署；仍失败。
+2. 追 MCP 调用链发现 list_assets(IPAsset) 走 ipService.GetIPAssets —— clamp 已经在里面，为何不生效？
+3. 结论：payload 是在**返回之后**被 jsonToolResultSlim 按 128 KB 预算砍的，砍在某个 IP 中间 → span 与行数脱节。
+```
+
+修法两条一起上：
+
+```
+a) clampSplitGroups 保留：分页/聚合确实可能切开某个 IP，span 必须收敛到本页实际行数并打 splitAcrossPages；
+b) MCP 侧 IPAsset 单页从 20 个 IP 收敛到 10 个：20 个 IP 带长 banner 时能到 100 KB+，正好触发瘦身；
+   10 个 IP 单页很少超预算，代价只是多翻一页。
+```
+
+验收：
+
+```
+MCP_ROWSPAN=PASS   （542 行 · 252 个端口组 · 截断 IP 1 个，跨度全部一致）
+UI_LIST_ERROR_STATE=PASS（缺口 23 = 基线 23）
+UNIT_TESTS=PASS · VERIFY_ALL=PASS
+单测：clamp_split_test.go 两条（切开时收敛并标注 / 整组完整时不动）
+```
+
+教训：同一个现象（span 不一致）有两个来源——分页切和瘦身切。只修一处永远绿不了，
+而门禁的价值正在于它不接受「修了一半」。
