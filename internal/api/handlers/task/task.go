@@ -15,7 +15,9 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/api/response"
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
+	"github.com/Autumn-27/ScopeSentry/internal/repositories/resultset"
 	"strconv"
+	"strings"
 
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/common"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/task"
@@ -136,6 +138,22 @@ func AddTask(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "api.bad_request", err)
 		return
+	}
+
+	// 结果集当目标：与 MCP 的 create_scan_task(resultSetId) 同一条路。
+	// 两者同时给会说不清以谁为准 —— 直接拒，不猜。
+	if id := strings.TrimSpace(req.ResultSetID); id != "" {
+		if strings.TrimSpace(req.Target) != "" {
+			response.BadRequest(c, "api.invalid_params", fmt.Errorf("resultSetId 与 target 不能同时给"))
+			return
+		}
+		rs, rsErr := resultset.NewRepository().GetByID(c.Request.Context(), id)
+		if rsErr != nil {
+			response.BadRequest(c, "api.invalid_params", fmt.Errorf("结果集不存在或 ID 非法"))
+			return
+		}
+		req.Target = strings.Join(rs.Items, "\n")
+		req.TargetSource = "general"
 	}
 
 	// 防刷：一分钟内创建任务过多通常是外部集成失控（2026-11-20 实测

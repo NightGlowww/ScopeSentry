@@ -3329,6 +3329,9 @@ func getExportFields(ctx context.Context, _ *mcp.CallToolRequest, input getExpor
 	if strings.TrimSpace(input.Index) == "" {
 		return errorResult("index 不能为空", nil)
 	}
+	if hint, internal := models.InternalFieldGroups[input.Index]; internal {
+		return errorResult("“"+input.Index+"” 是字段分组，不是可导出集合："+hint, nil)
+	}
 	fields, err := d.exportService.GetExportFields(ctx, input.Index)
 	if err != nil {
 		// 报错要能自解释：把可用集合名列出来，调用方不用去翻代码或猜。

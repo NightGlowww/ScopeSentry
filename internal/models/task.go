@@ -14,39 +14,42 @@ import (
 
 // Task 任务模型
 type Task struct {
-	ID             primitive.ObjectID       `bson:"_id,omitempty" json:"id"`
-	TaskID         string                   `bson:"id"` // 关联的任务ID
-	Name           string                   `bson:"name" json:"name"`
-	Node           []string                 `bson:"node" json:"node"`
-	AllNode        bool                     `bson:"allNode" json:"allNode"`
-	ScheduledTasks bool                     `bson:"scheduledTasks" json:"scheduledTasks"`
-	Target         string                   `bson:"target" json:"target"`
-	Ignore         string                   `bson:"ignore" json:"ignore"`
-	Template       string                   `bson:"template" json:"template"`
-	Project        []string                 `bson:"project" json:"project"`
-	Search         string                   `bson:"search" json:"search"`
-	CycleType      string                   `bson:"cycleType" json:"cycleType"`
-	Hour           int                      `bson:"hour" json:"hour"`
-	Minute         int                      `bson:"minute" json:"minute"`
-	Day            int                      `bson:"day" json:"day"`
-	Week           int                      `bson:"week" json:"week"`
-	Status         int                      `bson:"status" json:"status"`
-	Progress       int                      `bson:"progress" json:"progress"`
-	CreatTime      string                   `bson:"creatTime" json:"creatTime"`
-	EndTime        string                   `bson:"endTime" json:"endTime"`
-	TaskNum        int                      `bson:"taskNum" json:"taskNum"`
-	Duplicates     string                   `bson:"duplicates" json:"duplicates"`
-	Filter         map[string][]interface{} `bson:"filter" json:"filter"`
-	TargetNumber   int                      `bson:"targetNumber" json:"targetNumber"`
-	TargetIds      []string                 `bson:"targetIds" json:"targetIds"`
-	TargetTp       string                   `bson:"targetTp" json:"targetTp"`
-	TargetSource   string                   `bson:"targetSource" json:"targetSource"`
-	BindProject    string                   `bson:"bindProject" json:"bindProject"`
-	Type           string                   `bson:"type" json:"type"`
-	IsStart        bool                     `bson:"isStart" json:"isStart"`
-	LastTime       string                   `bson:"lastTime"  json:"lastTime"`
-	NextTime       string                   `bson:"nextTime" json:"nextTime"`
-	Cycle          string                   `bson:"-" json:"cycle"` // 周期描述（计算字段）
+	ID             primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	TaskID         string             `bson:"id"` // 关联的任务ID
+	Name           string             `bson:"name" json:"name"`
+	Node           []string           `bson:"node" json:"node"`
+	AllNode        bool               `bson:"allNode" json:"allNode"`
+	ScheduledTasks bool               `bson:"scheduledTasks" json:"scheduledTasks"`
+	Target         string             `bson:"target" json:"target"`
+	// ResultSetID 用结果集当目标（create_result_set 返回的 id）。
+	// 只是入参：handler 会把它解析成 Target，不落库（bson:"-"）。
+	ResultSetID  string                   `bson:"-" json:"resultSetId,omitempty"`
+	Ignore       string                   `bson:"ignore" json:"ignore"`
+	Template     string                   `bson:"template" json:"template"`
+	Project      []string                 `bson:"project" json:"project"`
+	Search       string                   `bson:"search" json:"search"`
+	CycleType    string                   `bson:"cycleType" json:"cycleType"`
+	Hour         int                      `bson:"hour" json:"hour"`
+	Minute       int                      `bson:"minute" json:"minute"`
+	Day          int                      `bson:"day" json:"day"`
+	Week         int                      `bson:"week" json:"week"`
+	Status       int                      `bson:"status" json:"status"`
+	Progress     int                      `bson:"progress" json:"progress"`
+	CreatTime    string                   `bson:"creatTime" json:"creatTime"`
+	EndTime      string                   `bson:"endTime" json:"endTime"`
+	TaskNum      int                      `bson:"taskNum" json:"taskNum"`
+	Duplicates   string                   `bson:"duplicates" json:"duplicates"`
+	Filter       map[string][]interface{} `bson:"filter" json:"filter"`
+	TargetNumber int                      `bson:"targetNumber" json:"targetNumber"`
+	TargetIds    []string                 `bson:"targetIds" json:"targetIds"`
+	TargetTp     string                   `bson:"targetTp" json:"targetTp"`
+	TargetSource string                   `bson:"targetSource" json:"targetSource"`
+	BindProject  string                   `bson:"bindProject" json:"bindProject"`
+	Type         string                   `bson:"type" json:"type"`
+	IsStart      bool                     `bson:"isStart" json:"isStart"`
+	LastTime     string                   `bson:"lastTime"  json:"lastTime"`
+	NextTime     string                   `bson:"nextTime" json:"nextTime"`
+	Cycle        string                   `bson:"-" json:"cycle"` // 周期描述（计算字段）
 
 	// PolicyID 建任务时选中的扫描策略（scan_policy._id）；空 = 不套用策略。
 	// 只作「选哪个策略」的引用，参数消费在 services/task/taskpolicy（见 docs/audit/SCAN_POLICY.md）。

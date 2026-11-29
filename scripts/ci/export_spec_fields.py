@@ -78,6 +78,10 @@ def search_key_indices(text):
 def main():
     schema = SCHEMA.read_text(encoding="utf-8")
     field = FIELD.read_text(encoding="utf-8")
+    # InternalFieldGroups 那段单独取一段文本：避免把整个 Field 的字面量当分组
+    start = field.find("var InternalFieldGroups")
+    end = field.find("}", start) if start >= 0 else -1
+    field_go = field[start:end] if start >= 0 and end > start else ""
 
     collections = sorted(set(spec_collections(schema)))
     keys = set(field_keys(field))
@@ -121,6 +125,23 @@ def main():
     export_only = [c for c in collections if c not in indices]
     print("字段可查、但 create_export_task 导不了（SearchKey 无此索引）：%s"
           % (", ".join(export_only) if export_only else "无"))
+
+    # 反查：Field 里的每个键要么是可导出集合，要么在 InternalFieldGroups 里登记过。
+    # httpAsset / otherAsset 就是后者 —— 它们只是 asset 导出的字段取值分组，
+    # 之前照样出现在 get_export_fields 里，调用方选完字段才发现两条导出路径都不认。
+    internal = set(re.findall(r'^\t"([A-Za-z_]+)":\s*"', field_go, re.M))
+    # 三条合法出路：batch 可导出（exportSpecs.Collection）/ 可走 create_export_task（SearchKey 索引）/
+    # 登记为内部字段分组。三者都不占的键，就是「查得到字段但导不出去」的假承诺。
+    unaccounted = [k for k in sorted(keys)
+                   if k not in collections and k not in indices and k not in internal]
+    if unaccounted:
+        print("Field 里有、但既不可导出也没登记为内部字段分组的键（会误导调用方）：")
+        for k in unaccounted:
+            print("  ! " + k)
+        print("  修法：加进 exportSpecs 的 Collection，或写进 models.InternalFieldGroups 并给出提示")
+    if unaccounted:
+        print("EXPORT_SPEC_FIELDS=FAIL (未登记=%d)" % len(unaccounted))
+        return 1
 
     if no_fields:
         print("EXPORT_SPEC_FIELDS=FAIL (索引缺口=%d)" % len(no_fields))

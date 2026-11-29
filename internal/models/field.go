@@ -107,11 +107,23 @@ func IsOtherAssetField(field string) bool {
 	return false
 }
 
-// ExportFieldKeys 返回可选字段清单里出现过的全部集合名（排序）。
+// InternalFieldGroups 是「字段分组」，不是可导出集合：
+// httpAsset / otherAsset 这两组只在 asset 导出的渲染里用（决定某个字段怎么取值），
+// 它们没有独立的导出入口 —— 列进 get_export_fields 会让调用方以为能导，然后两条导出路径都拒。
+// 由 scripts/ci/export_spec_fields.py 守：Field 的每个键要么是可导出集合，要么在这里有登记。
+var InternalFieldGroups = map[string]string{
+	"httpAsset":  "asset 导出时 http 类字段的取值分组（导出请用 index=asset）",
+	"otherAsset": "asset 导出时非 http 类字段的取值分组（导出请用 index=asset）",
+}
+
+// ExportFieldKeys 返回可导出集合名（排序，已排除内部字段分组）。
 // 用途：get_export_fields 报错时直接列出可用值 —— 调用方不该靠猜或翻源码。
 func ExportFieldKeys() []string {
 	keys := make([]string, 0, len(Field))
 	for k := range Field {
+		if _, internal := InternalFieldGroups[k]; internal {
+			continue
+		}
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
