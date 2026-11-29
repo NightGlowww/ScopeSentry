@@ -260,9 +260,9 @@ bash scripts/ci/verify_all.sh        # 全部本地门禁，末行 VERIFY_ALL=PA
 node scripts/ci/i18n_keys.js         # 单跑 i18n key 检查
 ```
 
-`verify_all.sh` 目前跑 **31 道**本地门禁（清单以脚本里的 `gate` 行为准：typecheck / unit_tests /
+`verify_all.sh` 目前跑 **32 道**本地门禁（清单以脚本里的 `gate` 行为准：typecheck / unit_tests /
 i18n_keys / i18n_hardcode / feedback / payload / scope_drift / mcp_closure / mcp_pairing /
-mcp_schema_strict / go / closure_budget / ui_closure / ui_error_state / task_projection / vuln_fields /
+mcp_schema_strict / jsonschema_tag / mcp_registry / go / closure_budget / ui_closure / ui_error_state / task_projection / vuln_fields /
 export_spec / style_syntax / docs_count / quality_contract / module_policy / go_tests / dead_code / cell_css / failcode /
 backend_i18n / mcp_param 等）+ `go build` + `go vet`；需要线上凭据的（column_field / mcp_output /
 filter_matrix / mcp_scope_enforce / write_ghost）没给就 SKIP，`integration` 需要真实 Mongo/Redis。
@@ -465,3 +465,21 @@ SS_BASE=http://<host>:8082 SS_USER=... SS_PASS=... bash scripts/ci/verify_full.s
 
 判读口径：`write_ghost` 与 `filter_matrix` 会真的发请求给线上，但都只发**不存在的 id / 只读查询**，
 不改数据；`mcp_smoke` 只调只读工具。这也是它们能进日常门禁的原因。
+
+## 一个 tag 把工具打没了：jsonschema_tag + mcp_registry（2026-11-30）
+
+给 `create_export_task` 的 `searchExpression` 写描述时用了「（>= 只支持数值比较…）」。
+go-sdk 依赖的 jsonschema-go 有一条护栏：**第一个空白之前的字符串里不能有等号**（留给未来 `WORD=value` 语法）。
+于是 `AddTool` panic → `addTool` 的 recover 把整条工具静默跳过 → `tools/list` 里没有它，
+客户端只看到 `unknown tool`，而本地 31 道门禁全绿、部署冒烟也 PASS。
+
+两道门禁补这个洞：
+
+- `jsonschema_tag` 严格照抄那条正则（第一 token 含等号即 FAIL）。第一版我写宽了，
+  把「空 = 用默认模板」这类合法写法也判错（线上 8 处都正常工作）——**门禁宁可窄而准，不要宽而吵**。
+- `mcp_registry`（需 `SS_MCP_KEY`）比对「源码声明的工具名」与「线上 `tools/list`」，
+  少一个就说明注册期 panic 了。部署前它准确报出 `声明了但服务端没注册：create_export_task`。
+
+同一轮还修了导出时间范围：`ApplyTimeRange` 把条件写死在 `time` 上，而 `asset_fileleak` /
+`asset_npoc_service` 只有 `insert_time` —— 结果是「筛了就 0 条」，看起来像数据没了。
+现在时间字段由 `SearchKey` / `exportSpec.TimeField` 提供，实测 `npoc_service` 近 30 天 10082 行、2030 年起 0 行。
