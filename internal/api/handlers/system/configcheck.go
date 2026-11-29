@@ -10,6 +10,7 @@ package system
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/constants"
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	dbredis "github.com/Autumn-27/ScopeSentry/internal/database/redis"
+	"github.com/Autumn-27/ScopeSentry/internal/services/backup"
 	"github.com/Autumn-27/ScopeSentry/internal/services/jev"
 	"github.com/Autumn-27/ScopeSentry/internal/services/watchdog"
 	"github.com/gin-gonic/gin"
@@ -256,6 +258,58 @@ func BuildItems(reqCtx context.Context) (bool, []CheckItem) {
 	}
 	items = append(items, CheckItem{"mcp_keys", implicitFull == 0 && expiredKeys == 0, keyDetail})
 
+	// 8) 备份：多久没备份、总量多大、有没有残留错误。
+	//
+	// 线上实测（2026-11-30）：只有两份 11-28 的手工备份（各 3.4GB），之后没有任何新备份，
+	// 而界面上完全看不出来——「有没有备份」只能靠人去翻接口。备份停了不是「慢一点」，
+	// 是出事时没有退路，所以这条要给红。
+	const backupMaxAge = 7 * 24 * time.Hour
+	bkDetail := "none"
+	bkOK := false
+	if bkSvc := backup.NewService(); bkSvc != nil {
+		st := bkSvc.Status()
+		list, _ := bkSvc.List()
+		newest := ""
+		var newestAt time.Time
+		var totalSize int64
+		for _, b := range list {
+			totalSize += b.Size
+			// CreatedAt 是 RFC3339 字符串（models.BackupInfo），解析失败就跳过——
+			// 备份时间算不出来不该让整条自检崩掉，但也不能悄悄当成"刚备份过"。
+			at, perr := time.Parse(time.RFC3339, b.CreatedAt)
+			if perr != nil {
+				continue
+			}
+			if at.After(newestAt) {
+				newestAt = at
+				newest = b.Name
+			}
+		}
+		if len(list) == 0 {
+			bkDetail = "count=0 —— 没有任何备份，出事时无法恢复"
+		} else if newestAt.IsZero() {
+			bkDetail = "count=" + itoa(len(list)) + " 但有一条备份的时间解析失败，无法判断新鲜度"
+		} else {
+			age := time.Since(newestAt)
+			bkOK = age <= backupMaxAge
+			bkDetail = "count=" + itoa(len(list)) +
+				" newest=" + newest +
+				" age=" + age.Round(time.Hour).String() +
+				" total=" + humanBytes(totalSize)
+			if st.LastError != "" {
+				bkOK = false
+				bkDetail += " lastError=" + st.LastError
+			}
+			if st.Running {
+				bkDetail += " (备份进行中)"
+			}
+			if age > backupMaxAge {
+				bkDetail += " —— 超过 " + backupMaxAge.String() + " 没有新备份"
+			}
+		}
+	}
+	items = append(items, CheckItem{"backups", bkOK, bkDetail})
+
 	// 2) subfinder provider：有 key 却没接进去的，单独点出来
 	var sfVal string
 	if err := mongodb.DB.Collection("config").FindOne(ctx, bson.M{"name": "SubfinderApiConfig"}).Decode(&bson.M{}); err == nil {
@@ -379,6 +433,20 @@ func BuildItems(reqCtx context.Context) (bool, []CheckItem) {
 		}
 	}
 	return ok, items
+}
+
+// humanBytes 人类可读的字节数（备份体积动辄 GB，写 3493768646 没法读）。
+func humanBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return itoa(int(n)) + "B"
+	}
+	div, exp := int64(unit), 0
+	for v := n / unit; v >= unit && exp < 4; v /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f%cB", float64(n)/float64(div), "KMGTP"[exp])
 }
 
 func itoa(n int) string {

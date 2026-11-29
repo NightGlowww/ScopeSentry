@@ -42,7 +42,8 @@ const CHECK_LABEL_KEYS: Record<string, string> = {
   nodes: 'checkItemNodes',
   llm: 'checkItemLlm',
   vuln_scan: 'checkItemVulnScan',
-  mcp_keys: 'checkItemMcpKeys'
+  mcp_keys: 'checkItemMcpKeys',
+  backups: 'checkItemBackups'
 }
 const checkLabel = (name: string) => {
   const key = CHECK_LABEL_KEYS[name]

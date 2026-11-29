@@ -2567,6 +2567,7 @@ export default {
     checkItemLlm: 'LLM judging',
     checkItemVulnScan: 'Vulnerability scan coverage',
     checkItemMcpKeys: 'MCP access surface',
+    checkItemBackups: 'Backup freshness',
     collectedAtSuffix: ', data collected at {at}',
     refresh: 'Refresh',
     serviceVersion: 'Service version',
