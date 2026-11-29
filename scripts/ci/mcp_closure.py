@@ -45,7 +45,7 @@ WRITE_ROUNDTRIP = {
     'uninstall_plugin': '只验了拒绝分支同上；真卸载会摘掉生产节点插件，需沙盒节点',
     'create_export_task': '建 xlsx 导出（index=subdomain、fields=[host]、quantity=5）→ list_export_records 出现新文件 4fec3d71….xlsx',
     'delete_export_files': '删除该文件 → deleted=1/filesRemoved=1/recordsRemoved=1，列表里消失；不存在的文件名现在报「导出文件不存在」（修掉了把入参条数当删除数的假成功）',
-    'retest_task': '对 ci-rt-rt-* 任务 retest → 回执 {retestedFrom: id}，任务状态回到 1（重新投递同一个任务，不是派生新任务）；随后 stop+delete 清理，残留 0',
+    'retest_task': 'ci-rt-rt-* 先 stop（status=2）→ retest → 回执 {taskId, requeued:true, derivedNewTask:false, status:1, progress:0, creatTime, note}，get_task 回读 status=1/progress=0/endTime 空；随后 delete 清理，残留 0（2026-11-30 线上实测）',
     'create_project': '建 ci-rt-prj-*（target=ci-rt-*.invalid）→ list_projects 可见 → delete_projects(默认不删资产) → 列表归零',
     'create_scan_template': '两条路径各建一次 ci-rt-tpl-*（template_json 克隆 deep-dirscan / modules+含 null 的 parameters）→ list 可见 → delete_scan_templates → 归零',
     'delete_projects': '建 ci-rt-prj-* 临时项目 → list_projects 可见 → delete_projects(默认不删资产) → 列表归零（线上实测 2026-11-30）',

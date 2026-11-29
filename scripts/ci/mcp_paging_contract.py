@@ -19,10 +19,13 @@ CAPPED = [
     ("list_assets", {"asset_type": "asset", "pageIndex": 1, "pageSize": 1000}, 200),
     ("list_assets", {"asset_type": "IPAsset", "pageIndex": 1, "pageSize": 1000}, 10),
     ("list_pocs", {"pageIndex": 1, "pageSize": 1000}, 200),
+    # 2026-11-30：补上这两条后，所有带分页的列表工具都回了真实生效值
+    ("list_sensitive_rules", {"pageIndex": 1, "pageSize": 1000}, 200),
+    ("list_nuclei_results", {"pageIndex": 1, "pageSize": 1000}, 200),
 ]
 
 # 还没接分页口径的工具：先记录，不判失败（避免一次改太多）
-PENDING = ["list_sensitive_rules", "list_nuclei_results"]
+PENDING = []
 
 
 def call(name, args):

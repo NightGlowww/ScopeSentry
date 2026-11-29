@@ -2696,21 +2696,17 @@ func listSensitiveRules(ctx context.Context, _ *mcp.CallToolRequest, input listS
 	if d.sensitiveRuleService == nil {
 		return errorResult("敏感信息规则服务未初始化", nil)
 	}
-	pi, ps := input.PageIndex, input.PageSize
-	if pi <= 0 {
-		pi = 1
-	}
-	if ps <= 0 {
-		ps = 20
-	}
-	if ps > 200 {
-		ps = 200
-	}
+	reqPi, reqPs := input.PageIndex, input.PageSize
+	pi, ps := reqPi, reqPs
+	// 口径与 list_tasks / list_assets / list_pocs 一致：回执带真实生效的 pageIndex/pageSize，
+	// 被收敛时带 pageSizeCapped —— 否则调用方传 pageSize=1000 拿到 200 条，
+	// 分不清是「数据就这么多」还是「被服务端砍了」
+	capPageSize(&pi, &ps)
 	list, total, err := d.sensitiveRuleService.RuleList(ginContext(ctx), input.Search, pi, ps)
 	if err != nil {
 		return errorResult("获取敏感信息规则失败", err)
 	}
-	return jsonToolResult(ginH{"list": list, "total": total})
+	return jsonToolResult(withPagingMeta(ginH{"list": list, "total": total}, reqPi, reqPs, pi, ps))
 }
 
 type setSensitiveRuleStateInput struct {
@@ -3083,7 +3079,8 @@ func listNucleiResults(ctx context.Context, _ *mcp.CallToolRequest, input listNu
 	if d.nucleiService == nil {
 		return errorResult("nuclei 结果服务未初始化", nil)
 	}
-	pi, ps := input.PageIndex, input.PageSize
+	reqPi, reqPs := input.PageIndex, input.PageSize
+	pi, ps := reqPi, reqPs
 	capPageSize(&pi, &ps)
 	res, err := d.nucleiService.List(ctx, models.NucleiResultListRequest{
 		Project:    strings.TrimSpace(input.Project),
@@ -3099,7 +3096,9 @@ func listNucleiResults(ctx context.Context, _ *mcp.CallToolRequest, input listNu
 	if err != nil {
 		return errorResult("获取 nuclei 结果失败", err)
 	}
-	return jsonToolResult(res)
+	// 服务层只回 {list,total}，分页口径在这里补齐（与其它列表工具同一套字段）
+	out := ginH{"list": res.List, "total": res.Total}
+	return jsonToolResult(withPagingMeta(out, reqPi, reqPs, pi, ps))
 }
 
 type listWIHResultsInput struct {
