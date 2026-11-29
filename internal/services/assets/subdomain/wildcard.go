@@ -22,14 +22,16 @@ const WildcardTag = "wildcard"
 // sweepFlagCollection / sweepFlagID 一次性回填的幂等标记。
 const (
 	sweepFlagCollection = "meta"
-	sweepFlagID         = "wildcardSweep"
+	sweepFlagID         = "wildcardSweep2" // v2：DNS 精确匹配对 CDN 泛解析无效，改按地址集簇打标
 )
 
 // WildcardReport 一轮泛解析扫描的结果（写日志 + 便于以后接 API）。
 type WildcardReport struct {
 	RootsProbed   int      `json:"rootsProbed"`   // 探测了多少个根域
 	WildcardRoots int      `json:"wildcardRoots"` // 命中泛解析的根域数
-	TaggedHosts   int64    `json:"taggedHosts"`   // 本轮打上标签的子域条数
+	TaggedHosts   int64    `json:"taggedHosts"`   // DNS 精确匹配打上的条数（CDN 泛解析通常为 0）
+	Clusters      int      `json:"clusters"`      // 命中的「根域 + 同一地址集」簇数
+	ClusterHosts  int64    `json:"clusterHosts"`  // 按簇打上的条数（实际起作用的那一路）
 	TotalTagged   int64    `json:"totalTagged"`   // 全库带 wildcard 标签的总条数
 	MinCount      int64    `json:"minCount"`
 	RootLimit     int64    `json:"rootLimit"`
@@ -122,6 +124,26 @@ func (s *wildcardService) Sweep(ctx context.Context, minCount, rootLimit int64, 
 	}
 	wg.Wait()
 	rep.TaggedHosts = tagSum
+
+	// 第二路：按「根域 + 完全相同的地址集」的簇打标。
+	//
+	// CDN 的泛解析地址池每次查询都不同，DNS 落点精确匹配一条也命中不了（2026-11-29 实测：
+	// 9 个根域确认泛解析，taggedHosts 却是 0）。数据内部的簇才是稳定信号：同一个根域下
+	// 200 个以上主机解析到同一组地址，只能是泛解析泛洪。
+	clusters, cerr := s.repo.TopIPSets(ctx, 200, 200)
+	if cerr != nil {
+		logger.Warn("wildcard: list ip-set clusters failed", zap.Error(cerr))
+	} else {
+		for _, cl := range clusters {
+			marked, merr := s.repo.MarkIPSet(ctx, cl, WildcardTag)
+			if merr != nil {
+				logger.Warn("wildcard: mark cluster failed", zap.String("root", cl.Root), zap.Error(merr))
+				continue
+			}
+			rep.Clusters++
+			rep.ClusterHosts += marked
+		}
+	}
 	if total, cerr := s.repo.CountTag(ctx, WildcardTag); cerr == nil {
 		rep.TotalTagged = total
 	}

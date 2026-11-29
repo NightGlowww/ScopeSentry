@@ -227,6 +227,8 @@ func main() {
 			zap.Int("rootsProbed", rep.RootsProbed),
 			zap.Int("wildcardRoots", rep.WildcardRoots),
 			zap.Int64("taggedHosts", rep.TaggedHosts),
+			zap.Int("clusters", rep.Clusters),
+			zap.Int64("clusterHosts", rep.ClusterHosts),
 			zap.Int64("totalTagged", rep.TotalTagged),
 			zap.Int64("durationMs", rep.DurationMS),
 			zap.Strings("samples", rep.Samples))

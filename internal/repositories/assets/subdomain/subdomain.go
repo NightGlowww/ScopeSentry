@@ -20,6 +20,8 @@ type Repository interface {
 	DistinctRootDomains(ctx context.Context, minCount, limit int64) ([]RootStat, error)
 	MarkWildcardTag(ctx context.Context, root string, ips []string, tag string) (int64, error)
 	CountTag(ctx context.Context, tag string) (int64, error)
+	TopIPSets(ctx context.Context, minCount, limit int64) ([]WildcardCluster, error)
+	MarkIPSet(ctx context.Context, cluster WildcardCluster, tag string) (int64, error)
 }
 
 type repository struct {
@@ -120,6 +122,56 @@ func (r *repository) MarkWildcardTag(ctx context.Context, root string, ips []str
 		bson.M{"$addToSet": bson.M{"tags": tag}})
 	if err != nil {
 		return 0, fmt.Errorf("failed to mark wildcard tag: %w", err)
+	}
+	return res.MatchedCount, nil
+}
+
+// WildcardCluster 一个「根域 + 同一组 IP」的主机簇。
+//
+// 为什么不用 DNS 落点做精确匹配（2026-11-29 实测）：CloudFront / Cloudflare 的泛解析地址池
+// 每次查询都可能不同（一次探测返回 15 个 IPv6 + 4 个 IPv4，与入库时解析到的 18.66.122.x
+// 完全不重叠），按「地址全落在落点里」判会一条都打不上。真正稳定的信号在数据内部：
+// 同一个根域下有成千上万个主机解析到完全相同的地址集，那只能是泛解析。
+type WildcardCluster struct {
+	Root  string   `bson:"root"`
+	IPs   []string `bson:"ips,omitempty"`
+	Count int64    `bson:"count"`
+}
+
+// TopIPSets 取「根域 + 地址集」主机数最多的簇（识别泛解析泛洪）。
+func (r *repository) TopIPSets(ctx context.Context, minCount, limit int64) ([]WildcardCluster, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	cur, err := r.collection.Aggregate(ctx, []bson.M{
+		{"$match": bson.M{"rootDomain": bson.M{"$nin": []interface{}{nil, ""}}, "ip.0": bson.M{"$exists": true}}},
+		{"$group": bson.M{"_id": bson.M{"root": "$rootDomain", "ips": "$ip"}, "count": bson.M{"$sum": 1}}},
+		{"$match": bson.M{"count": bson.M{"$gte": minCount}}},
+		{"$sort": bson.M{"count": -1}},
+		{"$limit": limit},
+		{"$project": bson.M{"_id": 0, "root": "$_id.root", "ips": "$_id.ips", "count": 1}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to aggregate ip sets: %w", err)
+	}
+	defer cur.Close(ctx)
+	var out []WildcardCluster
+	if err := cur.All(ctx, &out); err != nil {
+		return nil, fmt.Errorf("failed to decode ip sets: %w", err)
+	}
+	return out, nil
+}
+
+// MarkIPSet 给「根域 + 完全相同的地址集」的主机打标签（与顺序无关）。
+func (r *repository) MarkIPSet(ctx context.Context, cluster WildcardCluster, tag string) (int64, error) {
+	if cluster.Root == "" || len(cluster.IPs) == 0 {
+		return 0, nil
+	}
+	res, err := r.collection.UpdateMany(ctx,
+		bson.M{"rootDomain": cluster.Root, "ip": bson.M{"$size": len(cluster.IPs), "$all": cluster.IPs}},
+		bson.M{"$addToSet": bson.M{"tags": tag}})
+	if err != nil {
+		return 0, fmt.Errorf("failed to mark ip set: %w", err)
 	}
 	return res.MatchedCount, nil
 }
