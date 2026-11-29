@@ -540,6 +540,16 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, deleteScanPolicies)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "delete_projects",
+		Description: "删除项目；默认只解除资产归属，deleteAssets=true 才连资产一起删",
+	}, deleteProjects)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "delete_scan_templates",
+		Description: "删除扫描模板（写面闭环：create_scan_template 的对应删除）",
+	}, deleteScanTemplates)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "list_sensitive_rules",
 		Description: "分页查询敏感信息规则",
 	}, listSensitiveRules)
@@ -2502,6 +2512,60 @@ func deleteScanPolicies(ctx context.Context, _ *mcp.CallToolRequest, input delet
 	// 一条都没删掉说明策略不存在：不能回 ok:true（2026-11-28 全工具扫描实测）
 	if n == 0 {
 		return errorResult("策略不存在: "+strings.Join(ids, ","), nil)
+	}
+	return jsonToolResult(ginH{"ok": true, "deleted": n})
+}
+
+type deleteProjectsInput struct {
+	IDs          []string `json:"ids" jsonschema:"项目 id 列表，必填"`
+	DeleteAssets bool     `json:"deleteAssets,omitempty" jsonschema:"是否同时删除项目下的资产，默认 false：只解除资产归属，不删数据"`
+}
+
+// deleteProjects 删除项目（MCP 侧一直缺这个工具，create_project 有对应的删除动作却只能去界面点，2026-11-30 补齐）。
+// 默认只解除资产归属：删项目顺手删资产是不可逆操作，必须显式 deleteAssets=true。
+func deleteProjects(ctx context.Context, _ *mcp.CallToolRequest, input deleteProjectsInput) (*mcp.CallToolResult, any, error) {
+	if d.projectService == nil {
+		return errorResult("项目服务未初始化", nil)
+	}
+	ids := make([]string, 0, len(input.IDs))
+	for _, id := range input.IDs {
+		if strings.TrimSpace(id) != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return errorResult("ids 不能为空", nil)
+	}
+	if err := d.projectService.DeleteProjects(ginContext(ctx), ids, input.DeleteAssets); err != nil {
+		return errorResult("删除项目失败", err)
+	}
+	return jsonToolResult(ginH{"ok": true, "deleted": len(ids), "deleteAssets": input.DeleteAssets})
+}
+
+type deleteScanTemplatesInput struct {
+	IDs []string `json:"ids" jsonschema:"扫描模板 id 列表，必填"`
+}
+
+// deleteScanTemplates 删除扫描模板（同 delete_projects：写面只有 create 没有 delete，闭环不了）。
+func deleteScanTemplates(ctx context.Context, _ *mcp.CallToolRequest, input deleteScanTemplatesInput) (*mcp.CallToolResult, any, error) {
+	if d.templateService == nil {
+		return errorResult("扫描模板服务未初始化", nil)
+	}
+	ids := make([]string, 0, len(input.IDs))
+	for _, id := range input.IDs {
+		if strings.TrimSpace(id) != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return errorResult("ids 不能为空", nil)
+	}
+	n, err := d.templateService.Delete(ginContext(ctx), ids)
+	if err != nil {
+		return errorResult("删除扫描模板失败", err)
+	}
+	if n == 0 {
+		return errorResult("模板不存在: "+strings.Join(ids, ","), nil)
 	}
 	return jsonToolResult(ginH{"ok": true, "deleted": n})
 }
