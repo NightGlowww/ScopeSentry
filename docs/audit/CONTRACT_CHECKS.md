@@ -483,3 +483,18 @@ go-sdk 依赖的 jsonschema-go 有一条护栏：**第一个空白之前的字�
 同一轮还修了导出时间范围：`ApplyTimeRange` 把条件写死在 `time` 上，而 `asset_fileleak` /
 `asset_npoc_service` 只有 `insert_time` —— 结果是「筛了就 0 条」，看起来像数据没了。
 现在时间字段由 `SearchKey` / `exportSpec.TimeField` 提供，实测 `npoc_service` 近 30 天 10082 行、2030 年起 0 行。
+
+## 部署后必须验证（deploy_and_verify.sh）
+
+```bash
+SS_BASE=http://<host>:8082 SS_USER=... SS_PASS=... bash scripts/ci/deploy_and_verify.sh
+# => DEPLOY_VERIFIED=PASS
+```
+
+三步：① 前置校验（工作区必须干净、HEAD 必须已推送，否则部署的和你验证的不是同一份代码）；
+② ssh deploy 带重试；③ `verify_prod.py` 把本地 32 道 + 线上 9 条全跑一遍。
+
+为什么值得单做一条：这一轮出现过两次「冒烟 PASS、门禁全绿，但线上已经坏了」——
+`create_export_task` 因 jsonschema tag 静默消失、IPAsset 行跨度被预算裁剪砍断。
+两者都只有对着线上跑才看得见。第一次运行脚本时它就被自己的前置校验拦下（有未提交文件），
+拦得对。

@@ -280,3 +280,24 @@ IP 页        导出弹窗字段：ip / ports / project / taskName / rootDomain 
 按纯 CSS 解析 —— `ts:check` 绿、vitest 绿、`verify_all` 全绿，**到 `pnpm build:pro` 才炸**。
 typecheck 只做类型检查、不编译模板与样式，所以这一整类错误都能穿过所有本地门禁。
 新增 `style_syntax` 门禁补这个洞（184 个 .vue，纯 CSS 块里的 `//` 行直接 FAIL）。
+
+## 第 214 轮：13 个资产页导出弹窗全量点一遍
+
+上一轮只修了 IP 与页面监控两个页面的导出弹窗，剩下的没有逐个验过 —— 这轮在真浏览器里全点一遍，
+每个页签点 Export、读弹窗里的字段勾选项数量、再关掉：
+
+```
+Asset 35    IP 6        Root Domain 6   Subdomain 9      Subdomain Takeover 8
+APP 12      Mini Prog 8 URL 13          Crawler 9        Sensitive Info 12
+DirScan 8   Vulnerability 17            Page Monitoring 4
+```
+
+13 个全部与 `models.Field` 的条目数一一对上，Create 都可点（字段默认全选）。
+顺手验了弹窗里的 Batch export：选 `url` 点 Preview，回执写着「304,972 rows matched, previewing the first 20」，
+预览表 20 行、列名与接口的 `availableFields` 一致。
+
+顺带确认第 210 轮加的漏洞来路列真的在界面上：Vulnerability 页表头
+`Index / URL / Vulnerability / Risk Level / Matched / State / **Confirmed by** / TAG / time / LLM verdict / Action`，
+4 行数据（与 `vulnerability` 集合 total=4 一致）。
+
+结论：这一面没有新缺陷 —— 上一轮的修复把整个资产面都盖住了，而不是只补了两个页面。
