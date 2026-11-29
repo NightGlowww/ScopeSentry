@@ -1210,3 +1210,42 @@ rename + tag="" → 名字变、tag 真被清空、target 仍保留
 
 工具总数 110 → **111**（读 53 / 拒绝 71 / 写往返 52 / 未归类 0）。
 这条也说明了「写工具必须回读验证」：只回 `ok` 的话，这次的目标清空根本发现不了。
+## `update_scan_template` 与一处「三套口径」（2026-11-30）
+
+补 `update_scan_template` 时踩到比新工具更值钱的东西：**克隆生产 `default` 模板被 400 拒**，理由是缺 `DirScan`。
+追下去发现三处各自维护「哪些模块算核心」：
+
+| 位置 | 口径 |
+| --- | --- |
+| 模板保存（`services/task/template`） | 8 个：SubdomainScan / PortScan / PortFingerprint / AssetMapping / AssetHandle / URLScan / WebCrawler / URLSecurity / DirScan |
+| 配置自检（`handlers/system`） | 3 个：SubdomainScan / PortScan / URLScan |
+| 节点 compose `SS_SKIP_MODULES` | 直接跳过 DirScan / WafScan / VulnerabilityScan / WebCrawler |
+
+三处不一致的直接后果：**生产在跑的 `default` 模板自己不满足保存校验**，改一次就会被拒；
+而它缺的那几个模块，节点在测绘档里本来也不执行——强制要求等于逼用户填一个不会跑的模块。
+
+收敛做法：
+
+- 新增 `internal/constants/template_modules.go` 作为唯一真相源：
+  `TemplateCoreModules`（子域/端口/URL——少了就真的没有资产面）、`TemplateAdvisoryModules`（其余，含 DirScan/VulnerabilityScan）；
+- 模板保存与配置自检都引用常量；advisory 留空仍写 warning，但两个模块的后果分别说清楚：
+  `VulnerabilityScan` 空 = 不跑 nuclei；`DirScan` 空 = 目录/备份/webshell 面为空；
+- 新增门禁 `module_policy`：两处必须引用常量，不得再出现本地字面量列表。
+
+`update_scan_template`（工具 111 → **112**）的语义是局部更新：`name` / `vullist` 传了才覆盖；
+`modules` 只覆盖列出的模块，未列出的原样保留；`parameters` 按模块合并。实现用「现有模板 marshal 成 map 再覆盖」，
+避免逐字段抄写时漏一个等于悄悄清空。线上实测（克隆 default → 改 name/vullist → 回读 → 删除）：
+
+```
+create OK  → before: vullist=[All Poc] sub=2 url=2
+update OK  → after : name=…-v2 vullist=[All Poc] sub=2 url=2（未列出的模块保持）
+不存在的 id → ERR；delete → deleted=1
+```
+
+## 顺带补的一个大洞：Go 单测从来没进门禁
+
+`verify_all.sh` 的 `go` 项一直只跑 `build + vet`，**`TestXxx` 从未被执行**。
+这次改模块口径时 `template_validate_test.go` 还按旧口径断言（缺 DirScan 应报错），红着也没人知道——
+直到我手工跑 `go test` 才发现。新增门禁 `go_tests`：全量 `go test ./...`，**72 个包通过**。
+
+本地门禁现在 **29 道**。
