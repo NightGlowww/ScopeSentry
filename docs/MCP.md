@@ -272,3 +272,42 @@ VERIFY_ALL=PASS
    然后退化成「拿占位符当 id 去调」，报出来的错像是服务端 bug（`invalid id format`），其实是harness 的错；
 2. 取首元素的辅助函数必须「遇到 list 先取 [0]，再按同一个 key 索引」，否则 `first(x,"list","id")` 会把整条对象返回；
 3. 没有真实样本时要**跳过**（记 `no_sample`），不能拿占位符硬调——否则假阳性会淹没真问题。
+## 写面闭环补两个删除工具（2026-11-30）
+
+写面工具里有 `create_project` / `create_scan_template`，却没有对应的删除：Agent 建完之后只能去界面点，
+MCP 自己给自己留了个没法收尾的动作。补上之后工具总数 101 → 103。
+
+```
+delete_projects         scope=project:write   默认 deleteAssets=false（只解除归属，不删资产）
+delete_scan_templates   scope=template:write
+```
+
+新增时三个门禁同时变红，都是「新工具没登记」：
+
+```
+MCP_SCOPE_DRIFT  → scope.go 里加两行，103/103
+MCP_CLOSURE      → 两个工具未归类；补 WRITE_ROUNDTRIP 说明（写清哪个走完整往返、哪个只验了拒绝分支）
+MCP_PARAM_AUDIT  → 写工具必须被测试/sweep 点名；两个都加进 mcp_sweep.py 的 [NOPE] 拒绝分支
+```
+
+### 线上验收
+
+```
+delete_projects（完整往返）
+  create_project(ci-rt-prj-*, target=ci-rt-*.invalid) → id 6b0c44a3…
+  list_projects 可见 → delete_projects(默认不删资产) → deleted:1 → 列表归零        4/4 OK
+
+delete_projects（拒绝分支，部署 5c277730 后复测）
+  ids=[不存在的 ObjectID] → isError=True「项目不存在: 6b0c0000…」
+
+delete_scan_templates
+  ids=[不存在的 ObjectID] → isError=True「模板不存在: 6b0c0000…」           拒绝分支已验证
+  正向 create→delete 没跑通：create_scan_template 需要完整模板载荷，
+  拿现有模板去克隆时 parameters 的 additionalProperties 拒绝 null 值
+  （`type: <invalid reflect.Value> has type "null"`）—— 这是 create 侧的可克隆性缺口，记在案。
+```
+
+顺手修掉的假成功：`delete_projects` 原先对「一条都不存在」也回 `ok:true, deleted:1`（只是把入参条数报了回去）。
+现在先逐个 `GetProjectContent` 确认存在，一条都没有就报「项目不存在」——和 `delete_scan_policies` 的口径一致。
+
+门禁：`VERIFY_ALL=PASS`（mcp_scope_drift 103/103、mcp_closure 0 未归类、mcp_param_audit 0 未点名、mcp_smoke 48/48）。
