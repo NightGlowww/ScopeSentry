@@ -252,13 +252,25 @@ func (r *repository) FindTemplateByID(ctx context.Context, id string) (*models.S
 		}
 	}
 
-	var byName models.ScanTemplate
-	err := r.db.Collection("ScanTemplates").FindOne(ctx, bson.M{"name": id}).Decode(&byName)
+	// 按名字查时只取 _id，再走上面那条已知可用的按 ID 路径。
+	//
+	// 直接整文档 decode 会踩到历史文档里的类型偏差（2026-11-29 实测：
+	// "error decoding key size: cannot decode 32-bit integer into a string type"），
+	// 而按 ID 取同一个文档却没问题 —— 投影只用 _id，绕开这个坑。
+	var idOnly struct {
+		ID primitive.ObjectID `bson:"_id"`
+	}
+	err := r.db.Collection("ScanTemplates").FindOne(ctx, bson.M{"name": id},
+		options.FindOne().SetProjection(bson.M{"_id": 1})).Decode(&idOnly)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return nil, nil // 没找到返回 nil
 		}
 		return nil, fmt.Errorf("failed to find template by name: %w", err)
+	}
+	var byName models.ScanTemplate
+	if err := r.db.Collection("ScanTemplates").FindOne(ctx, bson.M{"_id": idOnly.ID}).Decode(&byName); err != nil {
+		return nil, fmt.Errorf("failed to load template %s: %w", id, err)
 	}
 	return &byName, nil
 }
