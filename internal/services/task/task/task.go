@@ -222,6 +222,7 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 	// 只显示百分比会像卡死。运行中任务通常 1-2 个，N+1 查询可接受。
 	// 排队快照：位次 + 这条排队任务还会不会跑 nuclei（快照是提交时的，模板改动不回溯）
 	queueSnapshots := s.taskRepo.TaskQueueSnapshot(ctx)
+	runningIDs := s.taskRepo.NodeRunningIDs(ctx)
 	// 只在有排队任务时才去查耗时样本（绝大多数列表请求不排队）
 	var stored durationSamples
 	if len(queueSnapshots) > 0 {
@@ -259,6 +260,17 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 			}
 			if queued, err := s.taskRepo.HasQueuedTask(ctx, id); err == nil && queued {
 				tasks[i].Queued = true
+			}
+		}
+		// 恢复中的任务会被 start 立刻标成 status=1，但节点可能还在队列里没领走：
+		// 只有「不在任何节点 runningTasks 集合里、却还留在队列列表里」的才算排队中，
+		// 集合为空（节点没上报）时一律不动，避免把真在跑的任务误标成排队（2026-11-30）。
+		if st == constants.TaskStatusRunning && len(runningIDs) > 0 {
+			if _, running := runningIDs[tasks[i].ID.Hex()]; !running {
+				if snap, ok := queueSnapshots[tasks[i].ID.Hex()]; ok {
+					tasks[i].Queued = true
+					tasks[i].QueuePos = snap.Pos
+				}
 			}
 		}
 		// 「正在做什么」只有运行中的任务才有

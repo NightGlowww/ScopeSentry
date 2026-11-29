@@ -90,6 +90,8 @@ type Repository interface {
 	CountTasksCreatedSince(ctx context.Context, since string) (int64, error)
 	// TaskQueueSnapshot 任务在节点队列中的位次 + 快照里带哪些重模块
 	TaskQueueSnapshot(ctx context.Context) map[string]models.TaskQueueEntry
+	// NodeRunningIDs 所有节点 runningTasks 集合里的任务 id（判断是否真在跑）
+	NodeRunningIDs(ctx context.Context) map[string]struct{}
 	// RecentTaskDurationSamples 最近若干已完成任务的单任务耗时样本（分钟，未过滤），
 	// 按「下发时是否带重模块」分成三堆：
 	// heavy / light / unknown（老数据没有 heavyModules 标记）。
@@ -795,6 +797,30 @@ func (r *repository) TaskQueueSnapshot(ctx context.Context) map[string]models.Ta
 			// 同一个任务在多个节点队列里出现时取最靠前的位置
 			if prev, ok := out[payload.ID]; !ok || entry.Pos < prev.Pos {
 				out[payload.ID] = entry
+			}
+		}
+	}
+	return out
+}
+
+// NodeRunningIDs 返回所有节点 runningTasks 集合里登记的任务 id。
+// 为什么要它：/api/task/start 恢复任务时会立刻把 status 置 1，而节点要等队列轮到才真正开跑，
+// 于是列表里 status=1 的条数可能大于真实在跑的数量（2026-11-30 实测 run=6 / running set=3）。
+// 集合里有 = 真在跑；只在 NodeTask:<node> 列表里 = 排队中。
+func (r *repository) NodeRunningIDs(ctx context.Context) map[string]struct{} {
+	out := map[string]struct{}{}
+	keys, err := r.scanKeys(ctx, "node:*:runningTasks")
+	if err != nil {
+		return out
+	}
+	for _, key := range keys {
+		members, merr := r.redisClient.SMembers(ctx, key).Result()
+		if merr != nil {
+			continue
+		}
+		for _, id := range members {
+			if id != "" {
+				out[id] = struct{}{}
 			}
 		}
 	}
