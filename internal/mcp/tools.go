@@ -40,6 +40,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/services/dashboard"
 	"github.com/Autumn-27/ScopeSentry/internal/services/dictionary"
 	"github.com/Autumn-27/ScopeSentry/internal/services/export"
+	exportfilter "github.com/Autumn-27/ScopeSentry/internal/services/export/exportfilter"
 	"github.com/Autumn-27/ScopeSentry/internal/services/fingerprint"
 	githubsvc "github.com/Autumn-27/ScopeSentry/internal/services/github"
 	"github.com/Autumn-27/ScopeSentry/internal/services/icp"
@@ -3342,7 +3343,9 @@ type createExportTaskInput struct {
 	Fields           []string                 `json:"fields" jsonschema:"要导出的字段列表，可先用 get_export_fields 查询"`
 	FileType         string                   `json:"fileType,omitempty" jsonschema:"文件类型：xlsx/json，默认 xlsx（csv 会被导出文件名校验拒绝）"`
 	Quantity         int                      `json:"quantity,omitempty" jsonschema:"导出行数上限，默认 1000，最大 200000"`
-	SearchExpression string                   `json:"searchExpression,omitempty" jsonschema:"搜索表达式，语法同列表页搜索框"`
+	SearchExpression string                   `json:"searchExpression,omitempty" jsonschema:"搜索表达式，语法同列表页搜索框（>= 只支持数值比较；时间范围请用 startTime/endTime）"`
+	StartTime        string                   `json:"startTime,omitempty" jsonschema:"导出时间范围起点 YYYY-MM-DD HH:MM:SS（含），可只给一边"`
+	EndTime          string                   `json:"endTime,omitempty" jsonschema:"导出时间范围终点 YYYY-MM-DD HH:MM:SS（含）"`
 	Filter           map[string][]interface{} `json:"filter,omitempty" jsonschema:"字段过滤条件"`
 }
 
@@ -3388,6 +3391,18 @@ func createExportTask(ctx context.Context, _ *mcp.CallToolRequest, input createE
 	}); err != nil {
 		return errorResult("创建导出任务失败", err)
 	}
+	// 与 REST /api/export 对齐两件事，否则同一个 index 走两条入口结果不同：
+	//  1) 页面监控只导「有变更」的页面（hash 数组长度为 2）；
+	//  2) startTime/endTime 走 exportfilter.ApplyTimeRange —— 搜索表达式里的 >= 只支持数值，
+	//     用 time>="2026-11-01 00:00:00" 会直接报「比较值必须是数字」（2026-11-30 实测）。
+	if input.Index == "PageMonitoring" {
+		searchQuery["hash"] = map[string]interface{}{"$size": 2}
+	}
+	searchQuery, err = exportfilter.ApplyTimeRange(searchQuery, strings.TrimSpace(input.StartTime), strings.TrimSpace(input.EndTime))
+	if err != nil {
+		return errorResult("导出时间范围不合法", err)
+	}
+
 	go d.exportService.ProcessExportTask(context.Background(), models.ExportRun{
 		Filter:   searchQuery,
 		FileName: fileName,
