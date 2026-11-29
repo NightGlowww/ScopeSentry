@@ -714,3 +714,41 @@ delete_asset_scopes([sid])                   → schema 直接拒：「required:
 清理顺手暴露了一个口径细节：`delete_asset_groups` 的 `action` 只有 `dissolve` / `transfer`，
 我一开始传 `delete_scopes` 被拒（「action 只能是 dissolve / transfer」）。语义是：
 **dissolve = 连地契一起解决掉；transfer = 把地契迁到别的集团**。用 dissolve 收尾后 ci-rt 集团归零。
+## 新门禁：写面成对性（MCP_TOOL_PAIRING）
+
+连续两轮的单向工具（`add_asset_tag`、`create_asset_scope`）都是靠人工审计才发现的，
+这类缺口不会自己暴露：工具列表看起来完整，Agent 用完却收不了尾。做成静态门禁：
+
+```
+scripts/ci/mcp_tool_pairing.py
+  1. 扫 tools.go 里所有 create_ / add_ / start_ / append_ / import_ / upload_ / enable_ / run_ / recover_ 工具；
+  2. PAIRS 里登记的，反操作必须真的存在；
+  3. 既不在 PAIRS 也不在 IRREVERSIBLE 的，直接失败（新工具必须表态）；
+  4. IRREVERSIBLE 必须写清「为什么没有反操作、该用什么清理」。
+```
+
+当前登记（105 个工具里的 18 个建/加/启类）：
+
+```
+16 对：create_asset_group↔delete_asset_groups、create_asset_scope↔delete_asset_scopes、
+      create_dictionary↔delete_dictionary、create_export_task↔delete_export_files、
+      create_icp_task↔stop_icp_tasks、create_project↔delete_projects、
+      create_scan_policy↔delete_scan_policies、create_scan_task↔delete_task、
+      create_scan_template↔delete_scan_templates、create_scheduled_task↔delete_scheduled_tasks、
+      add_asset_tag↔remove_asset_tag、add_fingerprint↔delete_fingerprints、
+      add_ignored_repo↔remove_ignored_repo、add_sensitive_rule↔delete_sensitive_rules、
+      append_dictionary_lines↔delete_dictionary_entries、start_task↔stop_task
+2 显式不可逆：run_scheduled_task（本身就是执行动作）、recover_github_tasks（反操作是 stop_github_tasks，单独登记更清楚）
+```
+
+### 自测：它真的会拦人
+
+门禁支持 `SS_TOOLS_GO` 指向一份临时 tools.go，用来验证「新出现的单向工具会被拦住」：
+
+```
+往副本里注入 create_orphan_thing → 工具 106 个、建/加/启 19 个
+  ! create_orphan_thing 没有登记反操作（加进 PAIRS，或在 IRREVERSIBLE 写明为什么不可逆）
+MCP_TOOL_PAIRING=FAIL (1 处)
+```
+
+`verify_all` 现在有 8 道 MCP 门禁：closure / pairing / schema_strict / output / smoke / budget / rowspan / param_audit，`VERIFY_ALL=PASS`。
