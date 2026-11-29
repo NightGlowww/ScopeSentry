@@ -11,11 +11,40 @@ filter_matrix / write_ghost / mcp_scope_enforce。这些门禁守的恰好是「
 
 用法：
   SS_BASE=http://host:8082 SS_USER=admin SS_PASS=*** python3 scripts/ci/verify_prod.py
+  # 或者把凭据写进 ~/.ss-verify.json（0600），env 可全省：
+  #   {"base": "http://host:8082", "user": "admin", "pass": "***"}
   # 已经有 key 时可以跳过铸 key：SS_MCP_KEY=... SS_MCP_KEY_LIMITED=... 
 """
 import json, os, subprocess, sys, time, urllib.request, urllib.error
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+DEFAULT_CRED_FILE = "~/.ss-verify.json"
+
+
+def load_creds():
+    """凭据优先级：环境变量 > 凭据文件。
+
+    加文件这条路是因为手工传 SS_PASS 既麻烦又容易进 shell 历史（2026-11-30）。
+    文件格式：{"base": "http://host:8082", "user": "ScopeSentry", "pass": "..."}
+    权限要求 0600 —— 里面是管理员口令，不能给同机其他用户读。
+    """
+    path = os.environ.get("SS_CRED_FILE") or DEFAULT_CRED_FILE
+    path = os.path.expanduser(path)
+    if os.path.exists(path):
+        mode = os.stat(path).st_mode & 0o777
+        if mode & 0o077:
+            print("VERIFY_PROD=FAIL 凭据文件 %s 权限过宽（%o），请 chmod 600" % (path, mode))
+            raise SystemExit(1)
+        try:
+            data = json.loads(open(path, encoding="utf-8").read())
+        except Exception as exc:
+            print("VERIFY_PROD=FAIL 凭据文件解析失败：%s" % exc)
+            raise SystemExit(1)
+        for env_key, file_key in (("SS_BASE", "base"), ("SS_USER", "user"), ("SS_PASS", "pass")):
+            if not os.environ.get(env_key) and data.get(file_key):
+                os.environ[env_key] = str(data[file_key])
 
 
 def req(path, body=None, token=None, method="POST"):
@@ -36,9 +65,11 @@ def mint_key(name, scope):
 
 
 def main():
+    load_creds()
     for k in ("SS_BASE", "SS_USER", "SS_PASS"):
         if not os.environ.get(k):
-            print("VERIFY_PROD=SKIP 需要 SS_BASE / SS_USER / SS_PASS（凭据只从环境读）")
+            print("VERIFY_PROD=SKIP 需要 SS_BASE / SS_USER / SS_PASS"
+                  "（写进 %s 或设 SS_CRED_FILE）" % DEFAULT_CRED_FILE)
             return 0
     tok = mint_key("", None)
     if not tok:
