@@ -11,6 +11,8 @@ package system
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -354,6 +356,84 @@ func BuildItems(reqCtx context.Context) (bool, []CheckItem) {
 		schedDetail += " " + strings.Join(overdueNames, ",")
 	}
 	items = append(items, CheckItem{"scheduled_jobs", schedOverdue == 0 && schedZero == 0, schedDetail})
+
+	// 10) 模板引用的字典/端口字典是否都存在。
+	//
+	// 扫描参数里的 {dict.cat.name} / {port.name} 是在下发前替换的（ParameterParser），
+	// 找不到就**原样留在参数里**下发给节点、只写一条日志——扫描器收到的是字面量占位符，
+	// 端口扫描/子域爆破于是静默退化。2026-11-30 实测：线上三处引用都命中，但没有任何东西
+	// 保证以后改模板时不会引用一个不存在的字典。
+	dictKeys := map[string]bool{}
+	if dc, derr := mongodb.DB.Collection("dictionary").Find(ctx, bson.M{}, options.Find().SetProjection(bson.M{"category": 1, "name": 1})); derr == nil {
+		var dicts []bson.M
+		_ = dc.All(ctx, &dicts)
+		_ = dc.Close(ctx)
+		for _, d := range dicts {
+			cat, _ := d["category"].(string)
+			name, _ := d["name"].(string)
+			if cat != "" && name != "" {
+				dictKeys[strings.ToLower(cat+"."+name)] = true
+			}
+		}
+	}
+	portKeys := map[string]bool{}
+	if pc, perr := mongodb.DB.Collection("PortDict").Find(ctx, bson.M{}, options.Find().SetProjection(bson.M{"name": 1})); perr == nil {
+		var ports []bson.M
+		_ = pc.All(ctx, &ports)
+		_ = pc.Close(ctx)
+		for _, d := range ports {
+			if name, ok := d["name"].(string); ok && name != "" {
+				portKeys[strings.ToLower(name)] = true
+			}
+		}
+	}
+	placeholderRe := regexp.MustCompile(`\{(dict|port)\.([A-Za-z0-9_.-]+)\}`)
+	missingRefs := map[string]bool{}
+	refCount := 0
+	if tc, terr := mongodb.DB.Collection("ScanTemplates").Find(ctx, bson.M{}, options.Find().SetProjection(bson.M{"Parameters": 1})); terr == nil {
+		var tpls []bson.M
+		_ = tc.All(ctx, &tpls)
+		_ = tc.Close(ctx)
+		for _, t := range tpls {
+			params, _ := t["Parameters"].(bson.M)
+			for _, mod := range params {
+				modMap, ok := mod.(bson.M)
+				if !ok {
+					continue
+				}
+				for _, raw := range modMap {
+					val, ok := raw.(string)
+					if !ok {
+						continue
+					}
+					for _, m := range placeholderRe.FindAllStringSubmatch(val, -1) {
+						kind, key := strings.ToLower(m[1]), strings.ToLower(m[2])
+						refCount++
+						switch kind {
+						case "dict":
+							if !dictKeys[key] {
+								missingRefs["{dict."+m[2]+"}"] = true
+							}
+						case "port":
+							if !portKeys[key] {
+								missingRefs["{port."+m[2]+"}"] = true
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	refNames := make([]string, 0, len(missingRefs))
+	for k := range missingRefs {
+		refNames = append(refNames, k)
+	}
+	sort.Strings(refNames)
+	refDetail := "refs=" + itoa(refCount) + " dictionaries=" + itoa(len(dictKeys)) + " port_dicts=" + itoa(len(portKeys))
+	if len(refNames) > 0 {
+		refDetail += " 引用了不存在的字典: " + strings.Join(refNames, ",")
+	}
+	items = append(items, CheckItem{"dict_refs", len(refNames) == 0, refDetail})
 
 	// 2) subfinder provider：有 key 却没接进去的，单独点出来
 	var sfVal string

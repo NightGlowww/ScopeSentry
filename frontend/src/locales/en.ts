@@ -2572,6 +2572,7 @@ export default {
     checkItemMcpKeys: 'MCP access surface',
     checkItemBackups: 'Backup freshness',
     checkItemScheduled: 'Scheduled jobs',
+    checkItemDictRefs: 'Dictionary references',
     collectedAtSuffix: ', data collected at {at}',
     refresh: 'Refresh',
     serviceVersion: 'Service version',

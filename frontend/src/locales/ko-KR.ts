@@ -2546,6 +2546,7 @@ export default {
     checkItemMcpKeys: 'MCP 접근 범위',
     checkItemBackups: '백업 최신성',
     checkItemScheduled: '예약 작업',
+    checkItemDictRefs: '사전 참조',
     collectedAtSuffix: ', 데이터 수집 시각 {at}',
     refresh: '새로고침',
     serviceVersion: '서비스 버전',

@@ -2505,6 +2505,7 @@ export default {
     checkItemMcpKeys: 'MCP 访问面',
     checkItemBackups: '备份新鲜度',
     checkItemScheduled: '定时任务',
+    checkItemDictRefs: '字典引用',
     collectedAtSuffix: '，数据采集于 {at}',
     refresh: '刷新',
     serviceVersion: '服务版本',

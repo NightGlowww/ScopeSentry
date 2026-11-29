@@ -44,7 +44,8 @@ const CHECK_LABEL_KEYS: Record<string, string> = {
   vuln_scan: 'checkItemVulnScan',
   mcp_keys: 'checkItemMcpKeys',
   backups: 'checkItemBackups',
-  scheduled_jobs: 'checkItemScheduled'
+  scheduled_jobs: 'checkItemScheduled',
+  dict_refs: 'checkItemDictRefs'
 }
 const checkLabel = (name: string) => {
   const key = CHECK_LABEL_KEYS[name]
