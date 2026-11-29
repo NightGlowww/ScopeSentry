@@ -130,8 +130,33 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 		keep = append(keep, id)
 		keepSet[id] = struct{}{}
 	}
+	// 收尾保护：节点结束一个任务时先把自己从「运行中集合」摘掉，再上报完成，
+	// 这中间的窗口里本函数会把它当成孤儿回退成待开始，完成结果就被丢掉了
+	// （2026-11-29 实测：reconciled 回退从 7 条涨到 25 条，任务跑完却停在「待开始」，
+	//  队列里的载荷还在，于是它被反复重跑、永远不结束）。
+	// 判据用真实进度写入：TaskInfo:time:<id> 还在（或刚过期但 Mongo 记录很新）就说明它在动。
+	orphanIDs := make([]primitive.ObjectID, 0, 8)
+	if cursor, ferr := col.Find(ctx, bson.M{"status": 1, "_id": bson.M{"$nin": keep},
+		"stoppedByUser": bson.M{"$ne": true}}, options.Find().SetProjection(bson.M{"_id": 1})); ferr == nil {
+		for cursor.Next(ctx) {
+			var row struct {
+				ID primitive.ObjectID `bson:"_id"`
+			}
+			if cursor.Decode(&row) == nil {
+				if _, running := current[row.ID]; running {
+					continue
+				}
+				if progressFresh(ctx, row.ID) {
+					// 还在写进度：不是孤儿，下一轮再看。
+					continue
+				}
+				orphanIDs = append(orphanIDs, row.ID)
+			}
+		}
+		_ = cursor.Close(ctx)
+	}
 	// 用户主动停止的任务不回退成「待开始」——回退等于让它重新排队再跑一遍
-	res, uerr := col.UpdateMany(ctx, bson.M{"status": 1, "_id": bson.M{"$nin": keep},
+	res, uerr := col.UpdateMany(ctx, bson.M{"status": 1, "_id": bson.M{"$in": orphanIDs},
 		"stoppedByUser": bson.M{"$ne": true}}, bson.M{"$set": bson.M{
 		"status": 0, "failReason": "reconciled: 未在任何节点执行，状态回退为待开始",
 	}})
@@ -139,6 +164,18 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 		return demotedQueued, 0, 0, uerr
 	}
 	demotedOrphan = int(res.ModifiedCount)
+
+	// progressFresh 判断这个任务最近是否还在写进度（收尾窗口内不能回退）。
+	//
+	// 依据是节点每次完成目标都会刷新 TaskInfo:time:<id>，键有 TTL；
+	// 键还在 = 最近几分钟写过。宁可多等一轮，也不要把正在收尾的任务回退掉。
+	func progressFresh(ctx context.Context, id primitive.ObjectID) bool {
+		if redisc.Client == nil {
+			return false
+		}
+		n, err := redisc.Client.Exists(ctx, "TaskInfo:time:"+id.Hex()).Result()
+		return err == nil && n > 0
+	}
 
 	// 关键：清掉被回退任务的进度临时键。
 	// TaskProgress 看到 TaskInfo:tmp:<id> 存在就认为「节点在写进度」，把待开始的任务翻成运行中——
