@@ -1067,3 +1067,32 @@ MCP 里根本没有列 GitHub 任务的工具。它们此前只有拒绝分支�
 
 顺带清掉一条历史测试 key（`closure-r159`，`scope=["*"]`、`tools` 只有 1 项，是早期闭环测试留下的），
 现在线上只剩 operator 指定的三条：`artex` / `huntdeck-handoff` / `magpie-dsh`。
+## 漏洞溯源字段：写库了，但没人看得见（2026-11-30）
+
+隔离区 `confirm` 之后，`status=5` 在界面上能看到 —— 然后呢？`confirmedBy` / `confirmedAt` / `statusSource` / `released*` 全部丢失。
+原因和上一轮的任务列表同型，但漏点在**模型层**：这些键一直只写库，`models.Vulnerability` 从来没声明过；
+Go 只序列化声明过的字段，接口于是静默少一块。**任何时候都看不出「这条是谁确认的、人工还是自动、从哪儿放回来的」。**
+
+修法两层：
+
+1. `models.Vulnerability` 补 9 个溯源字段（statusSource / confirmedBy / confirmedAt / releasedFrom/By/At / verifyState / verifiedAt / jev）；
+2. 漏洞列表新增「确认来路」列：`statusSource=human` 或 `confirmedBy` 以 `human:` 开头 → 「人工确认」，其余 → 「自动确认」，悬停显示 confirmedBy + confirmedAt。
+
+线上实测（合成记录，验证后已删）：
+
+```
+status=5 statusSource=human confirmedBy=human:ci-prov confirmedAt=2026-11-30 02:07:23
+releasedFrom=vulnerabilityQuarantine releasedBy=ci-prov
+```
+
+界面：漏洞表的「Confirmed by」列显示 `Human`。
+
+### 门禁 `vuln_fields`（接入 verify_all）
+
+第一版想「全量键对比」，结果被动作白名单（`"confirm"`/`"reject"`）与 `jev` 子文档打出 **21 处假阳性**，
+再用花括号配对 + 顶层键 + 跳过「作为键值出现的 bson.M」收敛到 7 处，仍然是噪声。
+
+最后放弃全量对比，改成守一条**语义契约**：谁确认的、什么时候、自动还是人工、从哪儿放回来 —— 这 9 个字段
+必须同时满足「确实还在被写」与「模型确实声明了」。两个方向都查，门禁才既不会误报也不会保护死字段。
+
+它当场抓到两处：`verifiedAt` 的写入方漏登记（真正写在 `vulnverify/autoclean/sweeper.go`），补齐后 PASS。
