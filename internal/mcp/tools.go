@@ -593,6 +593,16 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, listStatFinger)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "list_vulnerability_quarantine",
+		Description: listVulnQuarantineToolDesc,
+	}, listVulnerabilityQuarantine)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "triage_vulnerability_quarantine",
+		Description: triageVulnQuarantineToolDesc,
+	}, triageVulnerabilityQuarantine)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "list_github_tasks",
 		Description: listGithubTasksToolDesc,
 	}, listGithubTasks)

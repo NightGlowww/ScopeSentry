@@ -194,6 +194,7 @@ def main():
         ('list_export_records', {}),
         ('list_fingerprints', {'pageIndex': 1, 'pageSize': 2}),
         ('list_github_tasks', {'pageIndex': 1, 'pageSize': 2}),
+        ('list_vulnerability_quarantine', {'pageIndex': 1, 'pageSize': 2}),
         ('list_github_results', {'pageIndex': 1, 'pageSize': 2}),
         ('list_ignored_repos', {}),
         ('list_icp_tasks', {'pageIndex': 1, 'pageSize': 2}),
@@ -263,6 +264,8 @@ def main():
         ('list_tasks', {'pageIndex': 1, 'pageSize': 1, 'assetYield': 'whatever'}),
         # state 是筛选条件不是自由文本：越界值必须报错，不能静默返回空列表
         ('list_github_tasks', {'state': 9}),
+        ('triage_vulnerability_quarantine', {'ids': [NOPE], 'action': 'confirm'}),
+        ('triage_vulnerability_quarantine', {'ids': [NOPE], 'action': 'bogus'}),
         ('assign_tasks_project', {'ids': [], 'projectId': ''}),
         ('assign_tasks_project', {'ids': ['zzz'], 'projectId': ''}),
         ('pause_task_targets', {'taskId': NOPE, 'targets': ['x.invalid']}),
