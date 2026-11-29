@@ -857,3 +857,38 @@ list_assets  118352 bytes  truncated=True  list=list  requested=200  returned=10
 不需要整组保护。真正需要整组保护的是带 rowspan 的 IPAsset，已单独处理。
 
 门禁：`MCP_RESPONSE_BUDGET=PASS`、`MCP_ROWSPAN=PASS`、`UI_LIST_ERROR_STATE=PASS`、`VERIFY_ALL=PASS`。
+## 分页口径统一：pageSize / pageSizeCapped / 越界页（2026-11-30）
+
+审计发现 `list_tasks` 与 `list_pocs` 只回 `{list,total}`，调用方传 `pageSize=1000`：
+
+```
+list_tasks  改前：rows=100  pageSize=None  capped=None   ← 100 是服务端收敛的结果，回执没说
+list_pocs   改前：rows=200  pageSize=None  capped=None   ← 200 是硬编码上限，回执没说
+```
+
+三条口径现在必须一致（新增 `withPagingMeta` 统一出口）：
+
+```
+1. 回执带 pageIndex / pageSize（**真实生效**的值）
+2. 请求值超过上限时带 pageSizeCapped，且必须等于实际 pageSize
+3. pageIndex 越界 → 空列表 + 原 total，不报错、不重复第一页
+```
+
+顺手统一了一处实现分叉：`list_pocs` 原来自己写死了 `if input.PageSize > 200 { ... }`，
+而其它工具走 `capPageSize()`——同一个上限三处写法，改成统一调用 `capPageSize`。
+
+改后实测：
+
+```
+list_tasks          pageSize=200  capped=200  rows=100  total=315
+list_assets/asset   pageSize=200  capped=200  rows=100  total=54462
+list_assets/IPAsset pageSize=10   capped=10   rows=179  total=4928
+list_pocs           pageSize=200  capped=200  rows=200  total=14482
+越界 pageIndex=99999 → rows=0，total 保留，无报错
+```
+
+新门禁 `scripts/ci/mcp_paging_contract.py` 覆盖上述三类断言 + 越界页行为，已接进 `verify_all`。
+尚未接分页口径的两个工具（`list_sensitive_rules` / `list_nuclei_results`）在门禁里显式列为 PENDING，
+不判失败但会一直打印出来，避免「没接」这件事被忘掉。
+
+门禁：`MCP_PAGING=PASS`（MCP 门禁现共 9 道）、`VERIFY_ALL=PASS`。

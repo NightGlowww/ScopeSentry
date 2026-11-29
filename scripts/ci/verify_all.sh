@@ -63,6 +63,8 @@ if [ -n "${SS_MCP_KEY:-}" ]; then
   gate mcp_smoke python3 scripts/ci/mcp_tool_smoke.py
   # 返回体积预算：pageSize=200 时 list_assets/list_tasks 曾经 200-690 KB，Agent 一次就吃满上下文
   gate mcp_budget python3 scripts/ci/mcp_response_budget.py
+  # 分页口径：pageSize/pageSizeCapped/越界页三条必须一致，否则调用方无从判断是否被收敛
+  gate mcp_paging python3 scripts/ci/mcp_paging_contract.py
   # 行跨度不变量：前端的 el-table 合并单元格直接用 ipRowSpan/portRowSpan，和实际行数一脱节表格就错位
   gate mcp_rowspan python3 scripts/ci/mcp_rowspan_invariant.py
 else
