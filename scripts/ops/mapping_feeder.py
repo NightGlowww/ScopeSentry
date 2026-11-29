@@ -18,6 +18,9 @@ import argparse, json, subprocess, sys, urllib.request
 
 BASE = 'http://100.115.186.92:8082'
 SSH = ['ssh', '-o', 'ConnectTimeout=25', 'prod-tx-sh-app-01']
+# --local：直接在本机（生产机）上跑，不再 ssh 自己。定时任务用这个模式。
+LOCAL = False
+NODE_TASK_KEY = 'NodeTask:node-jp-01'
 MONGO = ['docker', 'exec', 'scopesentry-mongodb', 'mongosh', '-u', 'admin', '-p',
          'a873b84b7830de8b6bc296ee', '--authenticationDatabase', 'admin', 'ScopeSentry', '--quiet']
 
@@ -28,6 +31,17 @@ def login(user='ScopeSentry', password='Ss-Hi9xGw448BHS'):
                                  method='POST', headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=60) as resp:
         return json.load(resp)['data']['access_token']
+
+
+def queue_depth():
+    """当前节点队列长度：补任务前先看积压，堆太深就不投。"""
+    p = subprocess.run(SSH + ['docker', 'exec', 'scopesentry-redis', 'redis-cli',
+                              '-a', 'ac6b0cf473fb8d23a0e13ff3', '--no-auth-warning',
+                              'LLEN', NODE_TASK_KEY], capture_output=True, text=True)
+    try:
+        return int((p.stdout or '0').strip() or 0)
+    except ValueError:
+        return 0
 
 
 def mongo_eval(js):
@@ -87,7 +101,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=6)
     ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--local', action='store_true',
+                    help='在生产机上直接跑（cron 用），不走 ssh')
+    ap.add_argument('--max-queue', type=int, default=5,
+                    help='节点队列积压达到这个数就不再补任务（默认 5）')
     args = ap.parse_args()
+    global SSH, LOCAL
+    if args.local:
+        SSH = []
+        LOCAL = True
+    depth = queue_depth()
+    if depth >= args.max_queue:
+        print('queue depth %d >= %d, skip feeding' % (depth, args.max_queue))
+        return 0
     cand = candidates(args.limit)
     picked = []
     for root, n in cand:
