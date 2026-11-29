@@ -399,3 +399,39 @@ MCP_RESPONSE_BUDGET=PASS (6 个读工具)
 ```
 
 门禁 `scripts/ci/mcp_response_budget.py` 已接进 verify_all（有 `SS_MCP_KEY` 才跑），`VERIFY_ALL=PASS`。
+## IPAsset 分页口径：pageSize 数的是 IP，不是行（2026-11-30）
+
+上一段发现 `list_assets(asset_type="IPAsset", pageSize=200)` 返回 202 行，深挖后结论是一串事实：
+
+```
+1. IPAsset 是「按 IP 分页、按 IP×端口×服务 展开」的视图：pageSize=5 → 38 行，pageSize=20 → 195 行；
+   total(2739) 数的是 IP，行数永远大于 pageSize。工具已经在 note 里写了这一点。
+2. ipRowSpan 不是稳定不变量：同一批 IP 在 ps=20 的页里 span 与行数完全吻合（20/20 组），
+   换一页就出现 span=1814 而实际 226 行、span=198 而实际 174 行的组 —— 它是渲染用的行跨度，
+   不能拿来当「这个 IP 的端口总数」去校验。
+```
+
+基于 2 我先后写了两版「整组裁剪」，都被自己实测否掉了：
+
+```
+版本 A：按连续同 ip 分段裁  → 同一 IP 的行不保证连续，段 ≠ IP，裁完 distinct_ips=108 而 groups=22；
+版本 B：按 ip 统计后整组保留 → 依赖 ipRowSpan 判完整性，遇到 span=1814 的页只留下 1 个 IP（8 行），
+        还把 truncated 报成 true，等于用错误的不变量做了个更糟的结果。
+```
+
+最终做法（简单、可解释、不会自相矛盾）：**入口收敛，不裁输出**。
+
+```
+pageSize > 20 的 IPAsset 请求 → 收敛成 20 个 IP，回执带 pageSizeCapped=20，
+note 追加「pageSize 已按 IP 数收敛到 20，需要更多请用 filter 精确筛选」。
+```
+
+验收（三种 pageSize 现在返回同一份完整体）：
+
+```
+ps=20 / 50 / 200  →  20 个 IP、106 行、约 50 KB、truncated=absent、dropped=absent
+每个 IP 的 port 行数与 ipRowSpan 完全一致（bad=0），不再是半截组
+ps=200 回执：pageSize=20 pageSizeCapped=20，note 说明收敛原因
+```
+
+教训写在代码注释里：**当校验所依赖的不变量本身不稳定时，先收敛输入，不要基于它裁剪输出**。
