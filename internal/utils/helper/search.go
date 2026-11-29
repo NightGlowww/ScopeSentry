@@ -93,6 +93,28 @@ var SearchKey = map[string]map[string]string{
 		"resultId": "resultId",
 		"type":     "outputtype",
 	},
+	// 节点侧写入、服务端只读的两张表：字段名沿用 ARL-Next 的 bson 名，与 export/schema.go 的 spec 一致。
+	// 少了这两条，create_export_task(index=asset_fileleak) 会直接 "invalid search type" ——
+	// 表能预览、能按 batch 导，却导不进导出记录（2026-11-30 实测）。
+	// "time" 显式映射到各自的 insert_time：它们没有 time 字段，挂通用 time 会恒空。
+	"asset_fileleak": {
+		"url":            "url",
+		"site":           "site",
+		"title":          "title",
+		"status_code":    "status_code",
+		"content_length": "content_length",
+		"insert_time":    "insert_time",
+		"update_date":    "update_date",
+		"time":           "insert_time",
+	},
+	"asset_npoc_service": {
+		"scheme":      "scheme",
+		"host":        "host",
+		"port":        "port",
+		"target":      "target",
+		"insert_time": "insert_time",
+		"time":        "insert_time",
+	},
 	"PageMonitoring": {
 		"url":      "url",
 		"hash":     "hash",
@@ -720,7 +742,15 @@ func GetSearchQuery(req models.SearchRequest) (map[string]interface{}, error) {
 	// 实测 timeFrom=all 时 /api/assets/asset 返回 0 行（2026-11-27）。
 	from := normalizeTimeBound(req.TimeFrom, false)
 	to := normalizeTimeBound(req.TimeTo, true)
-	if (from != "" || to != "") && indexHasTimeField[req.Index] {
+	// 时间字段名从 SearchKey 取：绝大多数集合叫 time，asset_fileleak / asset_npoc_service 叫 insert_time。
+	// 之前这里写死 "time"，于是这两张表要么不能时间筛选，要么（挂上 indexHasTimeField 后）恒返回空。
+	timeField := ""
+	if m, ok := SearchKey[req.Index]; ok {
+		if k, has := m["time"]; has {
+			timeField = k
+		}
+	}
+	if (from != "" || to != "") && timeField != "" {
 		rng := map[string]interface{}{}
 		if from != "" {
 			rng["$gte"] = from
@@ -732,7 +762,7 @@ func GetSearchQuery(req models.SearchRequest) (map[string]interface{}, error) {
 			result["$and"] = make([]map[string]interface{}, 0, 2)
 		}
 		result["$and"] = append(result["$and"].([]map[string]interface{}), map[string]interface{}{
-			"time": rng,
+			timeField: rng,
 		})
 	}
 
