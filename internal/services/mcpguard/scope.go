@@ -53,6 +53,7 @@ var ToolScopes = map[string]string{
 	"list_projects_data":   ScopeProjectRead,
 	"get_project":          ScopeProjectRead,
 	"create_project":       ScopeProjectWrite,
+	"update_scan_template": ScopeTemplateWrite,
 	"update_project":       ScopeProjectWrite,
 	"delete_projects":      ScopeProjectWrite,
 	"assign_tasks_project": ScopeTaskWrite,

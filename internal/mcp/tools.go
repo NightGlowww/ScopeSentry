@@ -572,6 +572,11 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, deleteProjects)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "update_scan_template",
+		Description: updateScanTemplateToolDesc,
+	}, updateScanTemplate)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "delete_scan_templates",
 		Description: "删除扫描模板（写面闭环：create_scan_template 的对应删除）",
 	}, deleteScanTemplates)

@@ -19,7 +19,7 @@ BASE = os.environ.get("SS_BASE", "").rstrip("/")
 KEY = os.environ.get("SS_MCP_KEY_LIMITED", "")
 # 可选：给 SS_TOKEN 时额外验「限速」与「过期」两条边界（会用 REST 临时建 key，跑完即删）
 TOKEN = os.environ.get("SS_TOKEN", "")
-FULL_COUNT = int(os.environ.get("SS_MCP_FULL_TOOL_COUNT", "111"))
+FULL_COUNT = int(os.environ.get("SS_MCP_FULL_TOOL_COUNT", "112"))
 
 
 def rpc(method, params=None):

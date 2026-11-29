@@ -243,7 +243,7 @@ curl -s http://127.0.0.1:8082/mcp \
 它是发现不了的——它根本不调用。于是补了 `scripts/ci/mcp_tool_smoke.py`：
 
 ```
-1. tools/list 拿全部 111 个工具；
+1. tools/list 拿全部 112 个工具；
 2. 只挑读类（list_/get_/search_/count_/preview_/describe_/query_/export_/whoami/health/status/profile），
    带 save_/add_/create_/delete_/update_/set_/run_/start_/stop_/execute_/patch_ 的一律跳过 → 44 个；
 3. 先跑 list_tasks/list_nodes/list_dictionaries/list_pocs/list_projects/list_scan_templates/...
@@ -727,7 +727,7 @@ scripts/ci/mcp_tool_pairing.py
   4. IRREVERSIBLE 必须写清「为什么没有反操作、该用什么清理」。
 ```
 
-当前登记（111 个工具里的 18 个建/加/启类）：
+当前登记（112 个工具里的 18 个建/加/启类）：
 
 ```
 16 对：create_asset_group↔delete_asset_groups、create_asset_scope↔delete_asset_scopes、

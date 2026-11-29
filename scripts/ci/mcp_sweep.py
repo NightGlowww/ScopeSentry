@@ -268,6 +268,7 @@ def main():
         ('list_github_tasks', {'state': 9}),
         ('triage_vulnerability_quarantine', {'ids': [NOPE], 'action': 'confirm'}),
         ('update_project', {'id': NOPE, 'name': 'no-such-project-sweep'}),
+        ('update_scan_template', {'template_id': NOPE, 'name': 'no-such-template-sweep'}),
         ('triage_vulnerability_quarantine', {'ids': [NOPE], 'action': 'bogus'}),
         ('assign_tasks_project', {'ids': [], 'projectId': ''}),
         ('assign_tasks_project', {'ids': ['zzz'], 'projectId': ''}),
