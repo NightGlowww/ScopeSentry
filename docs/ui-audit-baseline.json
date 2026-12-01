@@ -1,9 +1,7 @@
 {
-  "generatedAt": "2026-11-29T20:42:10.133Z",
-  "version": "2.0.410",
-  "note": "scripts/ui-audit.browser.js 全量路由执行结果（prod 实测，zh-CN 界面）。除 skeletonVisible 外所有指标应为 0。clippedControls 量的是「控件承载文字的叶子被裁且无 tooltip」。本轮 33 条路由全部为 0；stat-finger 在 wait=700ms 时会停在骨架屏，wait≥1500ms 正常。",
-  "locale": "zh-CN",
-  "waitMs": 700,
+  "auditedAt": "2026-11-29T22:40:55.036Z",
+  "commit": "544925f15",
+  "note": "scripts/ui-audit.browser.js 在已登录的 prod 页面逐路由执行（33 条，含 #/asset-information/result-set）",
   "results": [
     {
       "route": "#/dashboard/index",
@@ -115,7 +113,7 @@
       "notFound": false,
       "pageOverflow": 0,
       "tables": 1,
-      "rows": 12,
+      "rows": 15,
       "pagination": 1,
       "emptyState": 0,
       "paginationWithoutRows": 0,
@@ -201,6 +199,21 @@
       "clippedSamples": []
     },
     {
+      "route": "#/asset-information/result-set",
+      "notFound": false,
+      "pageOverflow": 0,
+      "tables": 1,
+      "rows": 0,
+      "pagination": 0,
+      "emptyState": 2,
+      "paginationWithoutRows": 0,
+      "destructiveEnabledWithoutSelection": 0,
+      "unnamedIconControls": 0,
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
+    },
+    {
       "route": "#/asset-information/fofa",
       "notFound": false,
       "pageOverflow": 0,
@@ -223,21 +236,6 @@
       "rows": 0,
       "pagination": 0,
       "emptyState": 1,
-      "paginationWithoutRows": 0,
-      "destructiveEnabledWithoutSelection": 0,
-      "unnamedIconControls": 0,
-      "skeletonVisible": 0,
-      "clippedControls": 0,
-      "clippedSamples": []
-    },
-    {
-      "route": "#/asset-information/vulnerability-quarantine",
-      "notFound": false,
-      "pageOverflow": 0,
-      "tables": 1,
-      "rows": 9,
-      "pagination": 1,
-      "emptyState": 0,
       "paginationWithoutRows": 0,
       "destructiveEnabledWithoutSelection": 0,
       "unnamedIconControls": 0,
@@ -411,21 +409,6 @@
       "clippedSamples": []
     },
     {
-      "route": "#/configuration/status",
-      "notFound": false,
-      "pageOverflow": 0,
-      "tables": 1,
-      "rows": 8,
-      "pagination": 0,
-      "emptyState": 0,
-      "paginationWithoutRows": 0,
-      "destructiveEnabledWithoutSelection": 0,
-      "unnamedIconControls": 0,
-      "skeletonVisible": 0,
-      "clippedControls": 0,
-      "clippedSamples": []
-    },
-    {
       "route": "#/configuration/system",
       "notFound": false,
       "pageOverflow": 0,
@@ -442,6 +425,21 @@
     },
     {
       "route": "#/configuration/subfinder",
+      "notFound": false,
+      "pageOverflow": 0,
+      "tables": 0,
+      "rows": 0,
+      "pagination": 0,
+      "emptyState": 0,
+      "paginationWithoutRows": 0,
+      "destructiveEnabledWithoutSelection": 0,
+      "unnamedIconControls": 0,
+      "skeletonVisible": 0,
+      "clippedControls": 0,
+      "clippedSamples": []
+    },
+    {
+      "route": "#/configuration/rad",
       "notFound": false,
       "pageOverflow": 0,
       "tables": 0,

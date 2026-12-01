@@ -17,6 +17,7 @@ module.exports = [
   '#/asset-information/cert',
   '#/asset-information/cip',
   '#/asset-information/icp-task',
+  '#/asset-information/result-set',
   '#/asset-information/fofa',
   '#/asset-information/policy',
   '#/task-management/ScanTask',

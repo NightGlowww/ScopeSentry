@@ -246,6 +246,7 @@ const action = (id: string) => {
     </Table>
   </ElCheckboxGroup>
   <ElPagination
+    v-if="total > 0"
     v-model:current-page="currentPage"
     v-model:page-size="pageSize"
     :page-sizes="[50, 70, 100, 200, 400]"

@@ -8,28 +8,28 @@
  *
  * 检查项对应 docs/UI_UX_REVIEW.md 的交互规范。
  */
-async function uiAudit(routes, opts) {
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  // 列表页首屏要等接口返回，900ms 时可能还在骨架屏
-  const wait = (opts && opts.wait) || 1600
-  // 可见性判断不能用 offsetParent：Element Plus 的弹窗/抽屉内容挂在 position:fixed 的
-  // overlay 里，offsetParent 恒为 null，于是「打开的弹窗」会被当成不存在
-  // （2026-11-30 实测：漏洞详情弹窗明明开着，用它判断却是 false）。
-  const vis = (el) => {
-    if (!el) return false
-    if (typeof el.checkVisibility === 'function') {
-      return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-    }
-    const r = el.getBoundingClientRect()
-    return (r.width > 0 || r.height > 0) && getComputedStyle(el).visibility !== 'hidden'
+//
+// 两个入口：
+//   uiAudit(routes, opts)             —— 逐路由（URL 级）
+//   uiAuditTabs(route, labels, opts)  —— 同一路由下的 Tab（资产页 14 个 Tab 不是独立路由，
+//                                        只审容器等于放过最忙的那一屏：2026-11-30 补）
+
+const uiAuditSleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// 可见性判断单独抽出来：Tab 点击与快照都要用同一份口径。
+function uiAuditVis(el) {
+  if (!el) return false
+  if (typeof el.checkVisibility === 'function') {
+    return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
   }
-  const out = []
+  const r = el.getBoundingClientRect()
+  return (r.width > 0 || r.height > 0) && getComputedStyle(el).visibility !== 'hidden'
+}
 
-  for (const route of routes) {
-    location.hash = route
-    await sleep(wait)
-
-    const vw = window.innerWidth
+// uiAuditSnapshot 量「当前这一屏」：路由与 Tab 复用同一套指标，避免两边口径漂移。
+function uiAuditSnapshot() {
+  const vis = uiAuditVis
+  const vw = window.innerWidth
     const tables = [...document.querySelectorAll('.el-table')].filter(vis)
     const rows = tables.reduce(
       (n, t) => n + t.querySelectorAll('.el-table__body-wrapper tbody tr').length,
@@ -102,8 +102,7 @@ async function uiAudit(routes, opts) {
     // 路由不存在时会渲染 404 页，此时所有指标都是 0，容易误判为"干净"
     const notFound = /页面不存在/.test(document.body.innerText || '')
 
-    out.push({
-      route,
+  return {
       notFound,
       pageOverflow: Math.max(0, document.documentElement.scrollWidth - vw),
       tables: tables.length,
@@ -115,10 +114,42 @@ async function uiAudit(routes, opts) {
       destructiveEnabledWithoutSelection: !anyChecked ? destructive : 0,
       unnamedIconControls: unnamedIcons,
       skeletonVisible,
-      clippedControls: clippedControls.length,
-      clippedSamples: clippedControls.slice(0, 3)
-    })
+    clippedControls: clippedControls.length,
+    clippedSamples: clippedControls.slice(0, 3)
   }
+}
 
+async function uiAudit(routes, opts) {
+  // 列表页首屏要等接口返回，900ms 时可能还在骨架屏
+  const wait = (opts && opts.wait) || 1600
+  const out = []
+  for (const route of routes) {
+    location.hash = route
+    await uiAuditSleep(wait)
+    out.push({ route, ...uiAuditSnapshot() })
+  }
+  return JSON.stringify(out)
+}
+
+// uiAuditTabs：先落到 route，再逐个点 Tab 量一次。
+// Tab 找不到时记 tabMissing=true —— 让「审计覆盖不到」变成一条明确失败，而不是静默少审一屏。
+async function uiAuditTabs(route, labels, opts) {
+  const wait = (opts && opts.wait) || 1600
+  const tabWait = (opts && opts.tabWait) || 1200
+  const out = []
+  location.hash = route
+  await uiAuditSleep(wait)
+  for (const label of labels) {
+    const tab = [...document.querySelectorAll('.el-tabs__item')].find(
+      (el) => uiAuditVis(el) && el.innerText.trim() === label
+    )
+    if (!tab) {
+      out.push({ route: route + '#' + label, tab: label, tabMissing: true })
+      continue
+    }
+    tab.click()
+    await uiAuditSleep(tabWait)
+    out.push({ route: route + '#' + label, tab: label, ...uiAuditSnapshot() })
+  }
   return JSON.stringify(out)
 }

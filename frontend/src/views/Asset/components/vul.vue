@@ -760,6 +760,7 @@ const getFilter = () => {
     <ElCol ::span="24">
       <ElCard>
         <ElPagination
+          v-if="total > 0"
           v-model:pageSize="pageSize"
           v-model:currentPage="currentPage"
           :page-sizes="[20, 50, 100, 200, 500, 1000]"

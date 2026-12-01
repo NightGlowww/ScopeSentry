@@ -156,6 +156,7 @@ onMounted(fetchLogs)
     </div>
 
     <ElPagination
+      v-if="total > 0"
       class="log-pagination"
       layout="sizes, prev, pager, next"
       :page-sizes="[20, 50, 100, 200]"

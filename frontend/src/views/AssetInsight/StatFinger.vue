@@ -193,6 +193,7 @@ const onAssetSizeChange = (size: number) => {
       </template>
     </Table>
     <ElPagination
+      v-if="total > 0"
       class="mt-3"
       layout="sizes, prev, pager, next, total"
       :page-sizes="[10, 20, 50, 100, 200]"

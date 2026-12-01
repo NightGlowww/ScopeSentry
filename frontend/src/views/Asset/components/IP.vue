@@ -398,6 +398,7 @@ const spanMethod = (param: {
             {{ t('asset.ipPageHint', { total }) }}
           </span>
           <ElPagination
+            v-if="total > 0"
             v-model:pageSize="pageSize"
             v-model:currentPage="currentPage"
             :page-sizes="[10, 20, 50]"

@@ -541,6 +541,7 @@ onUnmounted(stopAuto)
   <!-- 分页不再套 ElCard：弹窗里再嵌一层卡片会多出边框和底色，看着像两页叠在一起 -->
   <div class="progress-footer">
     <ElPagination
+      v-if="total > 0"
       v-model:pageSize="pageSize"
       v-model:currentPage="currentPage"
       :page-sizes="[10, 20, 50, 100, 200, 500, 1000]"
