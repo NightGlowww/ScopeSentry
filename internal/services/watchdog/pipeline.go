@@ -249,6 +249,20 @@ func Check(ctx context.Context) (map[string]interface{}, error) {
 		"有 "+itoa(len(stalledTasks))+" 个任务在运行中超过 "+itoa(int(stalledAfter().Minutes()))+
 			" 分钟没有进度写入，已判定失败（节点仍在执行，需重启释放队列）："+strings.Join(stalledNodes, "、"))
 
+	// 7) 支路断流：IP 资产聚合的暂存表在进数据，但 IPAsset 一条都不再更新。
+	//
+	// 2026-12-01 实测：worker.Run() 返回前 cancel 了自己的 ctx，两个常驻 worker 在进程
+	// 起来 3 秒后就永久退出——重启以来 IPAssetTmp 堆到 6.8 万条、IPAsset 37 小时没有
+	// 新写入、资产截图全空。上面 6 条一条都抓不到：任务在跑、资产在入库、队列在流动，
+	// 断的只是「聚合」这条支路，只能靠「暂存表积压 + 目标表停写」这对组合看出来。
+	//
+	// 判据用 _id 内嵌时间戳，不看业务 time 字段：那个字段是资产的「首见时间」，
+	// 原地 upsert 不会变，按它判断会把「一直在更新」误判成「早就停了」。
+	ipTmp, _ := mongodb.DB.Collection("IPAssetTmp").CountDocuments(ctx, bson.M{})
+	ipLastWrite := newestObjectIDTime(ctx, "IPAsset")
+	ipFiring, ipMsg := ipBacklogAlert(ipTmp, ipLastWrite, now)
+	setAlert(ctx, alerts, "ipasset_backlog", ipFiring, ipMsg)
+
 	return map[string]interface{}{
 		"queued": queued,
 		"busy":   busy,
@@ -267,7 +281,58 @@ func Check(ctx context.Context) (map[string]interface{}, error) {
 		// 当前生效的排队过期窗口：Mongo 配置改了以后，这里能立刻看到实际生效值，
 		// 不必等到有任务过期才反推。
 		"queueMaxAgeH": int(queueMaxAge().Hours()),
+		// IP 资产聚合的支路健康度：积压条数 + 目标表多久没写入（分钟，从未写入为 -1）
+		"ipAssetTmp":     ipTmp,
+		"ipAssetIdleMin": ipAssetIdleMinutes(ipLastWrite, now),
 	}, nil
+}
+
+// ipBacklogWarn / ipAssetStaleAfter：暂存表积压多少条、目标表停写多久，才算聚合断流。
+//
+// 两个条件必须同时成立：正常跑批时暂存表本来就有几百条（500 条一批、3 秒一轮），
+// 只按积压判断会一直亮着；而目标表停写单看也不够——没有新 IP 时它本来就不写。
+const (
+	ipBacklogWarn   int64 = 3000
+	ipAssetStaleFor       = 60 * time.Minute
+)
+
+// newestObjectIDTime 取集合里最新一条文档的写入时间（ObjectId 自带 4 字节时间戳）。
+// 空集合或读失败返回零值，由调用方决定怎么解释。
+func newestObjectIDTime(ctx context.Context, collection string) time.Time {
+	var row struct {
+		ID primitive.ObjectID `bson:"_id"`
+	}
+	err := mongodb.DB.Collection(collection).FindOne(ctx, bson.M{},
+		options.FindOne().SetSort(bson.D{{Key: "_id", Value: -1}}).SetProjection(bson.M{"_id": 1})).
+		Decode(&row)
+	if err != nil {
+		return time.Time{}
+	}
+	return row.ID.Timestamp()
+}
+
+// ipAssetIdleMinutes 目标表停写分钟数；从未写入返回 -1（0 会和「刚刚写过」混在一起）。
+func ipAssetIdleMinutes(lastWrite, now time.Time) int {
+	if lastWrite.IsZero() {
+		return -1
+	}
+	return int(now.Sub(lastWrite).Minutes())
+}
+
+// ipBacklogAlert 是「IP 资产聚合断流」的唯一口径，抽成纯函数以便直接测边界。
+func ipBacklogAlert(tmp int64, lastWrite, now time.Time) (bool, string) {
+	if tmp <= ipBacklogWarn {
+		return false, ""
+	}
+	idle := "从未写入过"
+	if !lastWrite.IsZero() {
+		if now.Sub(lastWrite) <= ipAssetStaleFor {
+			return false, ""
+		}
+		idle = itoa(int(now.Sub(lastWrite).Minutes())) + " 分钟没有新写入"
+	}
+	return true, "IP 资产聚合停了：" + itoa(int(tmp)) + " 条待处理还没消化（阈值 " +
+		itoa(int(ipBacklogWarn)) + "），IPAsset " + idle + "——检查 worker.IPAssetHandle 是否还在跑"
 }
 
 // queueMaxAge 排队多久算过期。
