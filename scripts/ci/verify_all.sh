@@ -89,6 +89,9 @@ gate closure_budget python3 scripts/ci/rest_closure.py --budget 0
 gate ui_closure   python3 scripts/ci/ui_api_closure.py
 # 列表错误态覆盖率：加载失败必须能显示成「加载失败」而不是空表格（缺口只许降不许升）
 gate ui_error_state python3 scripts/ci/ui_list_error_state.py
+# 界面清单基线：页面里量出来的违规（空表还画分页、同一个筛选显示两遍、页面溢出…）必须是 0
+# 基线由 scripts/ui-audit.browser.js 在真实页面里跑出来，这条只做断言（不需要浏览器）
+gate ui_audit     python3 scripts/check-ui-audit.py docs/ui-audit-baseline.json
 # 列表投影 vs 前端读的字段：后端写了新字段、投影没带上，界面就会永远显示空
 # （failCode/bindProject/reconcileNote 三次同型，2026-11-30 固化）
 gate task_projection python3 scripts/ci/task_projection_fields.py

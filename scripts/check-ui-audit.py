@@ -13,6 +13,7 @@ VIOLATION_KEYS = (
     "notFound",
     "pageOverflow",
     "paginationWithoutRows",
+    "duplicateFilterRow",
     "destructiveEnabledWithoutSelection",
     "unnamedIconControls",
 )
@@ -26,6 +27,7 @@ def main() -> int:
     results = data.get("results") or []
     if not results:
         print(f"FAIL: {path} 里没有任何审计结果")
+        print("UI_AUDIT=FAIL")
         return 2
 
     bad = []
@@ -38,9 +40,11 @@ def main() -> int:
         print(f"FAIL: {len(bad)}/{len(results)} 条路由存在违规")
         for route, hits in bad:
             print(f"  - {route}: {hits}")
+        print("UI_AUDIT=FAIL")
         return 1
 
     print(f"PASS: {len(results)} 条路由，0 违规")
+    print("UI_AUDIT=PASS")
     return 0
 
 

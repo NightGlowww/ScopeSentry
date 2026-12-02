@@ -36,6 +36,9 @@ function uiAuditSnapshot() {
       0
     )
     const paginations = [...document.querySelectorAll('.el-pagination')].filter(vis).length
+    // 同一个筛选条件只该出现一次。2026-12-02 漏洞页曾同时显示标签与「已应用筛选：」提示条，
+    // 两个清空入口还各修一半 —— 标签没了、数据却还是筛过的。现在只有一处，这里守住它。
+    const duplicateFilterRow = document.body.innerText.includes('已应用筛选') ? 1 : 0
     const empties = [...document.querySelectorAll('.el-empty, .el-table__empty-text')].filter(vis)
       .length
 
@@ -108,6 +111,7 @@ function uiAuditSnapshot() {
       tables: tables.length,
       rows,
       pagination: paginations,
+    duplicateFilterRow,
       emptyState: empties,
       // 只有「有表格但没数据却还显示分页」才算问题（卡片列表页本来就没有 el-table）
       paginationWithoutRows: tables.length > 0 && rows === 0 && paginations > 0 ? 1 : 0,
