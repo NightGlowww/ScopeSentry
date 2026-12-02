@@ -109,5 +109,9 @@ func TestNormalizeConfigSection(t *testing.T) {
 	}
 	if _, err := normalizeConfigSection(""); err == nil {
 		t.Fatalf("空段名必须报错")
+	} else if !strings.Contains(err.Error(), "不能为空") {
+		// 冒烟脚本按「…不能为空」把工具归到 needs_args 而不是 failed，
+		// 措辞变了会把 get_config 从 57 个只读工具里踢出去。
+		t.Fatalf("空段名的报错要沿用「不能为空」口径：%v", err)
 	}
 }

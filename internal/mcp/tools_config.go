@@ -238,7 +238,7 @@ func saveConfig(ctx context.Context, _ *mcp.CallToolRequest, input saveConfigInp
 func normalizeConfigSection(raw string) (string, error) {
 	s := strings.ToLower(strings.TrimSpace(raw))
 	if s == "" {
-		return "", fmt.Errorf("section 必填，可选：%s", configSectionList())
+		return "", fmt.Errorf("section 不能为空，可选：%s", configSectionList())
 	}
 	for _, ok := range configSections {
 		if s == ok {

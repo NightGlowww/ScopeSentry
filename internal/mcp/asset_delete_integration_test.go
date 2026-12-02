@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // 资产删除的写往返：insert → delete_assets → 库里查不到；再删一次幂等回 deleted=0。
