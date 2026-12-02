@@ -139,7 +139,7 @@ const handleExport = async () => {
     URL.revokeObjectURL(url)
     ElMessage.success(t('common.success'))
   } catch {
-    ElMessage.error(t('common.failed'))
+    ElMessage.error(t('common.operateFailed'))
   } finally {
     exporting.value = false
   }
