@@ -143,6 +143,14 @@ func normalizeRootSet(raw []interface{}) (map[string]struct{}, int) {
 			dirty++
 			continue
 		}
+		// 私有后缀（`*.azurewebsites.net`、`*.herokuapp.com` 这类托管域）在 PSL 里是一整个后缀：
+		// EffectiveTLDPlusOne 会把 `00.azurewebsites.net` 原样返回，于是 7630 个托管子域各自成为
+		// 一个「房源」，房源数瞬间虚高到 8700（2026-12-02 实测：真实可注册域 1125）。
+		// 对我们来说这类是「一台共享主机」，按后缀本身算一个房源。
+		if suffix, icann := publicsuffix.PublicSuffix(s); !icann {
+			out[suffix] = struct{}{}
+			continue
+		}
 		root, err := publicsuffix.EffectiveTLDPlusOne(s)
 		if err != nil {
 			// IP 或单标签本来就不该进根域集合：当成脏值，不冒充房源
