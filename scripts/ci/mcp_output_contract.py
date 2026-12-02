@@ -107,6 +107,11 @@ def main():
 
     # 2/3/4: 资产列表 / 计数 / 过滤
     total_all = None
+    # 先数一次再查列表：生产库一直在写，必须让「列表」这个快照夹在两次计数中间。
+    # 以前只在列表之后数，插入一行就会变成 list=162601 / count=162602..162602 ——
+    # 三次里红一次（2026-12-02 实测 3 跑 1 红）。
+    cb = call('count_assets', {'asset_type': 'asset'})[0]
+    total_before = (cb or {}).get('total')
     d, err = call('list_assets', {'asset_type': 'asset', 'pageIndex': 1, 'pageSize': 5})
     if ok(d is not None and isinstance(d, dict), 'list_assets 返回 JSON 对象', err or ''):
         rows = d.get('list') or []
@@ -125,17 +130,17 @@ def main():
     # （2026-12-02 实测 158179 vs 158180，判成 FAIL 之后这条门禁就成了随机红；
     #  门禁一旦随机红，人就开始忽略它）。真正的口径漂移（少算一整个集合、多算一条 join）
     # 不会落在两次计数之间。
-    d2a, _ = call('count_assets', {'asset_type': 'asset'})
     d2, err = call('count_assets', {'asset_type': 'asset'})
     if ok(d2 is not None, 'count_assets 返回 JSON', err or ''):
-        c0 = (d2a or {}).get('total')
         c1 = d2.get('total')
-        if isinstance(c0, int) and isinstance(c1, int):
-            lo, hi = min(c0, c1), max(c0, c1)
-            good = lo <= (total_all or 0) <= hi
+        c0 = total_before
+        if isinstance(c0, int) and isinstance(c1, int) and isinstance(total_all, int):
+            # 列表的快照夹在两次计数之间；再给 ±2 行容差吸收「恰好在两次调用之间插入」。
+            lo, hi = min(c0, c1) - 2, max(c0, c1) + 2
+            good = lo <= total_all <= hi
         else:
             good = c1 == total_all
-        ok(good, 'count_assets 与 list_assets.total 同口径（区间夹逼）',
+        ok(good, 'count_assets 与 list_assets.total 同口径（前后计数夹逼）',
            'count=%s..%s list=%s' % (c0, c1, total_all))
 
     # filter 必须同时作用于 rows：历史上出现过 total 变了、rows 没变
