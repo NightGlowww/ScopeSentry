@@ -1368,6 +1368,8 @@ export default {
       'Recon only skips nuclei and directory scanning: a target drops from ~20 minutes to a couple of minutes, which is how you cover many targets first. Run the full profile later where the vuln/endpoint surface matters.',
     nucleiOffHint:
       'nuclei is not selected (VulnerabilityScan is empty): this template only maps assets and usually finishes in minutes. Tick the nuclei plugin under VulnerabilityScan when you do want vulnerability scanning.',
+    vulListWithoutStage:
+      '{n} POC(s) are selected but the VulnerabilityScan module has no plugin ticked, so none of them will run: the task completes without producing vulnerabilities. Tick nuclei to actually scan, or clear the POC list.',
     failed: 'Failed',
     syncToProjectHint:
       'Sync selected task assets into a project; existing assets are not duplicated.',

@@ -1331,6 +1331,8 @@ export default {
       '仅资产测绘会跳过 nuclei 与目录扫描：单目标从 20 分钟级降到分钟级，适合先把面铺开；需要漏洞/接口面时再用完整档位跑一遍。',
     nucleiOffHint:
       '未勾选 nuclei（VulnerabilityScan 为空）：本次只做资产测绘，任务通常几分钟内结束；需要漏洞扫描时再到 VulnerabilityScan 里勾选 nuclei 插件。',
+    vulListWithoutStage:
+      '已选择 {n} 个 POC，但「漏洞扫描」模块里没有勾选任何插件——保存后这些 POC 不会被执行，任务照跑却不产出漏洞。要跑就把 nuclei 勾上，不跑就把 POC 清单清空。',
     failed: '失败',
     syncToProjectHint: '把选中任务的资产同步到项目，已存在的资产不会重复导入。',
     confirmStopSelected: '暂停选中的任务？暂停后可以继续，未完成的查询会保留。',

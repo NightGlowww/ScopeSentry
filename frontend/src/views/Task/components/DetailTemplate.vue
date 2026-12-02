@@ -42,6 +42,9 @@ const props = defineProps<{
 // 只做资产测绘（任务时间从小时级回到分钟级）。这里给出可见提示，避免"为什么没有漏洞结果"
 // 又要靠猜（2026-11-29）。
 const vulnEnabled = computed(() => (plugins['VulnerabilityScan'] || []).some((p) => p.enabled))
+// 「选了 POC 但漏洞阶段没开」是模板里最隐蔽的一种错：清单看着有、任务照跑、结果一条不产出。
+// 配置自检能事后发现，但保存时没人提醒就会一直造出这种模板（线上曾有 6 个）。
+const vulListOrphaned = computed(() => !vulnEnabled.value && vulList.value.length > 0)
 
 // 模块数组
 const modules = [
@@ -689,7 +692,15 @@ const handleCheckChange = (data, checked) => {
       <ElInput v-model="templateName" />
     </ElFormItem>
     <ElAlert
-      v-if="!vulnEnabled"
+      v-if="vulListOrphaned"
+      class="mb-10px"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="t('task.vulListWithoutStage', { n: vulList.length })"
+    />
+    <ElAlert
+      v-else-if="!vulnEnabled"
       class="mb-10px"
       type="info"
       :closable="false"

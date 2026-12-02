@@ -1237,6 +1237,8 @@ export default {
       '자산 매핑만 선택하면 nuclei와 디렉터리 스캔을 건너뜁니다. 대상당 약 20분이 몇 분으로 줄어들어 먼저 범위를 넓히기에 적합합니다. 취약점·엔드포인트 표면이 필요할 때 전체 단계로 다시 실행하세요.',
     nucleiOffHint:
       'nuclei가 선택되지 않았습니다(VulnerabilityScan 비어 있음). 이번에는 자산 매핑만 수행하며 보통 몇 분 안에 끝납니다. 취약점 스캔이 필요하면 VulnerabilityScan에서 nuclei 플러그인을 선택하세요.',
+    vulListWithoutStage:
+      'POC {n}개를 선택했지만 VulnerabilityScan 모듈에 플러그인이 선택되어 있지 않아 실행되지 않습니다. 취약점 스캔을 하려면 nuclei를 선택하고, 하지 않으려면 POC 목록을 비우세요.',
     nextTimePending: '첫 실행 대기',
     module: {
       TargetHandler: '대상분석',
