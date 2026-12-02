@@ -412,8 +412,6 @@ watch(
   (newTags) => {
     if (newTags) {
       localDynamicTags.value = [...newTags]
-      // 父组件已经清空时不要再把 ?task= 补回来：清空是用户的明确意图
-      if (newTags.length === 0) task = ''
       if (task !== undefined && task !== '') {
         localDynamicTags.value.push(`task=${task}`)
       }
