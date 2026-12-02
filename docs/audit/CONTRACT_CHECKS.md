@@ -52,14 +52,14 @@ SS_BASE=http://<host>:8082 SS_TOKEN=<JWT> [MCP_KEY 或 SS_MCP_KEY=<ssk_...>] bas
 
 ## MCP 工具矩阵（mcp_sweep.py）
 
-契约脚本管的是 REST 侧的横切口；MCP 有 123 个工具，逐个手工验不现实，所以单独一个脚本：
+契约脚本管的是 REST 侧的横切口；MCP 有 125 个工具，逐个手工验不现实，所以单独一个脚本：
 
 ```bash
 SS_BASE=http://<host>:8082 SS_TOKEN=<JWT> [MCP_KEY 或 SS_MCP_KEY=<ssk_...>] bash scripts/ci/verify_contract.sh
   python3 scripts/ci/mcp_sweep.py
 ```
 
-它做四件事（当前 55 条读 + 82 条守卫，123 个工具全覆盖；另含 4 条口径断言：list↔count 一致、过滤字段真的生效、产出口径 has_asset < 全量、pageSize 夹紧）：
+它做四件事（当前 58 条读 + 87 条守卫，125 个工具全覆盖；另含 4 条口径断言：list↔count 一致、过滤字段真的生效、产出口径 has_asset < 全量、pageSize 夹紧）：
 
 1. 用真实参数调**读类**工具，断言 `isError=false`（顺带看响应大小）；
 2. 用不存在的 id / 非法参数调**写类**工具，断言 `isError=true` —— 这条才是重点：
@@ -207,7 +207,7 @@ python3 scripts/ci/mcp_scope_drift.py
 
 核对 `internal/mcp/tools.go` 里每个 `addTool(... Name: "x")` 与 `mcpguard.ToolScopes` 是否一一对应，
 三个方向都算失败：重复注册、未登记、以及 scope 表里凭空多出没有工具认领的条目。
-当前 **123 个工具 / 123 条 scope，MCP_SCOPE_DRIFT=PASS**（MCP_COVERAGE 同步：源码声明数 = 服务端 tools/list 数；随手加工具而漏登记 scope 会在这里挂）。
+当前 **125 个工具 / 125 条 scope，MCP_SCOPE_DRIFT=PASS**（MCP_COVERAGE 同步：源码声明数 = 服务端 tools/list 数；随手加工具而漏登记 scope 会在这里挂）。
 
 顺带记录一个容易被忽略的联动：新增 scope 只改后端时，前端「API Key」页的 scope 清单是硬编码的，
 这个 scope 在界面上根本选不到（只能建 `*` 全权 key 或用接口建）。本轮已把该清单改成

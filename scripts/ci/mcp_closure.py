@@ -90,6 +90,9 @@ WRITE_ROUNDTRIP = {
     'add_poc': '集成用例 TestPocWriteRoundTrip：贴一份带 id 的模板 → 回 id/templateId/name；同 id 再 add 报错并指向 update_poc；缺 id 的模板被回滚（库里查不到 no-id-template）',
     'update_poc': '同一用例：全量替换后回读 name=it-poc-updated / level=high；再灌一份非法 YAML 被拒且内容没被改坏',
     'delete_pocs': '同一用例收尾：缺 confirm 在 schema 层被拒、confirm=false 被 RequireConfirm 拒 → confirm=true 回 deleted=1，随后 get_poc 报「不存在」',
+
+    # 配置面（2026-12-02）：MCP 之前只能自检配置、不能改配置
+    'save_config': '线上幂等往返：get_config(deduplication) 读出 → save_config 原样写回（confirm=true）→ changedKeys 为空、readback 逐键一致；再改 hour 3→6 → changedKeys=[hour] → 改回 3 复核。缺 confirm / 未知 section / 文本段给 value / 键值段给 content / runNow=true 五种拒绝分支由 sweep GUARD 覆盖',
 }
 
 # 需要前置样本或明确不该自动跑的工具：写清原因，别让「未验证」变成静默

@@ -914,6 +914,15 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, getConfigCheck)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "get_config",
+		Description: getConfigToolDesc,
+	}, getConfig)
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "save_config",
+		Description: saveConfigToolDesc,
+	}, saveConfig)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "get_system_info",
 		Description: "系统运行状态：版本、启动时间、运行时长、节点在线数、任务数、Mongo/Redis 连接状态，以及主机磁盘/负载/内存（hostStats/hostWarnings）。用于排障与健康检查。",
 	}, getSystemInfo)
@@ -2386,7 +2395,6 @@ func setPocState(ctx context.Context, _ *mcp.CallToolRequest, input setPocStateI
 	}
 	return jsonToolResult(ginH{"updated": n, "state": state})
 }
-
 
 type addPocInput struct {
 	Template string `json:"template" jsonschema:"nuclei 模板 YAML 原文，必填；必须含 id 与 info.name（与界面「新增模板」粘贴的内容一致）"`

@@ -40,6 +40,13 @@ const (
 	// ScopeSystemRead 运维只读面（备份清单/状态、系统信息）。备份名与大小不含密钥，
 	// 但「有没有备份、备份是否失败」属于运维事实，不该由 asset:read 顺带拿到。
 	ScopeSystemRead = "system:read"
+	// ScopeConfigRead / ScopeConfigWrite 配置面（2026-12-02）。
+	//
+	// 独立成家族的理由：system 段里是 timezone 与 ModulesConfig，后者决定所有节点的并发与
+	// 插件开关；subfinder/rad 段是外部 API key。给自动化开「节点写」不该顺带获得「改全局扫描
+	// 配置」的能力，这两件事的爆炸半径完全不同。
+	ScopeConfigRead  = "config:read"
+	ScopeConfigWrite = "config:write"
 )
 
 // ToolScopes 工具名 -> 所需 scope 的唯一真相源。
@@ -97,12 +104,12 @@ var ToolScopes = map[string]string{
 	"list_pocs": ScopeAssetRead,
 	"get_poc":   ScopeAssetRead,
 	// 模板停用/启用的副作用是「改变后续扫描的载荷」，不是改资产，因此单列 template:write。
-	"set_poc_state":                   ScopeTemplateWrite,
+	"set_poc_state": ScopeTemplateWrite,
 	// POC 的增改删（2026-11-30）：模板就是扫描载荷，改模板等于改扫描能力，
 	// 归 template:write 与 set_poc_state 一致。
-	"add_poc":    ScopeTemplateWrite,
-	"update_poc": ScopeTemplateWrite,
-	"delete_pocs": ScopeTemplateWrite,
+	"add_poc":                         ScopeTemplateWrite,
+	"update_poc":                      ScopeTemplateWrite,
+	"delete_pocs":                     ScopeTemplateWrite,
 	"create_scheduled_task":           ScopeTaskWrite,
 	"update_scheduled_task":           ScopeTaskWrite,
 	"delete_scheduled_tasks":          ScopeTaskWrite,
@@ -188,6 +195,8 @@ var ToolScopes = map[string]string{
 	"list_icp_tasks":     ScopeAssetRead,
 	"list_audit_logs":    ScopeAssetRead,
 	"get_config_check":   ScopeSystemRead,
+	"get_config":         ScopeConfigRead,
+	"save_config":        ScopeConfigWrite,
 	"get_quality_report": ScopeSystemRead,
 	"get_system_info":    ScopeNodeRead,
 

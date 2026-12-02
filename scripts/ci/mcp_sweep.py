@@ -201,6 +201,10 @@ def main():
         ('list_vulnerability_quarantine', {'pageIndex': 1, 'pageSize': 2}),
         ('get_config_check', {}),
         ('get_quality_report', {}),
+        # 配置读写（2026-12-02）：默认脱敏读，Agent 能看出「哪段配了什么、哪些还没填」
+        ('get_config', {'section': 'system'}),
+        ('get_config', {'section': 'deduplication'}),
+        ('get_config', {'section': 'notification'}),
         ('list_github_results', {'pageIndex': 1, 'pageSize': 2}),
         ('list_ignored_repos', {}),
         ('list_icp_tasks', {'pageIndex': 1, 'pageSize': 2}),
@@ -249,6 +253,15 @@ def main():
         READ += [('get_asset_detail', {'asset_type': 'asset', 'id': ids['asset']})]
 
     GUARD = [
+        # 配置写：缺 confirm 必须拒（保存即通知所有扫描节点刷新，不能靠默认值放行）
+        ('save_config', {'section': 'system', 'value': {'timezone': 'Asia/Shanghai'}}),
+        # 未知配置段不能当成某个默认段
+        ('save_config', {'section': 'no_such_section', 'value': {'x': 1}, 'confirm': True}),
+        # 文本段给 value、键值段给 content 都必须拒（形状不匹配不能静默降级）
+        ('save_config', {'section': 'subfinder', 'value': {'x': 1}, 'confirm': True}),
+        ('save_config', {'section': 'system', 'content': 'x', 'confirm': True}),
+        # runNow 会立刻触发一次全量去重，MCP 不给这个入口
+        ('save_config', {'section': 'deduplication', 'value': {'runNow': True}, 'confirm': True}),
         ('add_asset_tag', {'asset_type': 'asset', 'id': NOPE, 'tag': 'x'}),
         ('append_dictionary_lines', {'kind': 'dir', 'name': 'no-such-dict-sweep', 'lines': ['x']}),
         ('delete_asset_groups', {'ids': [NOPE]}),
