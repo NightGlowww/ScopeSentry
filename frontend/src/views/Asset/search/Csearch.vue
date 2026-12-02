@@ -470,6 +470,9 @@ const hasAnyFilter = computed(
   () =>
     localDynamicTags.value.length > 0 ||
     filterTags.value.length > 0 ||
+    // 双保险：filter 上有键就一定给出口。只靠上面两条的话，标签在离场动画里卡住时
+    // 会出现「有筛选、却没有清空按钮」（2026-12-02 实测）。
+    Object.keys((props.getFilter && props.getFilter()) || {}).length > 0 ||
     (taskValue.value as string[]).length > 0 ||
     (projectValue.value as string[]).length > 0
 )
@@ -746,7 +749,7 @@ const openCreateTask = async () => {
             v-for="tag in localDynamicTags"
             :key="'t-' + tag"
             closable
-            :disable-transitions="false"
+            :disable-transitions="true"
             type="info"
             size="small"
             @close="handleCloseTag(tag)"
@@ -768,7 +771,7 @@ const openCreateTask = async () => {
             v-for="tag in filterTags"
             :key="'f-' + tag"
             closable
-            :disable-transitions="false"
+            :disable-transitions="true"
             type="warning"
             size="small"
             @close="handleCloseTag(tag)"
