@@ -117,11 +117,16 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 		// 最终停在「待开始 / 进度 100% / 带着 endTime」——重扫一遍还永远不结束
 		// （2026-12-02 实测 map-auto-1796183307-4：11:48 建、12:40 跑到 100%、13:19 仍是待开始）。
 		// 用户主动停止的任务同样不能被「节点还声称在跑」翻回运行中。
-		if _, perr := col.UpdateMany(ctx, bson.M{"_id": bson.M{"$in": curIDs}, "status": 0,
+		pres, perr := col.UpdateMany(ctx, bson.M{"_id": bson.M{"$in": curIDs}, "status": 0,
 			"stoppedByUser": bson.M{"$ne": true}}, bson.M{"$set": bson.M{
 			"status": 1, "failReason": "",
-		}}); perr != nil {
+		}})
+		if perr != nil {
 			logger.Error("taskreconcile: promote failed: " + perr.Error())
+		} else if pres.ModifiedCount > 0 {
+			// 提升是「状态与实际不一致」的修复动作，静默会让人以为从没发生过
+			// （2026-12-02：节点声明在跑、库里却是待开始的任务，只能靠这条日志发现）。
+			logger.Info(fmt.Sprintf("taskreconcile: promoted=%d（节点声明在跑但库里是待开始）", pres.ModifiedCount))
 		}
 	}
 

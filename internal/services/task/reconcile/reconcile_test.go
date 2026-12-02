@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -77,5 +78,24 @@ func TestDecideStaleAction(t *testing.T) {
 			t.Fatalf("%s: progress=%d attempts=%d live=%v hook=%v got=%v want=%v",
 				c.name, c.progress, c.attempts, c.live, c.hook, got, c.want)
 		}
+	}
+}
+
+// 提升分支只从 status=0 走：终态/暂停不能被「节点还声称在跑」翻回来。
+// 源码级断言，因为这个回归的代价是任务在终态与待开始之间来回跳（2026-12-02 实测）。
+func TestPromoteOnlyFromPending(t *testing.T) {
+	src, err := os.ReadFile("reconcile.go")
+	if err != nil {
+		t.Fatalf("读源码失败: %v", err)
+	}
+	s := string(src)
+	if strings.Contains(s, `"_id": bson.M{"$in": curIDs}, "status": bson.M{"$ne": 1}`) {
+		t.Fatalf("提升分支又变成 status != 1：终态会被翻回运行中，接着被孤儿规则按回待开始")
+	}
+	if !strings.Contains(s, `"_id": bson.M{"$in": curIDs}, "status": 0`) {
+		t.Fatalf("提升分支必须只匹配 status=0")
+	}
+	if !strings.Contains(s, "promoted=") {
+		t.Fatalf("提升到多少条必须记日志，否则「节点说在跑、库里是待开始」只能靠人去比 Redis")
 	}
 }
