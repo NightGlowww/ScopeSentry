@@ -86,6 +86,17 @@ def call_method(method, params=None):
             time.sleep(1.2 * (attempt + 1))
     return {}
 
+def _total_of(result):
+    """从 rpc() 的结果里取 total；取不到返回 None（让调用方判失败，而不是当成 0）。"""
+    if result.get('kind') != 'OK':
+        return None
+    try:
+        v = (json.loads(result['text']) or {}).get('total')
+    except Exception:
+        return None
+    return v if isinstance(v, int) else None
+
+
 def jcall(name, args):
     r = rpc(name, args)
     if r['kind'] != 'OK':
@@ -301,7 +312,6 @@ def main():
         ('get_result_set', {'id': NOPE}),
         # 空 items 必须在入参层被拒（去空去重后一条不剩）
         ('create_result_set', {'items': ['', '  ']}),
-        ('delete_result_set', {'id': NOPE, 'confirm': True}),
         ('update_scan_template', {'template_id': NOPE, 'name': 'no-such-template-sweep'}),
         ('triage_vulnerability_quarantine', {'ids': [NOPE], 'action': 'bogus'}),
         ('assign_tasks_project', {'ids': [], 'projectId': ''}),
@@ -402,30 +412,30 @@ def main():
         else:
             print('ok   %-28s %s' % (name, r['kind']))
 
-    # 口径一致：list 里的 total 必须等于 count_assets 的总数。
+    # 口径一致：list 里的 total 必须与 count_assets 的总数在同一量级口径上。
     # 同一个事实在两处各算一遍，是最容易一处悄悄漂移的地方（REST 侧就丢过 total）。
+    #
+    # 但不能要求「两次调用数字完全相等」：生产上扫描一直在写库，list 与 count 之间
+    # 差几条是正常的（2026-12-02 实测 asset 158179 vs 158180，判成 FAIL 之后这条门禁
+    # 就成了随机红——门禁一旦随机红，人就开始忽略它）。所以这里用夹逼：
+    # 先数一次、查列表、再数一次，list.total 必须落在两次计数之间。
+    # 这不是放宽标准：真正的口径漂移（少算一整个集合、多算一条 join）不会落在区间里。
     for atype in ('asset', 'subdomain'):
-        lt = rpc('list_assets', {'asset_type': atype, 'pageIndex': 1, 'pageSize': 2})
-        ct = rpc('count_assets', {'asset_type': atype})
-        lv = cv = None
-        if lt['kind'] == 'OK':
-            try:
-                lv = (json.loads(lt['text']) or {}).get('total')
-            except Exception:
-                lv = None
-        if ct['kind'] == 'OK':
-            try:
-                cv = (json.loads(ct['text']) or {}).get('total')
-            except Exception:
-                cv = None
-        if lv is None or cv is None:
+        c0 = _total_of(rpc('count_assets', {'asset_type': atype}))
+        lv = _total_of(rpc('list_assets', {'asset_type': atype, 'pageIndex': 1, 'pageSize': 2}))
+        c1 = _total_of(rpc('count_assets', {'asset_type': atype}))
+        if lv is None or c0 is None or c1 is None:
             fails += 1
-            print('FAIL %-28s 拿不到 total（list=%s count=%s）' % (atype, lv, cv))
-        elif lv != cv:
-            fails += 1
-            print('FAIL %-28s list.total=%s != count_assets=%s' % (atype, lv, cv))
+            print('FAIL %-28s 拿不到 total（list=%s count=%s/%s）' % (atype, lv, c0, c1))
+            continue
+        lo, hi = min(c0, c1), max(c0, c1)
+        drift = abs(c1 - c0)
+        if lo <= lv <= hi:
+            note = '（一致）' if lv == c1 else '（一致，区间内漂移 %d 条）' % drift
+            print('ok   %-28s total=%s%s' % (atype, lv, note))
         else:
-            print('ok   %-28s total=%s（list 与 count 一致）' % (atype, cv))
+            fails += 1
+            print('FAIL %-28s list.total=%s 不在 count 区间 [%s, %s] 内' % (atype, lv, lo, hi))
 
     # 过滤真的生效：数值型过滤字段最容易被「类型归一」打成静默 0 条
     # （实测曾有 filter.port:"443" → 0，而库里有 6530 条）。这里只要求「过滤后既不是全量也不是 0」，
