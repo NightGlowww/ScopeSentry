@@ -62,6 +62,11 @@ func maskValue(section, text string) string {
 	if text == "" {
 		return text
 	}
+	// 通知通道的 data 是 JSON 请求体，行式解析对 {"token":"abc"} 完全无效 ——
+	// 实测线上 round-trip 里 token 原样返回（2026-12-02）。先按 JSON 走一遍。
+	if masked, ok := maskJSONSecrets(text); ok {
+		return masked
+	}
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -81,6 +86,46 @@ func maskValue(section, text string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// maskJSONSecrets 递归脱敏一段 JSON：键名像密钥的值换成掩码，其余原样。
+// 解析不了就返回 ok=false，交给行式解析处理（subfinder/rad 是 YAML 而不是 JSON）。
+func maskJSONSecrets(text string) (string, bool) {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
+		return text, false
+	}
+	var v any
+	if err := json.Unmarshal([]byte(trimmed), &v); err != nil {
+		return text, false
+	}
+	out, err := json.Marshal(maskJSONNode(v))
+	if err != nil {
+		return text, false
+	}
+	return string(out), true
+}
+
+func maskJSONNode(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, item := range t {
+			if s, ok := item.(string); ok && s != "" && secretKeyRE.MatchString(k) {
+				out[k] = maskOf(s)
+				continue
+			}
+			out[k] = maskJSONNode(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, item := range t {
+			out[i] = maskJSONNode(item)
+		}
+		return out
+	}
+	return v
 }
 
 // maskOf 只保留长度信息：知道「填了 36 个字符」足够判断配置有没有被填过，

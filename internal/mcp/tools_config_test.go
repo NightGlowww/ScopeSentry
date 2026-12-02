@@ -115,3 +115,33 @@ func TestNormalizeConfigSection(t *testing.T) {
 		t.Fatalf("空段名的报错要沿用「不能为空」口径：%v", err)
 	}
 }
+
+// 通知通道的 data 是 JSON 请求体，行式解析对它完全无效 —— 线上 round-trip 里
+// {"token":"abc"} 原样返回过（2026-12-02）。这条用例钉住 JSON 分支。
+func TestMaskValueHandlesJSONBody(t *testing.T) {
+	in := `{"token":"abc","msg":"hello","nested":{"secret":"xyz","keep":1}}`
+	out := maskValue(configSectionNotification, in)
+	if strings.Contains(out, `"abc"`) || strings.Contains(out, `"xyz"`) {
+		t.Fatalf("JSON 里的密钥没被脱敏：%s", out)
+	}
+	if !strings.Contains(out, `hello`) {
+		t.Fatalf("普通字段被误伤：%s", out)
+	}
+	if !strings.Contains(out, `"keep":1`) {
+		t.Fatalf("非密钥字段要原样保留：%s", out)
+	}
+}
+
+func TestMaskURLSecretsKeepsHostMasksQuery(t *testing.T) {
+	in := "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abcdef123456"
+	out := maskURLSecrets(in)
+	if strings.Contains(out, "abcdef123456") {
+		t.Fatalf("webhook key 没被脱敏：%s", out)
+	}
+	if !strings.Contains(out, "qyapi.weixin.qq.com/cgi-bin/webhook/send") {
+		t.Fatalf("主机与路径要保留（Agent 靠它判断是哪家机器人）：%s", out)
+	}
+	if strings.Contains(out, `"`) {
+		t.Fatalf("URL 里的掩码不该带引号：%s", out)
+	}
+}
