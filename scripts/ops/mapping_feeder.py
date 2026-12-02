@@ -21,6 +21,8 @@
 """
 import argparse, json, os, random, subprocess, sys, time, urllib.request
 
+from roots import looks_like_suffix, registrable
+
 BASE = 'http://100.115.186.92:8082'
 SSH = ['ssh', '-o', 'ConnectTimeout=25', 'prod-tx-sh-app-01']
 LOCAL = False
@@ -215,6 +217,7 @@ def read_roots_file(path):
     if not path or not os.path.exists(path):
         return []
     out = []
+    seen = set()
     with open(path, 'r', encoding='utf-8', errors='ignore') as fh:
         for line in fh:
             v = line.strip().lower()
@@ -222,24 +225,44 @@ def read_roots_file(path):
                 continue
             if v in PUBLIC_SUFFIXES or v.startswith('www.'):
                 continue
-            out.append(v)
+            # `com.do` / `co.cr` 这种整行就是后缀本身：DNS 检查能挡掉，但会白占候选位与一次解析。
+            if looks_like_suffix(v):
+                continue
+            # 归并到可注册域：清单里同时出现 `x.com` 与 `a.x.com` 时不该算两个房源。
+            g = registrable(v)
+            if g and g not in seen:
+                seen.add(g)
+                out.append(g)
     return out
 
 
 def db_candidates(limit):
-    """库内根域补充房源：按条数倒序，命中已扫/泛解析占优的在调用方过滤。"""
+    """库内根域补充房源：按条数倒序，命中已扫/泛解析占优的在调用方过滤。
+
+    归并口径（2026-12-02）：rootDomain 字段里混着 3 段主机名 —— `qaa.priceline.com`、
+    `qab.priceline.com` 各自成行，会被当成两个「房源」分别派任务，而它们其实是同一个
+    可注册域 priceline.com 的子域。实测库内 8329 个 rootDomain 归并后只有 2192 个
+    可注册域（差 3.8 倍）。这里按可注册域合并条数后再排序，避免把子域当房源。
+    """
     js = ("db.subdomain.aggregate([{$match:{rootDomain:{$nin:[null,'']}}},"
           "{$group:{_id:'$rootDomain',n:{$sum:1},wc:{$sum:{$cond:[{$in:['wildcard',{$ifNull:['$tags',[]]}]},1,0]}}}},"
           "{$match:{n:{$gte:5}}},{$sort:{n:-1}},{$limit:%d}]).toArray()"
           ".forEach(r=>print('C|'+r._id+'|'+r.n+'|'+r.wc));" % max(limit * 4, 200))
-    out = []
+    merged = {}
     for line in mongo_eval(js).splitlines():
         s = line.strip()
         if not s.startswith('C|'):
             continue
         parts = s.split('|')
         if len(parts) == 4 and parts[2].isdigit() and parts[3].isdigit():
-            out.append((parts[1].strip().lower(), int(parts[2]), int(parts[3])))
+            key = registrable(parts[1])
+            if not key:
+                continue
+            n, wc = int(parts[2]), int(parts[3])
+            prev = merged.get(key, (0, 0))
+            merged[key] = (prev[0] + n, prev[1] + wc)
+    out = [(k, v[0], v[1]) for k, v in merged.items()]
+    out.sort(key=lambda t: -t[1])
     return out
 
 
