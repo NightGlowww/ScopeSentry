@@ -369,6 +369,15 @@ def main():
     # telenor.se 627 条 + nubank.com.br 239 条同时开跑，一小时零任务完成、资产增长停滞）。
     # 新根域通常只有几条到几十条子域，跑得快、产出密度高，应该优先。
     GIANT = 300
+    # 「已知子域 1~5 条」这一段是产出洼地（2026-12-02 按库存分档实测，1182 个完成任务）：
+    #   库存 0 条   → 202 个任务，均产出 89，零产出 29%
+    #   库存 1~5 条 → 236 个任务，均产出 6.5，零产出 81%，低产 64%   ← 洼地
+    #   库存 6~19   → 220 个任务，均产出 14，零产出 45%
+    #   库存 20~99  → 323 个任务，均产出 37，零产出 23%
+    #   库存 100+   → 221 个任务，均产出 60~159，零产出 11~28%
+    # 直觉上「库存 0」像空域，其实那是「新发现、还没铺开」的房源，产出最高；
+    # 卡在 1~5 条的多半是半死的域名，扫一遍只花槽位。
+    DEAD_BAND = (1, 5)
     giants = [(r, stats[r][0]) for r in ext_roots if r not in scanned and stats.get(r, (0, 0))[0] >= GIANT]
     skipped_low = 0
     picked = []
@@ -386,6 +395,9 @@ def main():
         if not args.include_low_yield and root in low_yield:
             print('skip low-yield root: %s (%s)' % (root, low_yield[root]))
             skipped_low += 1
+            continue
+        if DEAD_BAND[0] <= subs <= DEAD_BAND[1]:
+            print('skip dead-band root: %s (%d subs)' % (root, subs))
             continue
         if wc_pct >= 50:
             print('skip wildcard-by-tag root: %s (%d%%, %d subs)' % (root, wc_pct, subs))
@@ -417,6 +429,9 @@ def main():
             skipped_low += 1
             continue
         n, wc = stats.get(root, (0, 0))
+        if DEAD_BAND[0] <= n <= DEAD_BAND[1]:
+            print('skip dead-band root: %s (%d subs)' % (root, n))
+            continue
         if n >= GIANT:
             continue
         ips = ipstat.get(root, (0, 0))[0]
