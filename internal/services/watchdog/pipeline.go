@@ -129,10 +129,10 @@ func str(v interface{}) string {
 // 15 分钟留了一倍余量，同时又比「等到人发现」快得多。
 const StaleAfter = 15 * time.Minute
 
-// Start 每 30 分钟检查一次；用 PIPELINE_WATCHDOG=off 关闭。
+// Start 默认每 5 分钟检查一次（watchdogInterval 可配）；用 PIPELINE_WATCHDOG=off 关闭。
 func Start(ctx context.Context) {
 	go func() {
-		t := time.NewTicker(30 * time.Minute)
+		t := time.NewTicker(watchdogInterval())
 		defer t.Stop()
 		for {
 			_, _ = Check(ctx)
@@ -833,4 +833,60 @@ func checkIdleSlots(ctx context.Context) []string {
 		}
 	}
 	return out
+}
+
+// watchdogInterval 检查周期。
+//
+// 原来写死 30 分钟：`node_slots_idle` 要连续 3 次才报，等于故障发生 90 分钟后才有人知道，
+// 而节点少跑两个槽位每小时就是 6 个任务（2026-12-02 实测卡了 6 小时、少跑约 30 个任务）。
+// 一轮检查只有几次 Redis 读 + 几条 countDocuments，5 分钟一次不会成为负担；
+// 其余告警都带自己的时间窗口（2h / 6h / 15min），周期变密不会让它们变敏感。
+//
+// 取值顺序：Mongo config{name:"pipeline.watchdogIntervalMin"} > 环境变量 PIPELINE_WATCHDOG_MIN > 默认 5 分钟。
+var intervalCfg struct {
+	sync.Mutex
+	value    time.Duration
+	loadedAt time.Time
+}
+
+const defaultWatchdogInterval = 5 * time.Minute
+
+func watchdogInterval() time.Duration {
+	intervalCfg.Lock()
+	defer intervalCfg.Unlock()
+	if !intervalCfg.loadedAt.IsZero() && time.Since(intervalCfg.loadedAt) < 5*time.Minute {
+		return intervalCfg.value
+	}
+	intervalCfg.loadedAt = time.Now()
+	intervalCfg.value = defaultWatchdogInterval
+	if v := strings.TrimSpace(os.Getenv("PIPELINE_WATCHDOG_MIN")); v != "" {
+		intervalCfg.value = parseIntervalMin(v, defaultWatchdogInterval)
+	}
+	if mongodb.DB != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		var doc struct {
+			Value string `bson:"value"`
+		}
+		if err := mongodb.DB.Collection("config").FindOne(ctx, bson.M{"name": "pipeline.watchdogIntervalMin"}).Decode(&doc); err == nil {
+			intervalCfg.value = parseIntervalMin(doc.Value, intervalCfg.value)
+		}
+	}
+	return intervalCfg.value
+}
+
+// parseIntervalMin 解析「分钟」配置。下限 1 分钟：更密只会让 countDocuments 变成噪音，
+// 而告警本身都带窗口，缩到秒级没有意义。上限 60 分钟，避免误配成几十小时。
+func parseIntervalMin(raw string, def time.Duration) time.Duration {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n <= 0 {
+		return def
+	}
+	if n < 1 {
+		n = 1
+	}
+	if n > 60 {
+		n = 60
+	}
+	return time.Duration(n) * time.Minute
 }
