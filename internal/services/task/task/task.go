@@ -21,6 +21,7 @@ import (
 
 	"github.com/Autumn-27/ScopeSentry/internal/constants"
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
+	dbredis "github.com/Autumn-27/ScopeSentry/internal/database/redis"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
 	"github.com/Autumn-27/ScopeSentry/internal/repositories/task/task"
 	schedulerCore "github.com/Autumn-27/ScopeSentry/internal/scheduler"
@@ -31,6 +32,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/taskstats"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/eta"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/helper"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -1186,12 +1188,27 @@ func (s *service) SweepStaleTasks(ctx context.Context, staleAfter time.Duration)
 
 	now := time.Now()
 	swept := 0
+	// 节点声明的运行中任务（在线节点才有）——见下面 before 判定的注释。
+	hosts := map[string]string{}
+	if dbredis.Client != nil {
+		hosts = nodetasks.Hosts(ctx, dbredis.Client)
+	}
 	for _, task := range tasks {
 		id := task.ID.Hex()
 
-		// 「有人在跑」的唯一可靠信号是队列里有它；有进度 hash 不代表还活着
-		// （节点重启/发布打断后 hash 会留着，2026-11-20 实测停在 8%/50% 数小时）。
+		// 「有人可能还在跑」的信号有两个，缺一不可：
+		//  1. 还在某个节点的队列里（排队中）；
+		//  2. 被某个**在线**节点声明为运行中（runningTasks）。
+		//
+		// 2026-12-02 实测：节点 LPOP 取出任务后就不再在 NodeTask 列表里了，于是第 1 条对
+		// 「正在跑」的任务永远不成立；而进度键只在目标完成时刷新，长模块（nuclei/子域枚举
+		// 动辄 30~90 分钟）期间看起来毫无进展 —— 结果每轮巡检都把在跑的任务判成僵尸，
+		// 日志里 `stale->failed=5/6` 反复出现，任务被反复杀掉重投。
+		// 运行中声明是节点自己写的，比进度键更能代表「此刻有人在跑」。
 		if queued, err := s.taskRepo.HasQueuedTask(ctx, id); err == nil && queued {
+			continue
+		}
+		if _, running := hosts[id]; running {
 			continue
 		}
 
