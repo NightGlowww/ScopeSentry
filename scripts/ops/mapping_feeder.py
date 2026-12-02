@@ -236,6 +236,34 @@ def read_roots_file(path):
     return out
 
 
+# ---- 服务端候选（2026-12-02）----
+#
+# 以前候选来自 roots.txt + 库内聚合，而库内聚合的归并是 Python 启发式（取最后两段 +
+# 28 个多段后缀），与 PSL 不一致：`x.com.ro` / `y.com.ro` 会塌成假根域 `com.ro`。
+# 同一个「还有多少没扫」，界面报 2047、feeder 能挑的却是另一批。
+#
+# 现在优先问服务端（POST /api/system/mapping-candidates，PSL 口径），失败再退回本地清单。
+def server_candidates(limit):
+    """返回 [(root, subs, wildcardPct)]；拿不到就返回空列表（不因此停摆）。"""
+    try:
+        token = login()
+        body = json.dumps({'limit': max(limit, 20)}).encode()
+        req = urllib.request.Request(BASE + '/api/system/mapping-candidates', data=body, method='POST',
+                                     headers={'Content-Type': 'application/json',
+                                              'Authorization': 'Bearer ' + token})
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            data = json.load(resp).get('data') or {}
+        out = []
+        for it in data.get('items') or []:
+            root = str(it.get('root') or '').strip().lower()
+            if root:
+                out.append((root, int(it.get('subdomains') or 0), int(it.get('wildcardPct') or 0)))
+        return out
+    except Exception as exc:  # 服务端不可用不该让补测绘停摆
+        print('server candidates unavailable: %s' % exc)
+        return []
+
+
 def db_candidates(limit):
     """库内根域补充房源：按条数倒序，命中已扫/泛解析占优的在调用方过滤。
 
@@ -344,7 +372,44 @@ def main():
     giants = [(r, stats[r][0]) for r in ext_roots if r not in scanned and stats.get(r, (0, 0))[0] >= GIANT]
     skipped_low = 0
     picked = []
+    # 先吃服务端给的候选（PSL 口径）：它按「库里已知子域条数」倒序，
+    # 且带 wildcard 比例 —— 100% 那种是泛解析，扫一遍只会灌进海量随机子域。
+    # 服务端按「已知子域条数」倒序，前几名动辄上万条 —— 那是小时级的大活，该进慢车道，
+    # 不能占满这一轮的并发槽位。所以这里要一个更大的池子（limit*40），小根域先挑，
+    # 大根域收进 giants 交给后面的余量判断。
+    server_giants = []
+    for root, subs, wc_pct in server_candidates(max(args.limit * 40, 200)):
+        if len(picked) >= args.limit:
+            break
+        if root in scanned or any(p[0] == root for p in picked):
+            continue
+        if not args.include_low_yield and root in low_yield:
+            print('skip low-yield root: %s (%s)' % (root, low_yield[root]))
+            skipped_low += 1
+            continue
+        if wc_pct >= 50:
+            print('skip wildcard-by-tag root: %s (%d%%, %d subs)' % (root, wc_pct, subs))
+            continue
+        if subs >= GIANT:
+            server_giants.append((root, subs))
+            continue
+        if not apex_alive(root):
+            print('skip dead root:', root)
+            continue
+        if is_wildcard(root):
+            print('skip wildcard root:', root)
+            continue
+        picked.append((root, subs))
+
+    # 服务端候选里的大根域也进慢车道（roots.txt 里没有的新房源）
+    for root, subs in server_giants:
+        if root not in scanned and all(g[0] != root for g in giants):
+            giants.append((root, subs))
     for root in ext_roots:
+        # 服务端候选可能已经把名额用完了：这里先判断，不然后面 append 完再 break 会多放一个
+        # （2026-12-02 实测 limit=3 却建了 4 个任务）。
+        if len(picked) >= args.limit:
+            break
         if root in scanned:
             continue
         if not args.include_low_yield and root in low_yield:
