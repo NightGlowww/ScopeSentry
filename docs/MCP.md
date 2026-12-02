@@ -915,41 +915,28 @@ i18n          · common.loadFailed = 加载失败，请点击重试 / Failed to 
 ```
 ip 2600:140b:6c00:7e::17c7:3857        ipRowSpan=29  实际 12 行
 
-## 配置面对 Agent 开放：`get_config` / `save_config`（2026-12-02）
 
-MCP 到这一轮为止的工具面是 125 个，配置段却只有 `get_config_check`：它能自检「配置有没有接到
-消费者上」，但改不了任何配置。Agent 想调时区、关一个去重开关、换 subfinder 的 key，只能停下来
-让人上网页点一下——「让 Agent 把运行环境修好」这条链断在这个点上。
+## 任务列表筛选接齐：status / node / sort（2026-12-02）
 
-两个新工具直接复用 `services/configuration` 的同一份实现，与 `/api/configuration/*` 共用 upsert、
-`RefreshConfig`（节点刷新）与去重定时任务重建，不存在「网页改了生效、MCP 改了不生效」的二等入口。
+`task.ListOptions` 早就有 Status / Node / Sort，REST 与界面的状态筛选也一直在用，**只有 MCP 的
+`list_tasks` 没接**。后果很具体：「现在有几条在排队」——队列排障的第一句话——Agent 只能拉全量
+自己在客户端数，而网页上是点一下的事。
 
-| section | 读接口 | 语义 |
-|---|---|---|
-| `subfinder` | `GET /configuration/subfinder/data` | 整段 YAML 文本，provider 一行一个 key |
-| `rad` | `GET /configuration/rad/data` | 整段文本 |
-| `system` | `GET /configuration/system/data` | 键值（timezone、ModulesConfig…），节点按它决定并发 |
-| `deduplication` | `GET /configuration/deduplication/config` | 去重开关 + hour + flag |
-| `notification` | `GET /configuration/notification/config/data` | 通知总配置（通道列表是另一件事） |
+现在的口径：
 
-三条设计约束：
+- `status`：`pending` / `running` / `paused` / `finished` / `failed`，也接受 `0`-`4` 与 `all`/`-1`。
+  拼错或越界直接报错并列出可用取值，**不静默当成「全部」**——后者会让「查失败任务」返回全量，
+  调用方得出「一条失败都没有」的结论。
+- `node`：按扫描节点名过滤（`node` 是数组字段，等值匹配表示「包含」）。
+- `sort`：`字段:asc|desc`。白名单由 `task.AllowedSortFields()` 导出，只有一份；MCP 在调用前校验，
+  非法字段报错而不是悄悄退回 `creatTime` 倒序——退默认顺序对 Agent 是误导，「最近失败的任务都在
+  后面」这种结论会建立在一个没生效的排序上。
 
-1. **默认脱敏。** `subfinder` 整段按密钥处理（它就是 provider→key 的映射，非空即密钥）；
-   其余段落只脱敏名字带 key/token/secret/password 的键。掩码保留长度（`"***36 chars***"`），
-   Agent 能看出「这个源填过了」，但拿不到内容。要看原文必须显式 `reveal=true`——
-   密钥进对话上下文应该是一次有意的动作，不是默认行为。
-2. **`save_config` 按顶层键合并，不整份替换。** `system` 段里有 `ModulesConfig`（节点并发与插件
-   开关），一次只想改 timezone 的提交如果整份替换，就会把这个空值推给所有扫描节点。
-   实现上先读现值再合并，最后把合并后的完整一份交给 `SaveSystemData`。
-3. **写操作必须 `confirm=true`。** 保存即生效、会通知全部节点刷新，缺 confirm 直接拒
-   （`拒绝执行: confirm is required`），这是唯一「什么都没发生」的确定性信号。
+门禁 `task_filter`（`scripts/ci/task_filter_parity.py`）：解析 `ListOptions` 的字段，要求 REST handler
+出现 `req.<字段>`、MCP 出现 `input.<字段>`，缺哪一侧就指出哪一侧。这条门禁守的是「后端支持、某个
+入口忘了接」这类漂移——它不报错、不被任何现有门禁发现，typecheck 只管类型，接口覆盖只管
+「有没有人调」，没人管「参数接全了没有」。
 
-`deduplication` 的 `runNow` 不接受：那会立刻触发一次全量去重，属于重活，走 REST。
-
-返回 `{ section, changedKeys, readback }`。`readback` 是脱敏后的回读，用来确认真的写进去了；
-`changedKeys` 为空表示这次提交与库里一模一样（幂等写入，不是失败）。这条口径由单测
-`TestDiffConfigKeysIgnoresNumericTypeDifference` 钉住：Mongo 读回来是 int32、请求里是 float64，
-直接 `DeepEqual` 会把每个数字键都报成 changed，于是「改了没生效」这个判断彻底失效。
-
-scope：`get_config` → `config:read`，`save_config` → `config:write`。独立成家族而不是并进
-`system:read` / `node:write`：给自动化开「节点写」不该顺带获得「改全局扫描配置」的能力。
+线上实测（2026-12-02）：`pending 6 / running 6 / paused 14 / finished 1140 / failed 53`，每一行
+返回的 `status` 都与筛选值一致；REST `status=0` 的 `total` 与 MCP `pending` 完全相等；
+`sort=endTime:desc` 与 `:asc` 的首条确实不同（13:56:11 vs 11-16 18:16:13）；三条拒绝分支全部报错。
