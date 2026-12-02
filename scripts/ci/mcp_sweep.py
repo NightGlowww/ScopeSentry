@@ -211,6 +211,10 @@ def main():
         ('list_github_tasks', {'pageIndex': 1, 'pageSize': 2}),
         ('list_vulnerability_quarantine', {'pageIndex': 1, 'pageSize': 2}),
         ('get_config_check', {}),
+        # 结果集删除的契约是 {ok:false, deleted:0, missing:[id]}，不存在的 id 不算错误
+        # （见 MCP_CLOSURE 的登记）。所以它放在「期望成功」这一侧验契约，而不是 GUARD：
+        # 用 isError 校验一个「按设计不报错」的工具，只会逼着实现去假报错。
+        ('delete_result_set', {'id': NOPE, 'confirm': True}),
         ('get_quality_report', {}),
         # 配置读写（2026-12-02）：默认脱敏读，Agent 能看出「哪段配了什么、哪些还没填」
         ('get_config', {'section': 'system'}),
