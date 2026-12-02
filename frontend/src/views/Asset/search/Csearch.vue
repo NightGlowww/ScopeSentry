@@ -412,6 +412,8 @@ watch(
   (newTags) => {
     if (newTags) {
       localDynamicTags.value = [...newTags]
+      // 父组件已经清空时不要再把 ?task= 补回来：清空是用户的明确意图
+      if (newTags.length === 0) task = ''
       if (task !== undefined && task !== '') {
         localDynamicTags.value.push(`task=${task}`)
       }
@@ -480,6 +482,10 @@ function clearEverything() {
   if (Array.isArray(props.dynamicTags)) {
     ;(props.dynamicTags as string[]).splice(0)
   }
+  // URL 带进来的 ?task= 是另一个来源，必须一起清掉：
+  // 上面的 splice 会触发 dynamicTags 的 watch，watch 里看到 task 还在就又把标签推回去，
+  // 于是「清空之后条数变了、标签却还在」（2026-12-02 实测）。
+  task = ''
   taskValue.value = []
   projectValue.value = []
   localDynamicTags.value = []
