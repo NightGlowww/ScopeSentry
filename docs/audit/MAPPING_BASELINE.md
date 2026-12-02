@@ -118,3 +118,20 @@
 
 任何「今天吞吐是多少」的结论，在 2026-12-02 22:45 之前都不成立 —— 那些数字量的是故障，不是产能。
 下一次基线要取在**连续两小时 `RUN` 与 `runningTasks` 一致**的窗口里。
+
+## 会话收尾状态（2026-12-02 23:3x）
+
+```
+redis runningTasks = 6      mongo RUN = 6        ← 首次在满槽位下一致
+queue PEND = 8              ALL(完成) = 1239     FAIL = 70
+节点 watchdog-242 Up 11m  healthy  restarts=0  loop watchdog 触发 0 次
+门禁 VERIFY_ALL=PASS        VERIFY_PROD=PASS      INTEGRATION=PASS 597 用例
+```
+
+`RUN` 与 `runningTasks` 一致是这一整天的目标状态：在这之前它们长期是 5 vs 1、4 vs 2、6 vs 2 这种形状，
+而每一种偏差都对应一个真实缺陷（队列里消失、幽灵 id、终态后仍在跑）。
+
+收尾时仍未解决的两条，原样留在这里：
+
+1. 节点重启后从本地 pebbledb 恢复任务时，不校验该任务在服务端是否已终态 —— 会白跑；
+2. 循环仍会缓慢退化，靠 180 分钟循环看门狗兜底（代价是一次约 15 分钟冷启动）。
