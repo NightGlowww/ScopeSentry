@@ -63,6 +63,9 @@ const props = defineProps<{
   activeSegment?: 'tableSegment' | 'cardSegment' // 可选属性
   setActiveSegment?: (segment: 'tableSegment' | 'cardSegment', flag: boolean) => void // 可选方法
   getFilter: () => { [key: string]: any }
+  // 清空筛选交给父组件：只有父组件知道它有哪些状态要一起清（filter、dynamicTags、
+  // sessionStorage 的 key、分页）。子组件自己清只会清一半，用户看到「标签没了、条数没变」。
+  onClearFilters?: () => void
   iconData?: { value: string; number: number; icon_hash: string }[]
   // 资产页专用：打开「标签颜色」设置（issue #217）
   openTagColorSetting?: () => void
@@ -471,6 +474,16 @@ const hasAnyFilter = computed(
     (projectValue.value as string[]).length > 0
 )
 function clearEverything() {
+  if (props.onClearFilters) {
+    // 父组件包办：filter / dynamicTags / sessionStorage / 分页 / 取数一次清干净
+    localDynamicTags.value = []
+    taskValue.value = []
+    projectValue.value = []
+    searchParams.value = ''
+    task = ''
+    props.onClearFilters()
+    return
+  }
   // 「清空」必须真的把父组件的 filter 清掉。以前走的是 handleClose('close')，
   // 父组件按 key='close' 去删，什么也删不到 —— 标签没了、数据却还是筛过的
   // （2026-12-02 反馈：点清空之后还是「共 4 条结果」）。

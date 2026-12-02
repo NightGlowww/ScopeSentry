@@ -1027,6 +1027,22 @@ const getStatusColor = (statusValue: any) => statusColor(statusValue)
 const getFilter = () => {
   return filter
 }
+// 清空筛选的唯一出口：父组件自己知道它有哪些状态（filter、dynamicTags、sessionStorage 的 key、分页），
+// 让子组件替它清只会清一半。以前 Csearch 里点「清空」走的是 handleClose('close')，父组件按
+// key='close' 去删，什么也删不到 —— 标签没了、数据却还是筛过的（2026-12-02 反馈）。
+const clearAllFilters = () => {
+  Object.keys(filter).forEach((k) => delete (filter as any)[k])
+  dynamicTags.value = []
+  try {
+    sessionStorage.removeItem(FILTER_KEY)
+    sessionStorage.removeItem(SEARCH_KEY)
+  } catch {
+    // 忽略
+  }
+  searchParams.value = ''
+  currentPage.value = 1
+  getList()
+}
 const selectedIcons = ref<{ value: string; number: number; icon_hash: string }[]>([])
 
 const toggleSelectIcon = (iconItem: { value: string; number: number; icon_hash: string }) => {
@@ -1070,6 +1086,7 @@ const confirmSelectedIcons = () => {
     :activeSegment="activeSegment"
     :setActiveSegment="setActiveSegment"
     :getFilter="getFilter"
+    :onClearFilters="clearAllFilters"
     :iconData="AssetstatisticsData.Icon"
     :openTagColorSetting="openTagColorSetting"
     :openAddAsset="openAddAsset"
