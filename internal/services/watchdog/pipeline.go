@@ -806,6 +806,7 @@ func checkIdleSlots(ctx context.Context) []string {
 			names[rest] = struct{}{}
 		}
 	}
+	peaks := peakRunningLastHour(ctx)
 	idleStreakMu.Lock()
 	defer idleStreakMu.Unlock()
 	out := make([]string, 0, 2)
@@ -819,8 +820,14 @@ func checkIdleSlots(ctx context.Context) []string {
 			delete(idleStreak, name)
 			continue
 		}
-		maxTasks, _ := strconv.Atoi(strings.TrimSpace(values["maxTaskNum"]))
-		if maxTasks <= 0 {
+		// 基线优先用「这台节点自己近一小时的并发峰值」：节点上报的 maxTaskNum 是模块池并发
+		// （实测 10），并不是取任务循环数（MAX_TASKS=6），拿它当分母会频繁误报
+		// （2026-12-02 部署后立刻报出「并发 6/10」而 6 其实已经是满的）。
+		baseline := peaks[name]
+		if baseline <= 0 {
+			baseline, _ = strconv.Atoi(strings.TrimSpace(values["maxTaskNum"]))
+		}
+		if baseline <= 0 {
 			continue
 		}
 		queueLen := 0
@@ -828,8 +835,9 @@ func checkIdleSlots(ctx context.Context) []string {
 			queueLen = int(n)
 		}
 		running := len(nodetasks.IDsOf(ctx, redis.Client, name))
-		if slotIdleAlert(name, queueLen, running, maxTasks, idleStreak) {
-			out = append(out, fmt.Sprintf("%s 并发 %d/%d，队列 %d 条", name, running, maxTasks, queueLen))
+		if slotIdleAlert(name, queueLen, running, baseline, idleStreak) {
+			out = append(out, fmt.Sprintf("%s 并发 %d/%d（自身近一小时峰值），队列 %d 条",
+				name, running, baseline, queueLen))
 		}
 	}
 	return out
@@ -889,4 +897,34 @@ func parseIntervalMin(raw string, def time.Duration) time.Duration {
 		n = 60
 	}
 	return time.Duration(n) * time.Minute
+}
+
+// peakRunningLastHour 每个节点最近一小时的并发任务峰值。
+//
+// 用「自己的峰值」而不是节点上报的上限：`maxTaskNum` 报的是模块池并发（实测 10），
+// 取任务循环数（MAX_TASKS=6）根本不在这里。分母错了，告警就会在 6/6 满负荷时也亮着——
+// 一个恒亮的告警等于没有告警。峰值来自 node_mem_samples（节点列表读取时惰性采样，4 分钟一条）。
+func peakRunningLastHour(ctx context.Context) map[string]int {
+	out := map[string]int{}
+	if mongodb.DB == nil {
+		return out
+	}
+	cur, err := mongodb.DB.Collection("node_mem_samples").Aggregate(ctx, []bson.M{
+		{"$match": bson.M{"at": bson.M{"$gte": time.Now().Add(-time.Hour)}}},
+		{"$group": bson.M{"_id": "$node", "peak": bson.M{"$max": "$running"}}},
+	})
+	if err != nil {
+		return out
+	}
+	defer cur.Close(ctx)
+	for cur.Next(ctx) {
+		var row struct {
+			Node string  `bson:"_id"`
+			Peak float64 `bson:"peak"`
+		}
+		if cur.Decode(&row) == nil && row.Node != "" {
+			out[row.Node] = int(row.Peak)
+		}
+	}
+	return out
 }

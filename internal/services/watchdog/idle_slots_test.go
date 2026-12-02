@@ -47,3 +47,31 @@ func TestSlotIdleAlertIgnoresEmptyQueueAndUnknownCap(t *testing.T) {
 		}
 	}
 }
+
+// 分母必须来自节点自己的峰值：上报的 maxTaskNum 是模块池并发（实测 10），
+// 而取任务循环只有 6 —— 用错分母会在满负荷时也亮告警，恒亮的告警等于没有告警。
+func TestSlotIdleAlertUsesSelfPeak(t *testing.T) {
+	streak := map[string]int{}
+	// 节点近一小时峰值为 6：跑 6 个是满的，跑 5 个允许（切换瞬间），跑 4 个才判异常
+	if slotIdleAlert("n", 9, 6, 6, streak) {
+		t.Fatalf("6/6 满负荷不该告警")
+	}
+	if slotIdleAlert("n", 9, 5, 6, streak) {
+		t.Fatalf("差 1 个槽位不该告警")
+	}
+	for i := 0; i < 3; i++ {
+		slotIdleAlert("n", 9, 4, 6, streak)
+	}
+	if !slotIdleAlert("n", 9, 4, 6, streak) {
+		t.Fatalf("连续 3 次 4/6 必须告警")
+	}
+	// 同一个函数配上被高报的分母（10）时，6 个也会被判成空闲 —— 这正是要避免的误报形态，
+	// 说明调用方必须传「自身峰值」而不是 maxTaskNum。
+	streak2 := map[string]int{}
+	for i := 0; i < 3; i++ {
+		slotIdleAlert("n", 9, 6, 10, streak2)
+	}
+	if !slotIdleAlert("n", 9, 6, 10, streak2) {
+		t.Fatalf("分母 10 时 6 个应被判空闲（反证：不能拿 maxTaskNum 当分母）")
+	}
+}
