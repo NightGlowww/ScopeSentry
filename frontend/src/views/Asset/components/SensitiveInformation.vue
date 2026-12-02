@@ -717,7 +717,7 @@ const drawerAggregationData = computed<SensitiveAggregation[]>(() => {
         </ElCol>
       </div>
     </div>
-    <ElCol ::span="22">
+    <ElCol :span="22">
       <ElCard>
         <ElPagination
           v-if="total > 0"

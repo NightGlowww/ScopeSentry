@@ -1,7 +1,0 @@
-import{u as e,h as a,_ as o}from"./index-MpkDKA-x.js";import{M as i,q as t,aS as r,aC as s,bC as d,ay as n,aK as l,u}from"./vendor-DoULG1HN.js";import"./vendor-vue-CaZaYaqc.js";import"./vendor-element-CusiKf-w.js";const c=o(i({__name:"MonacoDiffEditor",props:{original:{},modified:{}},setup(o){const i=o,c=e(),m=t(()=>c.getIsDark),f=r(null);let p=null,v=null;const _=()=>m.value?"vs-dark":"vs";return s(async()=>{const e=await(async()=>(p||(p=await a(()=>import("./editor.main-CRtZi9lL.js").then(e=>e.e),__vite__mapDeps([0,1,2,3,4,5,6,7,8]))),p))();f.value&&(v=e.editor.createDiffEditor(f.value,{theme:_(),originalEditable:!0,automaticLayout:!0}),v.setModel({original:e.editor.createModel(i.original,"javascript"),modified:e.editor.createModel(i.modified,"javascript")}))}),d(m,()=>{null==p||p.editor.setTheme(_())}),n(()=>{null==v||v.dispose(),v=null}),(e,a)=>(l(),u("div",{ref_key:"editorContainer",ref:f,class:"monaco-diff-editor"},null,512))}}),[["__scopeId","data-v-0f2a3eed"]]);export{c as default};
-function __vite__mapDeps(indexes) {
-  if (!__vite__mapDeps.viteFileDeps) {
-    __vite__mapDeps.viteFileDeps = ["assets/editor.main-CRtZi9lL.js","assets/index-MpkDKA-x.js","assets/vendor-DoULG1HN.js","assets/vendor-U7snkwmU.css","assets/vendor-vue-CaZaYaqc.js","assets/vendor-element-CusiKf-w.js","assets/vendor-element-DhRGyTGu.css","assets/index-UjoFUVae.css","assets/editor-CBjyOcMR.css"]
-  }
-  return indexes.map((i) => __vite__mapDeps.viteFileDeps[i])
-}

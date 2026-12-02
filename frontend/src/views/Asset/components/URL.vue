@@ -525,7 +525,7 @@ const getFilter = () => {
         />
       </ElCard>
     </ElCol>
-    <ElCol ::span="24">
+    <ElCol :span="24">
       <ElCard>
         <ElPagination
           v-if="total > 0"

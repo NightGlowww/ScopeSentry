@@ -96,6 +96,9 @@ gate task_projection python3 scripts/ci/task_projection_fields.py
 gate vuln_fields   python3 scripts/ci/vuln_field_exposure.py
 gate export_spec   python3 scripts/ci/export_spec_fields.py
 gate style_syntax  python3 scripts/ci/style_syntax.py
+# 模板层：`::span` 这种双冒号属性 Vue 当普通属性收下，绑定的 prop 永远不生效；
+# views 下的 ElPagination 没空态门时 0 条数据也画「共 0 条」（2026-12-02 全站 14 处 + 3 处）
+gate vue_template  python3 scripts/ci/vue_template_guard.py
 # 文档里的工具数必须等于代码：文档说谎会让 Agent 漏掉一半能力（110 vs 49 的实测）
 gate docs_count    python3 scripts/ci/docs_tool_count.py
 # 产出报告字段契约：UI / MCP / 运维脚本都在读它，字段被删或改名必须失败

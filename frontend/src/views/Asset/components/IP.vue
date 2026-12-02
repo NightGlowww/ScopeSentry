@@ -388,7 +388,7 @@ const spanMethod = (param: {
         />
       </ElCard>
     </ElCol>
-    <ElCol ::span="24">
+    <ElCol :span="24">
       <ElCard>
         <!-- 每页 IP 数上限 50 与服务端 maxIPPageSize 同源：单 IP 最多展开 200 行，放开到 1000 IP 会让一页有 20 万行。
            这一页分页数的是「IP」，不是表格行：一个 IP 的多端口/多服务会合并成多行，
