@@ -22,6 +22,10 @@ import (
 type Candidate struct {
 	Root       string `json:"root"`
 	Subdomains int    `json:"subdomains"`
+	// WildcardPct 库里这批子域带 wildcard 标签的比例（0-100）。
+	// 高比例基本等于泛解析：扫一遍只会灌进海量随机子域，产出密度极低。
+	// 消费方（feeder）据此跳过，不必再做一次 DNS 探测。
+	WildcardPct int `json:"wildcardPct"`
 }
 
 // Candidates 返回未测绘的可注册域清单（按已知子域条数倒序），limit <= 0 时默认 50、上限 500。
@@ -37,16 +41,25 @@ func Candidates(ctx context.Context, limit int) ([]Candidate, error) {
 
 	cursor, err := sub.Aggregate(ctx, []bson.M{
 		{"$match": bson.M{"rootDomain": bson.M{"$nin": []interface{}{nil, ""}}}},
-		{"$group": bson.M{"_id": "$rootDomain", "n": bson.M{"$sum": 1}}},
+		{"$group": bson.M{
+			"_id": "$rootDomain",
+			"n":   bson.M{"$sum": 1},
+			"wc": bson.M{"$sum": bson.M{"$cond": []interface{}{
+				bson.M{"$in": []interface{}{"wildcard", bson.M{"$ifNull": []interface{}{"$tags", []interface{}{}}}}},
+				1, 0,
+			}}},
+		}},
 	})
 	if err != nil {
 		return nil, err
 	}
 	defer cursor.Close(ctx)
 	counts := map[string]int{}
+	wildcards := map[string]int{}
 	var rows []struct {
 		ID string `bson:"_id"`
 		N  int    `bson:"n"`
+		Wc int    `bson:"wc"`
 	}
 	if err := cursor.All(ctx, &rows); err != nil {
 		return nil, err
@@ -57,6 +70,7 @@ func Candidates(ctx context.Context, limit int) ([]Candidate, error) {
 			continue
 		}
 		counts[root] += r.N // 同一个可注册域下的多个 rootDomain 值合并计数
+		wildcards[root] += r.Wc
 	}
 
 	targets, err := task.Distinct(ctx, "target", bson.M{"target": bson.M{"$nin": []interface{}{nil, ""}}})
@@ -70,7 +84,11 @@ func Candidates(ctx context.Context, limit int) ([]Candidate, error) {
 		if _, ok := scanned[root]; ok {
 			continue
 		}
-		out = append(out, Candidate{Root: root, Subdomains: n})
+		pct := 0
+		if n > 0 {
+			pct = wildcards[root] * 100 / n
+		}
+		out = append(out, Candidate{Root: root, Subdomains: n, WildcardPct: pct})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Subdomains != out[j].Subdomains {
