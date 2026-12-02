@@ -1,12 +1,22 @@
 <script setup lang="tsx">
 import { computed, reactive, ref } from 'vue'
-import { ElAlert, ElButton, ElCol, ElInput, ElMessage, ElMessageBox, ElRow } from 'element-plus'
+import {
+  ElAlert,
+  ElButton,
+  ElCol,
+  ElInput,
+  ElMessage,
+  ElMessageBox,
+  ElRow,
+  ElTooltip
+} from 'element-plus'
 import { ContentWrap } from '@/components/ContentWrap'
 import { Table, TableColumn } from '@/components/Table'
 import { useTable } from '@/hooks/web/useTable'
 import { useI18n } from '@/hooks/web/useI18n'
 import { useIcon } from '@/hooks/web/useIcon'
 import { deleteNpocServiceApi, getNpocServiceListApi } from '@/api/npocService'
+import { batchExportCsvApi } from '@/api/export'
 import type { NpocServiceRow } from '@/api/npocService/types'
 import { clampPageSize, normalizeKeyword, normalizeScheme, portText } from '@/utils/assetList'
 import { timeText } from '@/utils/timeText'
@@ -108,6 +118,31 @@ const handleReset = () => {
   keyword.value = ''
   schemeInput.value = ''
   handleSearch()
+}
+
+// 导出走服务端流式 CSV（/api/export/batch）。注意它只认 project/taskName/时间窗口，
+// 不认这个页面的关键字筛选 —— 按钮提示里说清楚，免得用户以为导的是筛出来的那些。
+const exporting = ref(false)
+const handleExport = async () => {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    // batchExportCsvApi 已经把 response.data 取出来了，这里拿到的就是 Blob 本体
+    const blob = await batchExportCsvApi({ type: 'npoc_service' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'npoc_service-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '') + '.csv'
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    ElMessage.success(t('common.success'))
+  } catch {
+    ElMessage.error(t('common.failed'))
+  } finally {
+    exporting.value = false
+  }
 }
 
 const selectedRows = ref<NpocServiceRow[]>([])
@@ -212,6 +247,11 @@ const handleDelete = async () => {
       <span v-if="selectedIds.length" class="selected-hint">
         {{ t('npocService.selectedCount', { count: selectedIds.length }) }}
       </span>
+      <ElTooltip :content="t('npocService.exportHint')" placement="top">
+        <ElButton :loading="exporting" @click="handleExport">
+          {{ t('npocService.exportCsv') }}
+        </ElButton>
+      </ElTooltip>
     </div>
     <Table
       :empty-text="listEmptyText"

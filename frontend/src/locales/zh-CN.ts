@@ -679,6 +679,8 @@ export default {
     empty: '暂无文件泄露记录'
   },
   npocService: {
+    exportCsv: '导出 CSV',
+    exportHint: '导出全部服务维度记录（不受当前关键字筛选影响）',
     noSourceHint:
       '数据来自扫描节点的协议级确认：PortFingerprint 阶段由 fingerprintx 发出协议握手，收到正确响应才落一条记录（不按端口号猜服务）。列表为空时，确认对应节点已升级到含该写入方的镜像。',
     scheme: '协议',

@@ -689,6 +689,8 @@ export default {
     empty: '파일 유출 기록이 없습니다'
   },
   npocService: {
+    exportCsv: 'CSV 내보내기',
+    exportHint: '키워드 필터와 무관하게 전체 서비스 레코드를 내보냅니다',
     noSourceHint:
       '스캔 노드가 프로토콜 수준에서 확인한 결과입니다. PortFingerprint 단계에서 fingerprintx가 핸드셰이크를 보내고 정상 응답이 있어야만 기록합니다(포트 번호로 서비스를 추측하지 않음). 목록이 비어 있다면 해당 노드가 이 기록 기능이 포함된 이미지로 업그레이드되었는지 확인하세요.',
     scheme: '스킴',

@@ -690,6 +690,8 @@ export default {
     empty: 'No file leak records yet'
   },
   npocService: {
+    exportCsv: 'Export CSV',
+    exportHint: 'Exports every service-dimension record, ignoring the keyword filter',
     noSourceHint:
       'Rows are protocol-confirmed by the scanner: during PortFingerprint, fingerprintx sends a protocol handshake and only records a row on a valid response (services are never guessed from port numbers). If the list is empty, check that the node runs an image that includes this writer.',
     scheme: 'Scheme',
