@@ -436,6 +436,17 @@ func (s *service) DeleteTasks(ctx *gin.Context, ids []string, delA bool) error {
 
 		// 清理 Redis 缓存
 		_ = s.taskRepo.ClearTaskCache(ctx, id)
+
+		// 还要把 id 从各节点的「运行中」集合里摘掉。
+		// 2026-12-02 实测：节点上 5 个槽位有 4 个挂的是「已从库里删掉的任务」——
+		// 那条循环在等一个永远不会完成的活，槽位就这么白占着，而界面上完全看不出来。
+		if dbredis.Client != nil {
+			if keys, kerr := dbredis.Client.Keys(ctx, "node:*:runningTasks").Result(); kerr == nil {
+				for _, k := range keys {
+					_ = dbredis.Client.SRem(ctx, k, id).Err()
+				}
+			}
+		}
 	}
 
 	// 删除 ScheduledTasks 集合中的配置（顺带清掉该任务的计划任务）
