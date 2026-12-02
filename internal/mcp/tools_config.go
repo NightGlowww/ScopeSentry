@@ -88,6 +88,11 @@ func maskValue(section, text string) string {
 	return strings.Join(lines, "\n")
 }
 
+// maskBare 与 maskOf 同义，但不带引号：JSON/URL 值本身就是字符串，再套引号是双重转义。
+func maskBare(v string) string {
+	return strings.Trim(maskOf(v), `"`)
+}
+
 // maskJSONSecrets 递归脱敏一段 JSON：键名像密钥的值换成掩码，其余原样。
 // 解析不了就返回 ok=false，交给行式解析处理（subfinder/rad 是 YAML 而不是 JSON）。
 func maskJSONSecrets(text string) (string, bool) {
@@ -112,7 +117,9 @@ func maskJSONNode(v any) any {
 		out := make(map[string]any, len(t))
 		for k, item := range t {
 			if s, ok := item.(string); ok && s != "" && secretKeyRE.MatchString(k) {
-				out[k] = maskOf(s)
+				// JSON 值是字符串，掩码不能再套一层引号：
+				// maskOf 返回的是带引号的字面量（给 YAML 行用的），放进 JSON 会被转义成 \"***3 chars***\"
+				out[k] = maskBare(s)
 				continue
 			}
 			out[k] = maskJSONNode(item)

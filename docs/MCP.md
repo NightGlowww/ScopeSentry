@@ -916,27 +916,41 @@ i18n          · common.loadFailed = 加载失败，请点击重试 / Failed to 
 ip 2600:140b:6c00:7e::17c7:3857        ipRowSpan=29  实际 12 行
 
 
-## 任务列表筛选接齐：status / node / sort（2026-12-02）
 
-`task.ListOptions` 早就有 Status / Node / Sort，REST 与界面的状态筛选也一直在用，**只有 MCP 的
-`list_tasks` 没接**。后果很具体：「现在有几条在排队」——队列排障的第一句话——Agent 只能拉全量
-自己在客户端数，而网页上是点一下的事。
+## 通知通道对 Agent 开放：`list_notifications` / `save_notification` / `delete_notifications`（2026-12-02）
 
-现在的口径：
+配置段接上 `get_config` / `save_config` 之后，覆盖的只是「通知总配置」（开关与模板）。真正的通道
+列表 —— webhook / 邮件 / 机器人 —— 在 `/api/configuration/notification/{data,add,update,delete}` 上，
+MCP 一个入口都没有。于是「扫完给我发个通知」这件事，Agent 只能停下让人上网页点。
 
-- `status`：`pending` / `running` / `paused` / `finished` / `failed`，也接受 `0`-`4` 与 `all`/`-1`。
-  拼错或越界直接报错并列出可用取值，**不静默当成「全部」**——后者会让「查失败任务」返回全量，
-  调用方得出「一条失败都没有」的结论。
-- `node`：按扫描节点名过滤（`node` 是数组字段，等值匹配表示「包含」）。
-- `sort`：`字段:asc|desc`。白名单由 `task.AllowedSortFields()` 导出，只有一份；MCP 在调用前校验，
-  非法字段报错而不是悄悄退回 `creatTime` 倒序——退默认顺序对 Agent 是误导，「最近失败的任务都在
-  后面」这种结论会建立在一个没生效的排序上。
+三个工具都复用 `services/configuration` 的既有实现（与 REST 共用 upsert、`RefreshConfig`、
+内存通知清单重载）：
 
-门禁 `task_filter`（`scripts/ci/task_filter_parity.py`）：解析 `ListOptions` 的字段，要求 REST handler
-出现 `req.<字段>`、MCP 出现 `input.<字段>`，缺哪一侧就指出哪一侧。这条门禁守的是「后端支持、某个
-入口忘了接」这类漂移——它不报错、不被任何现有门禁发现，typecheck 只管类型，接口覆盖只管
-「有没有人调」，没人管「参数接全了没有」。
+- `list_notifications(reveal)` → `config:read`
+- `save_notification(id?, name, url, method, contentType, data, state, confirm)` → `config:write`；
+  不传 id 新建、传 id 改这条（只覆盖传了的字段），必须 `confirm=true`
+- `delete_notifications(ids, confirm)` → `config:write`；`deleted=0` 回错误而不是假成功
 
-线上实测（2026-12-02）：`pending 6 / running 6 / paused 14 / finished 1140 / failed 53`，每一行
-返回的 `status` 都与筛选值一致；REST `status=0` 的 `total` 与 MCP `pending` 完全相等；
-`sort=endTime:desc` 与 `:asc` 的首条确实不同（13:56:11 vs 11-16 18:16:13）；三条拒绝分支全部报错。
+### 脱敏：`data` 是 JSON，行式解析对它无效
+
+这一轮真正抓到的问题是**脱敏本身**。第一版把 `data` 交给 `maskValue`，那是给 subfinder/rad 的
+YAML 行写的（`key: value`）；线上 round-trip 里 `{"token":"abc"}` 原样返回：
+
+```
+data= {"token":"abc","msg":"hi"}      ← 第一版，token 直接进对话
+data= {"msg":"hi","token":"***3 chars***"}   ← 现在
+```
+
+现在 `maskValue` 先试 JSON：能解就递归按键名掩码（`maskJSONSecrets` / `maskJSONNode`），
+解不了再退回行式。另外掩码在 JSON 与 URL 里不再套引号 —— `maskOf` 返回的是给 YAML 行用的
+带引号字面量，放进 JSON 会被转义成 `\"***3 chars***\"`，放进 URL 会读成「值里真的带引号」。
+
+### 线上往返（2026-12-02 实测）
+
+```
+CREATE   url=https://example.invalid/hook?key=***9 chars***&x=***1 chars***
+LIST     total=1  mine=1  data={"msg":"hi","token":"***3 chars***"}
+UPDATE   state → false，回读确认
+DELETE   deleted=1，列表归零
+GUARD    不存在的 id → 「没有删除任何记录」（isError=true，不假成功）
+```

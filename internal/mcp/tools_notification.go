@@ -74,7 +74,7 @@ func maskURLSecrets(raw string) string {
 			continue
 		}
 		// URL 上下文不要引号：key="***9 chars***" 读起来像值里真的带引号
-		parts[i] = kv[:eq+1] + strings.Trim(maskOf(kv[eq+1:]), `"`)
+		parts[i] = kv[:eq+1] + maskBare(kv[eq+1:])
 	}
 	return base + "?" + strings.Join(parts, "&")
 }
