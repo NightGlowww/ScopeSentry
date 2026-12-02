@@ -1415,3 +1415,38 @@ func (s *service) taskOutcomeFor(ctx context.Context, task *models.Task) map[str
 		return s.taskRepo.TaskOutcome(ctx, task.Name)
 	})
 }
+
+// progressWatch 记录「上次巡检时看到的任务进度」，用来区分两种「节点说在跑」：
+//
+//   - 进度还在动 → 真的在跑，别杀；
+//   - 进度长时间不动 → 节点那条循环卡住了，声明并不可信。
+//
+// 2026-12-02：只按「节点声明在跑」放行会把卡死任务永久保护起来（实测有任务在 90% 停了
+// 四小时、autoResumeCount 已到上限 3，仍然每轮都被放行）。所以要有上界。
+type progressMark struct {
+	value int
+	at    time.Time
+}
+
+var (
+	progressWatchMu sync.Mutex
+	progressWatch   = map[string]progressMark{}
+)
+
+// runningStillActive 判断「节点声明在跑」是否还值得采信。
+//
+// 第一次见到只记录不判断（返回 true）；之后进度有变化就续命；
+// 超过 protectFor 没有任何变化则不再保护，交给原本的 stale 判定。
+func runningStillActive(id string, progress int, now time.Time, protectFor time.Duration) bool {
+	progressWatchMu.Lock()
+	defer progressWatchMu.Unlock()
+	prev, ok := progressWatch[id]
+	if !ok || prev.value != progress {
+		progressWatch[id] = progressMark{value: progress, at: now}
+		return true
+	}
+	if now.Sub(prev.at) > protectFor {
+		return false
+	}
+	return true
+}
