@@ -381,13 +381,36 @@ def main():
     giants = [(r, stats[r][0]) for r in ext_roots if r not in scanned and stats.get(r, (0, 0))[0] >= GIANT]
     skipped_low = 0
     picked = []
-    # 先吃服务端给的候选（PSL 口径）：它按「库里已知子域条数」倒序，
-    # 且带 wildcard 比例 —— 100% 那种是泛解析，扫一遍只会灌进海量随机子域。
+    # 第一优先：roots.txt 里「库里一条子域都没有」的根域 —— 实测这一档产出最高（均 89）。
+    for root in ext_roots:
+        if len(picked) >= args.limit:
+            break
+        if root in scanned or stats.get(root, (0, 0))[0] != 0:
+            continue
+        if not args.include_low_yield and root in low_yield:
+            continue
+        if not apex_alive(root):
+            print('skip dead root:', root)
+            continue
+        if is_wildcard(root):
+            print('skip wildcard root:', root)
+            continue
+        picked.append((root, 0))
+
+    # 第二优先：服务端给的候选（PSL 口径），已按 20~299 优先排序，带 wildcard 比例。
     # 服务端按「已知子域条数」倒序，前几名动辄上万条 —— 那是小时级的大活，该进慢车道，
     # 不能占满这一轮的并发槽位。所以这里要一个更大的池子（limit*40），小根域先挑，
     # 大根域收进 giants 交给后面的余量判断。
+    #
+    # 候选池的分档实况（2026-12-02 取前 500 条）：1~5 条 359 个、6~19 条 117 个、
+    # 20~99 条 17 个、100~299 条 4 个、300+ 3 个 —— 洼地占了七成，而**产出最高的「库存 0」
+    # 在库里根本不存在**（候选来自 subdomain 聚合，天然至少 1 条）。也就是说：
+    # 「新发现、还没铺开」的房源只能来自外部清单（roots.txt），库内候选天生偏穷。
+    # 所以顺序是：roots.txt 里库存 0 的 → 服务端 20~299 → 服务端 6~19 → roots.txt 其余。
     server_giants = []
-    for root, subs, wc_pct in server_candidates(max(args.limit * 40, 200)):
+    server_list = server_candidates(max(args.limit * 40, 200))
+    server_list.sort(key=lambda c: (0 if 20 <= c[1] <= 299 else 1, -c[1]))
+    for root, subs, wc_pct in server_list:
         if len(picked) >= args.limit:
             break
         if root in scanned or any(p[0] == root for p in picked):
