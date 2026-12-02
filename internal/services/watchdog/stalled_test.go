@@ -49,6 +49,7 @@ func TestStalledAfterEnv(t *testing.T) {
 		t.Fatalf("默认窗口 = %v, want 60m", got)
 	}
 }
+
 // 跑到 100% 的任务必须收成「完成」：100% 意味着每个目标都写了 *_end、资产已落库，
 // 缺的只是节点的完成回执。判成失败会在列表里留下「进度 100% / 失败」（2026-11-30 实测 9 条）。
 func TestTerminalSetProgress(t *testing.T) {

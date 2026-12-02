@@ -263,6 +263,16 @@ func Check(ctx context.Context) (map[string]interface{}, error) {
 	ipFiring, ipMsg := ipBacklogAlert(ipTmp, ipLastWrite, now)
 	setAlert(ctx, alerts, "ipasset_backlog", ipFiring, ipMsg)
 
+	// 8) 空闲槽位：节点声明在跑的任务数少于自己的并发上限，而队列里还有货。
+	//
+	// 2026-12-02 实测：JP 节点 MAX_TASKS=6、队列 9 条，runningTasks 只有 4 个，节点 CPU 185%/600%
+	// —— 不是算力不够，是取任务的循环卡死了两个（重启后立刻恢复 6/6）。这种「少跑但看起来正常」
+	// 的形态没有任何告警会亮：任务在跑、产出在增长，只是慢了三分之一。
+	idleSlots := checkIdleSlots(ctx)
+	setAlert(ctx, alerts, "node_slots_idle", len(idleSlots) > 0,
+		"有 "+itoa(len(idleSlots))+" 个节点在队列有余量时没跑满并发槽位："+strings.Join(idleSlots, "；")+
+			"——多半是取任务循环卡死，重启该节点即可恢复")
+
 	return map[string]interface{}{
 		"queued": queued,
 		"busy":   busy,
@@ -284,6 +294,8 @@ func Check(ctx context.Context) (map[string]interface{}, error) {
 		// IP 资产聚合的支路健康度：积压条数 + 目标表多久没写入（分钟，从未写入为 -1）
 		"ipAssetTmp":     ipTmp,
 		"ipAssetIdleMin": ipAssetIdleMinutes(ipLastWrite, now),
+		// 空闲槽位：哪个节点没跑满、差多少（空切片表示都跑满了）
+		"idleSlots": idleSlots,
 	}, nil
 }
 
@@ -743,4 +755,82 @@ func itoa(n int) string {
 		return "-" + string(b)
 	}
 	return string(b)
+}
+
+// idleSlotsSustained 连续多少次检查都发现「没跑满」才告警。
+//
+// 取值 3：节点在任务切换的瞬间本来就会空出一两个槽位，一次采样说明不了什么。
+// 真正的卡死会持续数小时（2026-12-02 实测卡了至少 6 小时），3 次足够区分。
+const idleSlotsSustained = 3
+
+var (
+	idleStreakMu sync.Mutex
+	idleStreak   = map[string]int{}
+)
+
+// slotIdleAlert 纯判断：这一轮是否「队列有货但槽位没跑满」，并维护连续计数。
+// 抽出来是为了能直接钉住阈值语义——这条告警一旦误报，运维会去重启一台正常干活的节点。
+func slotIdleAlert(node string, queueLen, running, maxTasks int, streak map[string]int) bool {
+	if maxTasks <= 0 || queueLen <= 0 {
+		delete(streak, node)
+		return false
+	}
+	// 留 1 个槽位的余量：任务刚结束、队列刚补货的那一瞬间不算异常。
+	if running >= maxTasks-1 {
+		delete(streak, node)
+		return false
+	}
+	streak[node]++
+	if streak[node] > idleSlotsSustained {
+		streak[node] = idleSlotsSustained
+	}
+	return streak[node] >= idleSlotsSustained
+}
+
+// checkIdleSlots 扫一遍节点：心跳新鲜 + 队列有货 + 运行中数量明显低于 maxTaskNum。
+func checkIdleSlots(ctx context.Context) []string {
+	if redis.Client == nil {
+		return nil
+	}
+	keys, err := redis.Client.Keys(ctx, "node:*").Result()
+	if err != nil {
+		return nil
+	}
+	names := map[string]struct{}{}
+	for _, k := range keys {
+		rest := strings.TrimPrefix(k, "node:")
+		if i := strings.Index(rest, ":"); i > 0 {
+			rest = rest[:i]
+		}
+		if rest != "" {
+			names[rest] = struct{}{}
+		}
+	}
+	idleStreakMu.Lock()
+	defer idleStreakMu.Unlock()
+	out := make([]string, 0, 2)
+	for name := range names {
+		values, herr := redis.Client.HGetAll(ctx, "node:"+name).Result()
+		if herr != nil || values["updateTime"] == "" {
+			continue
+		}
+		if t, perr := time.ParseInLocation("2006-01-02 15:04:05", values["updateTime"], time.Local); perr != nil || time.Since(t) > 15*time.Minute {
+			// 心跳不新鲜的节点由 node_zombie 负责，这里不重复报
+			delete(idleStreak, name)
+			continue
+		}
+		maxTasks, _ := strconv.Atoi(strings.TrimSpace(values["maxTaskNum"]))
+		if maxTasks <= 0 {
+			continue
+		}
+		queueLen := 0
+		if n, lerr := redis.Client.LLen(ctx, "NodeTask:"+name).Result(); lerr == nil {
+			queueLen = int(n)
+		}
+		running := len(nodetasks.IDsOf(ctx, redis.Client, name))
+		if slotIdleAlert(name, queueLen, running, maxTasks, idleStreak) {
+			out = append(out, fmt.Sprintf("%s 并发 %d/%d，队列 %d 条", name, running, maxTasks, queueLen))
+		}
+	}
+	return out
 }
