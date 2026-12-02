@@ -763,28 +763,45 @@ func itoa(n int) string {
 // 真正的卡死会持续数小时（2026-12-02 实测卡了至少 6 小时），3 次足够区分。
 const idleSlotsSustained = 3
 
+type slotIdleState struct {
+	short  int // 最后一次观察到的缺口（baseline - running）
+	streak int // 连续观察次数
+}
+
 var (
 	idleStreakMu sync.Mutex
-	idleStreak   = map[string]int{}
+	idleStreak   = map[string]*slotIdleState{}
 )
 
-// slotIdleAlert 纯判断：这一轮是否「队列有货但槽位没跑满」，并维护连续计数。
-// 抽出来是为了能直接钉住阈值语义——这条告警一旦误报，运维会去重启一台正常干活的节点。
-func slotIdleAlert(node string, queueLen, running, maxTasks int, streak map[string]int) bool {
-	if maxTasks <= 0 || queueLen <= 0 {
-		delete(streak, node)
-		return false
+// slotIdleAlert 纯判断：这一轮该报什么级别（"" / "info" / "warn"），并维护连续计数。
+//
+// 分两档（2026-12-02 补）：6 个并发槽位少跑 1 个就等于慢 17%，但任务切换的瞬间本来就会空出一个 ——
+// 所以「少 1 个」只在连续 6 次（约 30 分钟）才报 info，「少 2 个以上」连续 3 次（约 15 分钟）就是 warn。
+// 阈值的代价是双向的：太松等于没告警（节点从 6 掉到 4 无人发现），太紧会让运维去重启一台正常干活的节点。
+func slotIdleAlert(node string, queueLen, running, baseline int, states map[string]*slotIdleState) string {
+	if baseline <= 0 || queueLen <= 0 {
+		delete(states, node)
+		return ""
 	}
-	// 留 1 个槽位的余量：任务刚结束、队列刚补货的那一瞬间不算异常。
-	if running >= maxTasks-1 {
-		delete(streak, node)
-		return false
+	short := baseline - running
+	if short <= 0 {
+		delete(states, node)
+		return ""
 	}
-	streak[node]++
-	if streak[node] > idleSlotsSustained {
-		streak[node] = idleSlotsSustained
+	st := states[node]
+	if st == nil {
+		st = &slotIdleState{}
+		states[node] = st
 	}
-	return streak[node] >= idleSlotsSustained
+	st.short = short
+	st.streak++
+	switch {
+	case short >= 2 && st.streak >= idleSlotsSustained:
+		return "warn"
+	case short >= 1 && st.streak >= idleSlotsSustained*2:
+		return "info"
+	}
+	return ""
 }
 
 // checkIdleSlots 扫一遍节点：心跳新鲜 + 队列有货 + 运行中数量明显低于 maxTaskNum。
@@ -835,9 +852,14 @@ func checkIdleSlots(ctx context.Context) []string {
 			queueLen = int(n)
 		}
 		running := len(nodetasks.IDsOf(ctx, redis.Client, name))
-		if slotIdleAlert(name, queueLen, running, baseline, idleStreak) {
+		switch slotIdleAlert(name, queueLen, running, baseline, idleStreak) {
+		case "warn":
 			out = append(out, fmt.Sprintf("%s 并发 %d/%d（自身近一小时峰值），队列 %d 条",
 				name, running, baseline, queueLen))
+		case "info":
+			// 少 1 个槽位持续 30 分钟：慢 17%，值得知道但不该惊动运维去重启
+			out = append(out, fmt.Sprintf("%s 并发 %d/%d 已持续 30 分钟（少 1 个槽位，约慢 1/6）",
+				name, running, baseline))
 		}
 	}
 	return out
