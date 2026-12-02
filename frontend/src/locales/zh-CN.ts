@@ -1057,6 +1057,14 @@ export default {
     hasPermission: '请设置操作权限值'
   },
   dashboard: {
+    mappingTitle: '测绘进度',
+    mappingQueue: '队列待开始 {p} · 运行中 {r}',
+    mappingLowYield: '低产任务 {p}%',
+    mappingScanned: '已测绘 {n} 个根域',
+    mappingNever: '未测绘 {n} 个',
+    mappingRate: '速率 {n} 个/小时',
+    mappingEta: '预计 {n} 天扫完',
+    mappingSamples: '未测绘样本：',
     nodesOnline: '节点 {a}/{b} 在线',
     updateStarted:
       '更新已开始，服务端会自行下载并替换，稍后可在版本列表看到新版本',

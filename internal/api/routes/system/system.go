@@ -68,6 +68,13 @@ func RegisterSystemRoutes(api *gin.RouterGroup) {
 				Middlewares: common.WithAuth(),
 			},
 			{
+				// 测绘容量快照：还有多少没扫、跑得多快、多久扫完（界面「测绘进度」卡片用）。
+				Method:      "GET",
+				Path:        "mapping-status",
+				Handler:     system.MappingStatus,
+				Middlewares: common.WithAuth(),
+			},
+			{
 				// 测绘候选房源：未主动测绘过的可注册域（PSL 口径，与 get_mapping_status 同源）。
 				Method:      "POST",
 				Path:        "mapping-candidates",

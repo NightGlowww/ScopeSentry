@@ -24,7 +24,12 @@ import { getNodeDataApi } from '@/api/node'
 import { getTaskDataApi } from '@/api/task'
 import { useI18n } from '@/hooks/web/useI18n'
 import { UPDATEsYSTEMApi, getVersionDataApi } from '@/api/dashboard/analysis'
-import { getDashboardTrendApi, type DashboardTrend } from '@/api/dashboard'
+import {
+  getDashboardTrendApi,
+  getMappingStatusApi,
+  type DashboardTrend,
+  type MappingStatus,
+} from '@/api/dashboard'
 import { checkKeyApi } from '@/api/plugins'
 import { useVisibleInterval } from '@/hooks/web/useVisibleInterval'
 import { useSingleTabLeader } from '@/hooks/web/useSingleTabLeader'
@@ -47,6 +52,26 @@ const loadTrend = async () => {
     trend.value = null
   }
 }
+// 测绘进度：回答「还要扫多久」。数字来自服务端 PSL 口径，与 MCP 的 get_mapping_status 同源 ——
+// 界面上零散的任务列表看不出「还剩多少房源没动过」。
+const mapping = ref<MappingStatus | null>(null)
+const loadMapping = async () => {
+  try {
+    mapping.value = (await getMappingStatusApi()).data
+  } catch {
+    mapping.value = null
+  }
+}
+const mappingTotal = computed(() => {
+  const r = mapping.value?.roots
+  if (!r) return 0
+  return r.scanned + r.neverScanned
+})
+const mappingScannedPct = computed(() => {
+  const total = mappingTotal.value
+  if (!total) return 0
+  return Math.round(((mapping.value?.roots.scanned || 0) * 100) / total)
+})
 
 const serverHealth = ref<any>(null)
 const loadServerHealth = async () => {
@@ -87,6 +112,8 @@ useVisibleInterval(() => {
 }, 30000)
 // 趋势首屏取一次；30 秒轮询里再刷新（按天统计，刷太快没意义）
 void loadTrend()
+// 测绘进度：房源统计要扫全库 distinct，不进 30 秒轮询；进页面取一次，手动刷新即可。
+void loadMapping()
 
 const nodeColumns = reactive<TableColumn[]>([
   {
@@ -543,6 +570,33 @@ async function handleSubmit() {
       </template>
     </div>
   </ElCard>
+  <!-- 测绘进度：还剩多少房源、跑多快、多久扫完。数字与 MCP get_mapping_status 同源 -->
+  <ElCard v-if="mapping" shadow="never" class="mb-12px mapping-card">
+    <div class="mapping-head">
+      <span class="mapping-title">{{ t('dashboard.mappingTitle') }}</span>
+      <ElTag size="small" effect="plain" type="info">
+        {{ t('dashboard.mappingQueue', { p: mapping.queue.pending, r: mapping.queue.running }) }}
+      </ElTag>
+      <ElTag v-if="mapping.quality.lowYieldPct >= 40" size="small" effect="plain" type="warning">
+        {{ t('dashboard.mappingLowYield', { p: mapping.quality.lowYieldPct }) }}
+      </ElTag>
+    </div>
+    <ElProgress
+      :percentage="mappingScannedPct"
+      :stroke-width="14"
+      :format="() => mappingScannedPct + '%'"
+    />
+    <div class="mapping-nums">
+      <span>{{ t('dashboard.mappingScanned', { n: mapping.roots.scanned }) }}</span>
+      <span>{{ t('dashboard.mappingNever', { n: mapping.roots.neverScanned }) }}</span>
+      <span>{{ t('dashboard.mappingRate', { n: mapping.rate.tasksPerHour }) }}</span>
+      <span>{{ t('dashboard.mappingEta', { n: mapping.rate.etaDays }) }}</span>
+    </div>
+    <div v-if="mapping.samples.length" class="mapping-samples">
+      {{ t('dashboard.mappingSamples') }}
+      <ElTag v-for="s in mapping.samples" :key="s" size="small" effect="plain">{{ s }}</ElTag>
+    </div>
+  </ElCard>
   <ElRow :gutter="20" justify="space-between">
     <ElCol :xl="12" :lg="12" :md="24" :sm="24" :xs="24">
       <ElCard shadow="hover" class="mb-20px">
@@ -741,4 +795,10 @@ async function handleSubmit() {
 .tooltip-content {
   white-space: pre-line !important;
 }
+</style>
+<style scoped>
+.mapping-card .mapping-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.mapping-card .mapping-title { font-weight: 600; }
+.mapping-card .mapping-nums { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 12px; color: var(--el-text-color-regular); font-size: 13px; }
+.mapping-card .mapping-samples { margin-top: 10px; font-size: 12px; color: var(--el-text-color-secondary); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 </style>

@@ -9,13 +9,10 @@ package mcp
 
 import (
 	"context"
-	"sort"
-	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
-	"github.com/Autumn-27/ScopeSentry/internal/utils/rootdomain"
+	"github.com/Autumn-27/ScopeSentry/internal/services/mapping"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"go.mongodb.org/mongo-driver/bson"
 )
 
 const getMappingStatusToolDesc = `测绘容量：还有多少根域没扫、跑得多快、预计多久扫完。
@@ -40,85 +37,9 @@ func getMappingStatus(ctx context.Context, _ *mcp.CallToolRequest, in mappingSta
 	if mongodb.DB == nil {
 		return errorResult("数据库未就绪", nil)
 	}
-	if in.SampleLimit <= 0 {
-		in.SampleLimit = 5
-	}
-	if in.SampleLimit > 20 {
-		in.SampleLimit = 20
-	}
-
-	sub := mongodb.DB.Collection("subdomain")
-	task := mongodb.DB.Collection("task")
-
-	rawRoots, err := sub.Distinct(ctx, "rootDomain", bson.M{"rootDomain": bson.M{"$nin": []interface{}{nil, ""}}})
+	st, err := mapping.StatusOf(ctx, in.SampleLimit)
 	if err != nil {
-		return errorResult("读取根域失败", err)
+		return errorResult("计算测绘容量失败", err)
 	}
-	targets, err := task.Distinct(ctx, "target", bson.M{"target": bson.M{"$nin": []interface{}{nil, ""}}})
-	if err != nil {
-		return errorResult("读取任务目标失败", err)
-	}
-
-	normalized, dirty := normalizeRootSet(rawRoots)
-	scannedSet, _ := normalizeRootSet(targets)
-	never := make([]string, 0, len(normalized))
-	for r := range normalized {
-		if _, ok := scannedSet[r]; !ok {
-			never = append(never, r)
-		}
-	}
-	sort.Strings(never)
-
-	cutoff := time.Now().Add(-24 * time.Hour).Format("2006-01-02 15:04:05")
-	finished24h, _ := task.CountDocuments(ctx, bson.M{"status": 3, "endTime": bson.M{"$gte": cutoff}})
-	finishedAll, _ := task.CountDocuments(ctx, bson.M{"status": 3})
-	lowYield, _ := task.CountDocuments(ctx, bson.M{"status": 3,
-		"stats.asset": bson.M{"$lte": 0}, "stats.subdomain": bson.M{"$lte": 2}})
-	pending, _ := task.CountDocuments(ctx, bson.M{"status": 0})
-	running, _ := task.CountDocuments(ctx, bson.M{"status": 1})
-
-	rate := float64(finished24h) / 24.0
-	eta := 0.0
-	if rate > 0 {
-		eta = float64(len(never)) / rate / 24.0
-	}
-	lowPct := 0.0
-	if finishedAll > 0 {
-		lowPct = float64(lowYield) * 100 / float64(finishedAll)
-	}
-	samples := never
-	if len(samples) > in.SampleLimit {
-		samples = samples[:in.SampleLimit]
-	}
-
-	return jsonToolResult(map[string]interface{}{
-		"roots": map[string]interface{}{
-			"inLibrary":    len(rawRoots),
-			"registrable":  len(normalized),
-			"scanned":      len(scannedSet),
-			"neverScanned": len(never),
-			"dirty":        dirty,
-		},
-		"rate": map[string]interface{}{
-			"finished24h":  finished24h,
-			"tasksPerHour": round1(rate),
-			"etaDays":      round1(eta),
-		},
-		"quality": map[string]interface{}{
-			"lowYield":    lowYield,
-			"lowYieldPct": round1(lowPct),
-			"finishedAll": finishedAll,
-		},
-		"queue":   map[string]interface{}{"pending": pending, "running": running},
-		"samples": samples,
-	})
-}
-
-// normalizeRootSet 复用 internal/utils/rootdomain 的口径（MCP 与 REST 必须同一份）。
-func normalizeRootSet(raw []interface{}) (map[string]struct{}, int) {
-	return rootdomain.Normalize(raw)
-}
-
-func round1(v float64) float64 {
-	return float64(int(v*10+0.5)) / 10
+	return jsonToolResult(st)
 }

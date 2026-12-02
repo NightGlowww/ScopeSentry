@@ -1081,6 +1081,14 @@ export default {
     hasPermission: '작업 권한 값을 설정하세요.'
   },
   dashboard: {
+    mappingTitle: '매핑 진행률',
+    mappingQueue: '대기 {p} · 실행 {r}',
+    mappingLowYield: '저수확 작업 {p}%',
+    mappingScanned: '루트 {n}개 매핑됨',
+    mappingNever: '미매핑 {n}개',
+    mappingRate: '시간당 {n}개',
+    mappingEta: '약 {n}일 소요',
+    mappingSamples: '미매핑 샘플:',
     nodesOnline: '노드 {a}/{b} 온라인',
     updateStarted:
       '업데이트가 시작되었습니다. 서버가 내려받아 교체하며 새 버전은 잠시 후 목록에 표시됩니다.',

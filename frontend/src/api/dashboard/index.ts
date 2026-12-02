@@ -59,3 +59,22 @@ export interface DashboardTrend {
 // 资产与漏洞两条序列一起返回，画图不必再聚合。
 export const getDashboardTrendApi = (days = 7): Promise<IResponse<DashboardTrend>> =>
   request.post({ url: '/api/dashboard/trend', data: { days } })
+
+// 测绘容量（2026-12-02）：界面要能看到「还有多少没扫、还要多久」，而不是只能靠人问。
+// 与 MCP 的 get_mapping_status 同源（services/mapping.StatusOf）。
+export interface MappingStatus {
+  roots: {
+    inLibrary: number
+    registrable: number
+    scanned: number
+    neverScanned: number
+    dirty: number
+  }
+  rate: { finished24h: number; tasksPerHour: number; etaDays: number }
+  quality: { finishedAll: number; lowYield: number; lowYieldPct: number }
+  queue: { pending: number; running: number }
+  samples: string[]
+}
+
+export const getMappingStatusApi = () =>
+  request.get<MappingStatus>({ url: '/api/system/mapping-status' })

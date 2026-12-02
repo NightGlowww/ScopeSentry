@@ -1088,6 +1088,14 @@ export default {
     hasPermission: 'Please set the operation permission value'
   },
   dashboard: {
+    mappingTitle: 'Mapping progress',
+    mappingQueue: 'queued {p} · running {r}',
+    mappingLowYield: 'low-yield tasks {p}%',
+    mappingScanned: '{n} roots mapped',
+    mappingNever: '{n} not mapped',
+    mappingRate: '{n} tasks/hour',
+    mappingEta: '~{n} days to finish',
+    mappingSamples: 'Unmapped samples:',
     nodesOnline: '{a}/{b} nodes online',
     updateStarted:
       'Update started. The server downloads and replaces the build; the new version appears shortly.',
