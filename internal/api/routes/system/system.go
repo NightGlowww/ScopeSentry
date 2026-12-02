@@ -68,6 +68,13 @@ func RegisterSystemRoutes(api *gin.RouterGroup) {
 				Middlewares: common.WithAuth(),
 			},
 			{
+				// 测绘候选房源：未主动测绘过的可注册域（PSL 口径，与 get_mapping_status 同源）。
+				Method:      "POST",
+				Path:        "mapping-candidates",
+				Handler:     system.MappingCandidates,
+				Middlewares: common.WithAuth(),
+			},
+			{
 				// 产出质量看板：24h 任务/漏洞、LLM 判定分布、隔离区按模板聚合。
 				Method:      "GET",
 				Path:        "quality-report",

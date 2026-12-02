@@ -9,16 +9,13 @@ package mcp
 
 import (
 	"context"
-	"net"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
-	"github.com/Autumn-27/ScopeSentry/internal/utils/helper"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/rootdomain"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mongodb.org/mongo-driver/bson"
-	"golang.org/x/net/publicsuffix"
 )
 
 const getMappingStatusToolDesc = `测绘容量：还有多少根域没扫、跑得多快、预计多久扫完。
@@ -117,53 +114,9 @@ func getMappingStatus(ctx context.Context, _ *mcp.CallToolRequest, in mappingSta
 	})
 }
 
-// normalizeRootSet 把一批域名归一到可注册域集合，返回集合与被丢弃的脏值数量。
-//
-// 用 publicsuffix 而不是「取最后两段」：com.cn、co.uk 这类多段后缀取两段会得到假根域，
-// 反而把房源算多。脏值（空、无点、非法）计入 dirty 而不是静默丢掉 ——
-// 「库里有多少条根域数据本身是坏的」也是要看的指标。
+// normalizeRootSet 复用 internal/utils/rootdomain 的口径（MCP 与 REST 必须同一份）。
 func normalizeRootSet(raw []interface{}) (map[string]struct{}, int) {
-	out := make(map[string]struct{}, len(raw))
-	dirty := 0
-	for _, v := range raw {
-		s, ok := v.(string)
-		if !ok {
-			dirty++
-			continue
-		}
-		s = strings.TrimSpace(strings.ToLower(s))
-		s = strings.Trim(s, ".")
-		if s == "" || !strings.Contains(s, ".") {
-			dirty++
-			continue
-		}
-		// IP 会被 PSL 当成「最后一段是 TLD」硬解析成 10.0.0.1 这种值（实测），
-		// 于是地址冒充了房源。先按 IP 排除。
-		if net.ParseIP(s) != nil {
-			dirty++
-			continue
-		}
-		// 私有后缀（`*.azurewebsites.net`、`*.herokuapp.com` 这类托管域）在 PSL 里是一整个后缀：
-		// EffectiveTLDPlusOne 会把 `00.azurewebsites.net` 原样返回，于是 7630 个托管子域各自成为
-		// 一个「房源」，房源数瞬间虚高到 8700（2026-12-02 实测：真实可注册域 1125）。
-		// 对我们来说这类是「一台共享主机」，按后缀本身算一个房源。
-		if suffix, icann := publicsuffix.PublicSuffix(s); !icann {
-			out[suffix] = struct{}{}
-			continue
-		}
-		root, err := publicsuffix.EffectiveTLDPlusOne(s)
-		if err != nil {
-			// IP 或单标签本来就不该进根域集合：当成脏值，不冒充房源
-			if r, herr := helper.GetRootDomain(s); herr == nil && r != "" && strings.Contains(r, ".") {
-				out[r] = struct{}{}
-				continue
-			}
-			dirty++
-			continue
-		}
-		out[root] = struct{}{}
-	}
-	return out, dirty
+	return rootdomain.Normalize(raw)
 }
 
 func round1(v float64) float64 {

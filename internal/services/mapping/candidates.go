@@ -1,0 +1,85 @@
+package mapping
+
+// 候选房源（2026-12-02）：把「库里发现过、但从没主动测绘过的可注册域」变成可查询的清单。
+//
+// 为什么要有：mapping_feeder 的候选来自 roots.txt + 库内聚合，而库内聚合用的是 Python 的
+// 启发式归并（取最后两段 + 28 个多段后缀）—— 它把 x.com.ro / y.com.ro 都塌成假根域 com.ro，
+// 与 PSL 口径不一致。同一件事两套规则，界面报的「还有 2047 个没扫」和 feeder 实际能挑的
+// 候选就不是同一批。这里让服务端按 PSL 出候选，feeder 直接消费。
+//
+// 排序按「库里已知子域条数」倒序：已知面越大越可能产出，先扫这些。
+
+import (
+	"context"
+	"sort"
+
+	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/rootdomain"
+	"go.mongodb.org/mongo-driver/bson"
+)
+
+// Candidate 一个还没主动测绘过的根域。
+type Candidate struct {
+	Root       string `json:"root"`
+	Subdomains int    `json:"subdomains"`
+}
+
+// Candidates 返回未测绘的可注册域清单（按已知子域条数倒序），limit <= 0 时默认 50、上限 500。
+func Candidates(ctx context.Context, limit int) ([]Candidate, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	sub := mongodb.DB.Collection("subdomain")
+	task := mongodb.DB.Collection("task")
+
+	cursor, err := sub.Aggregate(ctx, []bson.M{
+		{"$match": bson.M{"rootDomain": bson.M{"$nin": []interface{}{nil, ""}}}},
+		{"$group": bson.M{"_id": "$rootDomain", "n": bson.M{"$sum": 1}}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	counts := map[string]int{}
+	var rows []struct {
+		ID string `bson:"_id"`
+		N  int    `bson:"n"`
+	}
+	if err := cursor.All(ctx, &rows); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		root, ok := rootdomain.Root(r.ID)
+		if !ok {
+			continue
+		}
+		counts[root] += r.N // 同一个可注册域下的多个 rootDomain 值合并计数
+	}
+
+	targets, err := task.Distinct(ctx, "target", bson.M{"target": bson.M{"$nin": []interface{}{nil, ""}}})
+	if err != nil {
+		return nil, err
+	}
+	scanned, _ := rootdomain.Normalize(targets)
+
+	out := make([]Candidate, 0, len(counts))
+	for root, n := range counts {
+		if _, ok := scanned[root]; ok {
+			continue
+		}
+		out = append(out, Candidate{Root: root, Subdomains: n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Subdomains != out[j].Subdomains {
+			return out[i].Subdomains > out[j].Subdomains
+		}
+		return out[i].Root < out[j].Root
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
