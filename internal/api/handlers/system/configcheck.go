@@ -21,6 +21,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	dbredis "github.com/Autumn-27/ScopeSentry/internal/database/redis"
 	"github.com/Autumn-27/ScopeSentry/internal/services/backup"
+	fofasvc "github.com/Autumn-27/ScopeSentry/internal/services/fofa"
 	"github.com/Autumn-27/ScopeSentry/internal/services/jev"
 	"github.com/Autumn-27/ScopeSentry/internal/services/watchdog"
 	"github.com/gin-gonic/gin"
@@ -132,6 +133,46 @@ func ConfigCheck(c *gin.Context) {
 //
 // handler 与 MCP 的 get_config_check 共用这一份逻辑：同样的判断写两遍，
 // 迟早出现「界面上绿、Agent 那边红」的矛盾，而且两边都自以为对。
+// fofaProviderItem FOFA 数据源自检。
+//
+// 三个问题在界面上长得一模一样：「key 没配」「key 配了但 provider 不可用」「余额 0」。
+// 这一项把它们分开，Agent 拿到结论就能直接说下一步该做什么。
+func fofaProviderItem(parent context.Context) CheckItem {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	return fofaItemFromStatus(fofasvc.DefaultService().ProviderStatus(ctx), ctx.Err())
+}
+
+// fofaItemFromStatus 是上面那一项的判定本身，抽成纯函数以便单测直接钉住：
+// 这条判定错了，用户会去改一个本来没问题的配置（或者反过来，看着绿色却一条都查不出来）。
+func fofaItemFromStatus(status fofasvc.ProviderStatusResponse, ctxErr error) CheckItem {
+	if !status.Configured {
+		return CheckItem{"fofa_provider", false,
+			"未配置 fofa.key（系统配置 fofa.key / 环境变量 FOFA_KEY / FOFA 页面填写三选一）"}
+	}
+	detail := "keySource=" + status.KeySource
+	if status.Available {
+		if status.Balance != nil && status.Balance.FofaPoint != nil {
+			detail += " fofaPoint=" + itoa64(*status.Balance.FofaPoint)
+			if *status.Balance.FofaPoint <= 0 {
+				// 余额为 0 时 key 是好的、provider 也说「可用」，但查询会一条不返回
+				return CheckItem{"fofa_provider", false, detail + "（余额为 0，查询不会返回任何结果）"}
+			}
+		}
+		return CheckItem{"fofa_provider", true, detail}
+	}
+	if ctxErr != nil {
+		// 超时不是「配错了」：key 确实在，只是余额查不到。降级成已知信息，不判红。
+		return CheckItem{"fofa_provider", true, detail + "（余额查询超时，未判定可用性）"}
+	}
+	if status.Reason != "" {
+		detail += " reason=" + status.Reason
+	}
+	return CheckItem{"fofa_provider", false, detail}
+}
+
+func itoa64(v float64) string { return fmt.Sprintf("%.0f", v) }
+
 func BuildItems(reqCtx context.Context) (bool, []CheckItem) {
 	ctx, cancel := context.WithTimeout(reqCtx, 8*time.Second)
 	defer cancel()
@@ -469,6 +510,13 @@ func BuildItems(reqCtx context.Context) (bool, []CheckItem) {
 	gtok, _ := mongodb.DB.Collection("config").CountDocuments(ctx, bson.M{"name": "github.token"})
 	items = append(items, CheckItem{"github_monitor", gt > 0 && gtok > 0,
 		"tasks=" + itoa(int(gt)) + " token=" + itoa(int(gtok))})
+
+	// 3.5) FOFA 数据源：以前完全没有这一项，于是「为什么 FOFA 导入一条都没有」只能靠人去猜 ——
+	// key 存了但 provider 不可用、key 没存、余额为 0，三种原因在界面上一模一样。
+	//
+	// 判据分两层：配置在不在（读库/环境，毫秒级），provider 能不能用（真打一次余额接口）。
+	// 余额查询给 2s 上限并允许超时降级：诊断工具不该因为外部站点慢而整块变红。
+	items = append(items, fofaProviderItem(reqCtx))
 
 	// 4) 节点与队列：节点在线状态在 Redis（node:<name> 哈希），不在 Mongo。
 	// 之前查 Mongo 的 node 集合永远是 0，会误报「没有节点」。

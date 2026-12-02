@@ -917,40 +917,22 @@ ip 2600:140b:6c00:7e::17c7:3857        ipRowSpan=29  实际 12 行
 
 
 
-## 通知通道对 Agent 开放：`list_notifications` / `save_notification` / `delete_notifications`（2026-12-02）
 
-配置段接上 `get_config` / `save_config` 之后，覆盖的只是「通知总配置」（开关与模板）。真正的通道
-列表 —— webhook / 邮件 / 机器人 —— 在 `/api/configuration/notification/{data,add,update,delete}` 上，
-MCP 一个入口都没有。于是「扫完给我发个通知」这件事，Agent 只能停下让人上网页点。
+## 配置自检新增 `fofa_provider`（2026-12-02）
 
-三个工具都复用 `services/configuration` 的既有实现（与 REST 共用 upsert、`RefreshConfig`、
-内存通知清单重载）：
+`fofa.key` 在库里存在、`/api/fofa/status` 也能报 provider 状态，但**自检里没有这一项**。于是
+「为什么 FOFA 导入一条都没有」这个问题，三种原因在界面上一模一样：key 没配、key 配了但 provider
+不可用、余额为 0。
 
-- `list_notifications(reveal)` → `config:read`
-- `save_notification(id?, name, url, method, contentType, data, state, confirm)` → `config:write`；
-  不传 id 新建、传 id 改这条（只覆盖传了的字段），必须 `confirm=true`
-- `delete_notifications(ids, confirm)` → `config:write`；`deleted=0` 回错误而不是假成功
+现在 `get_config_check` / `GET /api/system/config-check` 多一项：
 
-### 脱敏：`data` 是 JSON，行式解析对它无效
+| 情形 | ok | detail |
+|---|---|---|
+| 没配 key | false | 「未配置 fofa.key（系统配置 / 环境变量 FOFA_KEY / FOFA 页面填写三选一）」 |
+| 可用且有余量 | true | `keySource=db fofaPoint=1000` |
+| 余额为 0 | **false** | 追加「余额为 0，查询不会返回任何结果」—— key 是好的、provider 也说可用，但查询一条不返回，最容易被当成「没数据」 |
+| 余额查询超时 | **true** | 追加「余额查询超时，未判定可用性」—— key 确实在，超时不是「配错了」 |
+| provider 明确不可用 | false | 附带 provider 给的 reason |
 
-这一轮真正抓到的问题是**脱敏本身**。第一版把 `data` 交给 `maskValue`，那是给 subfinder/rad 的
-YAML 行写的（`key: value`）；线上 round-trip 里 `{"token":"abc"}` 原样返回：
-
-```
-data= {"token":"abc","msg":"hi"}      ← 第一版，token 直接进对话
-data= {"msg":"hi","token":"***3 chars***"}   ← 现在
-```
-
-现在 `maskValue` 先试 JSON：能解就递归按键名掩码（`maskJSONSecrets` / `maskJSONNode`），
-解不了再退回行式。另外掩码在 JSON 与 URL 里不再套引号 —— `maskOf` 返回的是给 YAML 行用的
-带引号字面量，放进 JSON 会被转义成 `\"***3 chars***\"`，放进 URL 会读成「值里真的带引号」。
-
-### 线上往返（2026-12-02 实测）
-
-```
-CREATE   url=https://example.invalid/hook?key=***9 chars***&x=***1 chars***
-LIST     total=1  mine=1  data={"msg":"hi","token":"***3 chars***"}
-UPDATE   state → false，回读确认
-DELETE   deleted=1，列表归零
-GUARD    不存在的 id → 「没有删除任何记录」（isError=true，不假成功）
-```
+余额查询给 2s 上限：诊断工具不该因为外部站点慢而整块变红。判定本身抽成纯函数
+`fofaItemFromStatus`，五个分支各一条用例钉住。
