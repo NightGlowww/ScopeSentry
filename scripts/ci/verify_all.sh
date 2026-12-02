@@ -92,6 +92,9 @@ gate ui_error_state python3 scripts/ci/ui_list_error_state.py
 # 列表投影 vs 前端读的字段：后端写了新字段、投影没带上，界面就会永远显示空
 # （failCode/bindProject/reconcileNote 三次同型，2026-11-30 固化）
 gate task_projection python3 scripts/ci/task_projection_fields.py
+# 列表筛选器三方对齐：ListOptions 的每个字段，REST 与 MCP 都必须真的接上
+# （Status/Node/Sort 三个字段后端早就有，只有 MCP 没接，队列排障只能拉全量自己在客户端数）
+gate task_filter    python3 scripts/ci/task_filter_parity.py
 # 漏洞溯源字段：谁确认的 / 自动还是人工 / 从哪儿放回来的 —— 写库不算，模型声明了才看得见
 gate vuln_fields   python3 scripts/ci/vuln_field_exposure.py
 gate export_spec   python3 scripts/ci/export_spec_fields.py

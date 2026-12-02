@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -1154,18 +1155,55 @@ type listTasksInput struct {
 	Search    string `json:"search,omitempty" jsonschema:"任务名称模糊搜索"`
 	PageIndex int    `json:"pageIndex,omitempty" jsonschema:"页码，从 1 开始，默认 1"`
 	PageSize  int    `json:"pageSize,omitempty" jsonschema:"每页条数，默认 20"`
+	// 状态过滤（2026-12-02）：REST /api/task/list 与界面一直有 statusFilter，只有 MCP 没有，
+	// 于是「现在有几条在排队」只能让 Agent 拉全量自己在客户端里数 —— 队列排障的第一句话就答不上来。
+	Status string `json:"status,omitempty" jsonschema:"任务状态过滤：pending(待开始) / running(运行中) / paused(已暂停) / finished(已完成) / failed(失败)；也可直接传数字 0-4；留空表示全部"`
+	Node   string `json:"node,omitempty" jsonschema:"按扫描节点名过滤（list_nodes 获取）"`
+	Sort   string `json:"sort,omitempty" jsonschema:"排序格式 字段:asc|desc（例 creatTime:desc），字段只允许 name/status/progress/creatTime/endTime/taskNum；留空按创建时间倒序。用于「最近跑完的任务」这类问题"`
 	// 产出口径（对齐 ARL-Next 1.5.2）：回答「哪些任务真的扫出了东西 / 哪些白跑了一趟」
 	BindProject string   `json:"bindProject,omitempty" jsonschema:"按归属项目 ObjectID 过滤（list_projects 获取）"`
 	AssetYield  string   `json:"assetYield,omitempty" jsonschema:"产出口径：has_asset 有产出 / no_asset 终态且无产出；留空表示不过滤"`
 	AssetTypes  []string `json:"assetTypes,omitempty" jsonschema:"产出维度（site/domain/url/ip/vuln/wih）；留空表示全部维度。不支持的维度会直接报错"`
 }
 
+// parseTaskSortFilter 在调用前校验排序字段：空值放行（服务端默认 creatTime 倒序），
+// 非法字段直接报错而不是悄悄退回默认顺序 —— 后者对 Agent 是误导：它以为按「失败优先」排了，
+// 实际拿到的是创建时间倒序，于是「最近失败的任务都在后面」这种结论就错了。
+func parseTaskSortFilter(spec string) (string, error) {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return "", nil
+	}
+	field := spec
+	if i := strings.Index(spec, ":"); i >= 0 {
+		field = spec[:i]
+	}
+	allowed := task.AllowedSortFields()
+	for _, ok := range allowed {
+		if field == ok {
+			return spec, nil
+		}
+	}
+	return "", fmt.Errorf("排序字段 %q 不支持，可用：%s（格式 字段:asc|desc）", field, strings.Join(allowed, " / "))
+}
+
 func listTasks(ctx context.Context, _ *mcp.CallToolRequest, input listTasksInput) (*mcp.CallToolResult, any, error) {
 	reqPageSize := input.PageSize
 	capPageSize(&input.PageIndex, &input.PageSize)
+	status, serr := parseTaskStatusFilter(input.Status)
+	sortSpec, srtErr := parseTaskSortFilter(input.Sort)
+	if srtErr != nil {
+		return errorResult(srtErr.Error(), nil)
+	}
+	if serr != nil {
+		return errorResult(serr.Error(), nil)
+	}
 	c := ginContext(ctx)
 	tasks, total, err := d.taskService.List(c, input.Search, input.PageIndex, input.PageSize, task.ListOptions{
+		Status:      status,
+		Node:        input.Node,
 		BindProject: input.BindProject,
+		Sort:        sortSpec,
 		AssetYield:  input.AssetYield,
 		AssetTypes:  input.AssetTypes,
 	})
@@ -1174,6 +1212,42 @@ func listTasks(ctx context.Context, _ *mcp.CallToolRequest, input listTasksInput
 	}
 	out := withPagingMeta(ginH{"list": tasks, "total": total}, input.PageIndex, reqPageSize, input.PageIndex, input.PageSize)
 	return jsonToolResultSlim(out)
+}
+
+// parseTaskStatusFilter 把「状态名或数字」翻译成 service 层的 *int。
+//
+// 为什么允许名字：Agent 上下文里的问题是「现在有几条在跑」，不是「有几条 status=1」。
+// 让每个调用方各自维护 0..4 的映射，等于把这个约定复制到所有地方，迟早有一处错位。
+// 空值 / all / -1 一律表示不过滤 —— -1 是界面上「全部」的既有取值，不能报错。
+func parseTaskStatusFilter(raw string) (*int, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch s {
+	case "", "all", "-1":
+		return nil, nil
+	case "pending", "queued":
+		v := constants.TaskStatusPending
+		return &v, nil
+	case "running":
+		v := constants.TaskStatusRunning
+		return &v, nil
+	case "paused", "stopped":
+		v := constants.TaskStatusPaused
+		return &v, nil
+	case "finished", "done", "success":
+		v := constants.TaskStatusFinished
+		return &v, nil
+	case "failed", "fail", "error":
+		v := constants.TaskStatusFailed
+		return &v, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return nil, fmt.Errorf("未知状态 %q，可用：pending/running/paused/finished/failed，或数字 0-4", raw)
+	}
+	if n < constants.TaskStatusPending || n > constants.TaskStatusFailed {
+		return nil, fmt.Errorf("状态 %d 超出范围，可用 0-4（0 待开始 / 1 运行中 / 2 暂停 / 3 完成 / 4 失败）", n)
+	}
+	return &n, nil
 }
 
 type getTaskInput struct {

@@ -12,6 +12,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/services/plugin"
 	"github.com/Autumn-27/ScopeSentry/internal/services/project"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/tasksync"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -335,15 +336,32 @@ func queueWeightsAhead(snap map[string]models.TaskQueueEntry, node string, pos i
 
 // taskSort 把 "<字段>:<asc|desc>" 解析成 Mongo 排序。
 // 字段走白名单：$sort 的键由前端传入时不校验就等于把查询暴露给任意字段（也会踩到没索引的字段）。
-func taskSort(spec string) bson.D {
-	allowed := map[string]string{
-		"name":      "name",
-		"status":    "status",
-		"progress":  "progress",
-		"creatTime": "creatTime",
-		"endTime":   "endTime",
-		"taskNum":   "taskNum",
+// taskSortFields 是排序白名单的唯一真相源。
+//
+// 暴露成包级变量是为了让 MCP 能在调用前拒绝非法字段（AllowedSortFields），
+// 而不是两处各写一份：白名单分叉的结果是「网页能排、Agent 报错」，或者更糟——
+// Agent 以为按某字段排了序，其实拿到了默认顺序。
+var taskSortFields = map[string]string{
+	"name":      "name",
+	"status":    "status",
+	"progress":  "progress",
+	"creatTime": "creatTime",
+	"endTime":   "endTime",
+	"taskNum":   "taskNum",
+}
+
+// AllowedSortFields 返回排序白名单字段（排序后稳定），给调用侧做入参校验用。
+func AllowedSortFields() []string {
+	out := make([]string, 0, len(taskSortFields))
+	for k := range taskSortFields {
+		out = append(out, k)
 	}
+	sort.Strings(out)
+	return out
+}
+
+func taskSort(spec string) bson.D {
+	allowed := taskSortFields
 	def := bson.D{{Key: "creatTime", Value: -1}}
 	spec = strings.TrimSpace(spec)
 	if spec == "" {

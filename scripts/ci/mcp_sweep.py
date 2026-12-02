@@ -211,6 +211,10 @@ def main():
         ('list_github_tasks', {'pageIndex': 1, 'pageSize': 2}),
         ('list_vulnerability_quarantine', {'pageIndex': 1, 'pageSize': 2}),
         ('get_config_check', {}),
+        # 任务列表筛选：状态/节点/排序都是 REST 与界面早有的能力，MCP 之前一个都没接
+        ('list_tasks', {'status': 'running', 'pageIndex': 1, 'pageSize': 2}),
+        ('list_tasks', {'status': '3', 'sort': 'creatTime:desc', 'pageIndex': 1, 'pageSize': 2}),
+        ('list_tasks', {'status': 'all', 'pageIndex': 1, 'pageSize': 2}),
         # 结果集删除的契约是 {ok:false, deleted:0, missing:[id]}，不存在的 id 不算错误
         # （见 MCP_CLOSURE 的登记）。所以它放在「期望成功」这一侧验契约，而不是 GUARD：
         # 用 isError 校验一个「按设计不报错」的工具，只会逼着实现去假报错。
@@ -378,6 +382,11 @@ def main():
         ('asset_distribution', {'dimension': 'nope'}),
         ('asset_distribution', {'dimension': ''}),
         ('list_assets', {'asset_type': 'nope'}),
+        # 状态拼错不能静默当成「全部」：否则「查失败任务」返回全量，调用方以为一条失败都没有
+        ('list_tasks', {'status': 'runing'}),
+        ('list_tasks', {'status': '9'}),
+        # 排序字段不在白名单要报错，不能悄悄退回默认顺序
+        ('list_tasks', {'sort': 'password:desc'}),
         # 字典/插件：字典不存在要报错（不能静默返回空），插件不存在要报错（不能假成功）。
         ('search_dictionary_lines', {'kind': 'port', 'name': '__nope__', 'keyword': '80'}),
         ('reinstall_plugin', {'node': '__nope__', 'hash': '__nope__', 'module': 'AssetMapping'}),
