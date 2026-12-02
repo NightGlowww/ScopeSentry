@@ -1306,6 +1306,13 @@ func (s *service) SweepStaleTasks(ctx context.Context, staleAfter time.Duration)
 			continue
 		}
 		taskstats.NotifyTerminal(task.Name, deadSet)
+		// 判死之后要让节点真的停手。
+		// 2026-12-02：节点并不监听服务端的终态，判失败后它仍会把任务跑完（数据照样落库），
+		// 于是 6 个槽位里可能有好几个在跑「库里已经 failed 的任务」，界面上完全看不出来。
+		// stop_task 是这个系统里已有的停任务通道，判死路径复用它。
+		if err := s.nodeService.RefreshConfig(ctx, models.Message{Name: "all", Type: "stop_task", Content: id}); err != nil {
+			logger.Error(fmt.Sprintf("broadcast stop_task for swept task %s: %v", id, err))
+		}
 		swept++
 		logger.Info(fmt.Sprintf("stale task marked failed after %d auto-resumes: %s (%s)", task.AutoResumeCount, task.Name, id))
 	}
