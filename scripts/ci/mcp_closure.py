@@ -92,6 +92,9 @@ WRITE_ROUNDTRIP = {
     'delete_pocs': '同一用例收尾：缺 confirm 在 schema 层被拒、confirm=false 被 RequireConfirm 拒 → confirm=true 回 deleted=1，随后 get_poc 报「不存在」',
 
     # 配置面（2026-12-02）：MCP 之前只能自检配置、不能改配置
+    # 通知通道（2026-12-02）：新增 → 列表回读 → 改 state → 回读 → 删除 → 列表归零
+    'save_notification': '线上往返：新建 ci-rt-notify-*（url 带 ?key= 探针值）→ list_notifications 回读 name/url 一致且 url 默认脱敏 → 按 id 改 state=false 回读 → 删除后列表归零；缺 confirm / 缺 name+url / 非法 ObjectID 三种拒绝分支由 sweep GUARD 覆盖',
+    'delete_notifications': '上一条的清理步：deleted=1；不存在的 id 回「没有删除任何记录」（不假成功），缺 confirm 被拒',
     'save_config': '线上幂等往返：get_config(deduplication) 读出 → save_config 原样写回（confirm=true）→ changedKeys 为空、readback 逐键一致；再改 hour 3→6 → changedKeys=[hour] → 改回 3 复核。缺 confirm / 未知 section / 文本段给 value / 键值段给 content / runNow=true 五种拒绝分支由 sweep GUARD 覆盖',
 }
 

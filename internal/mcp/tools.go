@@ -924,6 +924,19 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, saveConfig)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "list_notifications",
+		Description: listNotificationsToolDesc,
+	}, listNotifications)
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "save_notification",
+		Description: saveNotificationToolDesc,
+	}, saveNotification)
+	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "delete_notifications",
+		Description: deleteNotificationsToolDesc,
+	}, deleteNotifications)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "get_system_info",
 		Description: "系统运行状态：版本、启动时间、运行时长、节点在线数、任务数、Mongo/Redis 连接状态，以及主机磁盘/负载/内存（hostStats/hostWarnings）。用于排障与健康检查。",
 	}, getSystemInfo)

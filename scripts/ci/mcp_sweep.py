@@ -211,6 +211,8 @@ def main():
         ('list_github_tasks', {'pageIndex': 1, 'pageSize': 2}),
         ('list_vulnerability_quarantine', {'pageIndex': 1, 'pageSize': 2}),
         ('get_config_check', {}),
+        # 通知通道（2026-12-02）：只读列表，默认脱敏
+        ('list_notifications', {}),
         # 任务列表筛选：状态/节点/排序都是 REST 与界面早有的能力，MCP 之前一个都没接
         ('list_tasks', {'status': 'running', 'pageIndex': 1, 'pageSize': 2}),
         ('list_tasks', {'status': '3', 'sort': 'creatTime:desc', 'pageIndex': 1, 'pageSize': 2}),
@@ -272,6 +274,12 @@ def main():
         READ += [('get_asset_detail', {'asset_type': 'asset', 'id': ids['asset']})]
 
     GUARD = [
+        # 通知通道写：缺 confirm 必须拒；新建缺 name/url 必须拒；id 非法必须拒
+        ('save_notification', {'name': 'sweep-noop', 'url': 'http://127.0.0.1/x'}),
+        ('save_notification', {'confirm': True}),
+        ('save_notification', {'id': 'not-an-objectid', 'confirm': True}),
+        ('delete_notifications', {'ids': [NOPE]}),
+        ('delete_notifications', {'ids': [NOPE], 'confirm': True}),
         # 配置写：缺 confirm 必须拒（保存即通知所有扫描节点刷新，不能靠默认值放行）
         ('save_config', {'section': 'system', 'value': {'timezone': 'Asia/Shanghai'}}),
         # 未知配置段不能当成某个默认段
