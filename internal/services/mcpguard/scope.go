@@ -201,6 +201,7 @@ var ToolScopes = map[string]string{
 	"save_notification":    ScopeConfigWrite,
 	"delete_notifications": ScopeConfigWrite,
 	"get_quality_report":   ScopeSystemRead,
+	"get_mapping_status":   ScopeAssetRead,
 	"get_system_info":      ScopeNodeRead,
 
 	// 写侧第一批（v2.0.88）：只做 5 个，其余写操作（资产组编辑/重排、地契改删移动、

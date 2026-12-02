@@ -910,6 +910,11 @@ func registerTools(server *mcp.Server, allowedTools map[string]bool) {
 	}, getQualityReport)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{
+		Name:        "get_mapping_status",
+		Description: getMappingStatusToolDesc,
+	}, getMappingStatus)
+
+	addTool(server, allowedTools, &names, &mcp.Tool{
 		Name:        "get_config_check",
 		Description: getConfigCheckToolDesc,
 	}, getConfigCheck)

@@ -222,6 +222,8 @@ def main():
         # 用 isError 校验一个「按设计不报错」的工具，只会逼着实现去假报错。
         ('delete_result_set', {'id': NOPE, 'confirm': True}),
         ('get_quality_report', {}),
+        # 测绘容量（2026-12-02）：无参读，回答「还有多少没扫 / 还要多久」
+        ('get_mapping_status', {}),
         # 配置读写（2026-12-02）：默认脱敏读，Agent 能看出「哪段配了什么、哪些还没填」
         ('get_config', {'section': 'system'}),
         ('get_config', {'section': 'deduplication'}),
