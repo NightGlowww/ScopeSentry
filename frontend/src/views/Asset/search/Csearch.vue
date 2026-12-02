@@ -431,25 +431,62 @@ function handleCloseTag(tag: string) {
   } else {
     console.warn('handleClose function is not defined')
   }
+  // 关掉一个标签 = 改了一次筛选：必须落盘 + 重新取数。
+  // 父组件的 handleClose 只改内存里的 filter，以前既没 persistFilter 也没 getList，
+  // 于是「点掉标签，结果条数没变、刷新之后筛选又回来了」（2026-12-02 反馈）。
+  // 这里复用父组件的 handleFilterSearch：它既会 persistFilter 也会 getList。
+  const f = (props.getFilter && props.getFilter()) || {}
+  props.handleFilterSearch(searchParams.value || '', { ...f })
 }
 
 // 一行清干净：搜索标签 + 任务下拉 + 项目下拉。
 // 之前是「标签行显示任务条件」+「另一行再写一遍已按任务筛选」两个提示，
 // 用户看到两处重复信息（2026-11-27 反馈）。
+// 表头筛选、URL 带进来的条件都落在父组件的 filter 对象上，只靠 localDynamicTags
+// （搜索框里的标签）会漏掉它们 —— 用户看到「有筛选生效，但没有任何一处显示它」。
+// 这里把两边合起来：filter 里有、标签里还没有的，补一条 chip。
+const filterTags = computed<string[]>(() => {
+  const f = (props.getFilter && props.getFilter()) || {}
+  const seen = new Set(localDynamicTags.value)
+  const out: string[] = []
+  Object.keys(f).forEach((k) => {
+    const v = (f as any)[k]
+    if (v === undefined || v === null || v === '') return
+    const vals = Array.isArray(v) ? v : [v]
+    vals.forEach((one: any) => {
+      if (one === undefined || one === null || one === '') return
+      const tag = `${k}=${one}`
+      if (seen.has(tag)) return
+      seen.add(tag)
+      out.push(tag)
+    })
+  })
+  return out
+})
 const hasAnyFilter = computed(
   () =>
     localDynamicTags.value.length > 0 ||
+    filterTags.value.length > 0 ||
     (taskValue.value as string[]).length > 0 ||
     (projectValue.value as string[]).length > 0
 )
 function clearEverything() {
-  const hadTags = localDynamicTags.value.length > 0
+  // 「清空」必须真的把父组件的 filter 清掉。以前走的是 handleClose('close')，
+  // 父组件按 key='close' 去删，什么也删不到 —— 标签没了、数据却还是筛过的
+  // （2026-12-02 反馈：点清空之后还是「共 4 条结果」）。
+  const f = (props.getFilter && props.getFilter()) || {}
+  Object.keys(f).forEach((k) => delete (f as any)[k])
+  // 父组件的 dynamicTags 是同一个数组引用，就地清空即可，不用再加一个 prop
+  if (Array.isArray(props.dynamicTags)) {
+    ;(props.dynamicTags as string[]).splice(0)
+  }
   taskValue.value = []
   projectValue.value = []
   localDynamicTags.value = []
   searchParams.value = ''
-  if (hadTags && props.handleClose) {
-    props.handleClose('close')
+  if (props.handleFilterSearch) {
+    // 复用父组件的落盘 + 取数（persistFilter + getList），否则刷新后筛选又回来了
+    props.handleFilterSearch('', {})
     return
   }
   props.handleSearch('')
@@ -690,7 +727,7 @@ const openCreateTask = async () => {
           </div> -->
           <ElTag
             v-for="tag in localDynamicTags"
-            :key="tag"
+            :key="'t-' + tag"
             closable
             :disable-transitions="false"
             type="info"
@@ -708,6 +745,18 @@ const openCreateTask = async () => {
             <template v-else>
               {{ tag }}
             </template>
+          </ElTag>
+          <!-- 表头筛选 / URL 条件：只在 filter 对象里、没有对应搜索标签的那些 -->
+          <ElTag
+            v-for="tag in filterTags"
+            :key="'f-' + tag"
+            closable
+            :disable-transitions="false"
+            type="warning"
+            size="small"
+            @close="handleCloseTag(tag)"
+          >
+            {{ tag }}
           </ElTag>
           <!-- 清除入口跟标签同一行、同一个小字号链接：条件只在一处展示（2026-11-27） -->
           <ElButton
