@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 import sys
 
-from roots import MULTI_SUFFIX
+from roots import MULTI_SUFFIX, _SUFFIX_LEAD
 
 MONGO = ["sudo", "-n", "docker", "exec", "-i", "scopesentry-mongodb", "mongosh", "-u", "admin",
          "-p", "a873b84b7830de8b6bc296ee", "--authenticationDatabase", "admin", "ScopeSentry", "--quiet"]
@@ -62,16 +62,26 @@ var registrable = function (host) {
   if (MULTI[last2]) return p.slice(-3).join(".");
   return last2;
 };
+var SUFFIX_LEAD = __SUFFIX_JSON__;
 var reg = {};
-all.forEach(function (h) { reg[registrable(h)] = 1; });
+all.forEach(function (h) {
+  var g = registrable(h);
+  // `org.au` / `com.do` 这种整行就是后缀，不是房源：库内 rootDomain 里也混着这类值
+  var parts = g.split(".");
+  if (parts.length === 2 && SUFFIX_LEAD[parts[0]]) return;
+  reg[g] = 1;
+});
 out.registrableRoots = Object.keys(reg).length;
 var regSeen = {};
 Object.keys(seen).forEach(function (t) { regSeen[registrable(t)] = 1; });
 out.registrableNeverScanned = Object.keys(reg).filter(function (r) { return !regSeen[r] }).length;
 out.dirtyRoots = dirty;
 out.scannedTargets = Object.keys(seen).length;
+var allReg = Object.keys(reg);
 var pending = all.filter(function (r) { return !seen[r] });
 out.neverScanned = pending.length;
+var pendingReg = allReg.filter(function (r) { return !regSeen[r] });
+pending = pendingReg; // 后面的样本一律取自「可注册域且未扫」这一集合
 // 样本也要归并：`qaa.priceline.com` 这种其实是 priceline.com 的子域，直接展示会让人以为
 // 还有一堆奇怪房源没扫（2026-12-02）。
 var sampleReg = [];
@@ -86,6 +96,23 @@ out.samples = sampleReg.slice(0, 5);
 out.finished24h = db.task.countDocuments({ endTime: { $gte: cutoff } });
 out.finishedAll = db.task.countDocuments({ status: 3 });
 out.lowYield = db.task.countDocuments({ status: 3, "stats.asset": { $lte: 0 }, "stats.subdomain": { $lte: 2 } });
+out.lowYield24h = db.task.countDocuments({ status: 3, endTime: { $gte: cutoff },
+  "stats.asset": { $type: "number", $lte: 0 }, "stats.subdomain": { $type: "number", $lte: 2 } });
+// 墙钟取中位数而不是均值：均值会被「历史上卡在队列里好几天才收尾」的任务拉爆
+// （2026-12-02 实测最长一条 8722 分钟 = 6 天，那是队列卡死时代的残留，不是扫描耗时）。
+var walls = [];
+db.task.find({ status: 3, endTime: { $gte: cutoff } }, { creatTime: 1, endTime: 1 }).forEach(function (t) {
+  if (!t.creatTime || !t.endTime) return;
+  var a = new Date(String(t.creatTime).replace(/-/g, "/")).getTime();
+  var b = new Date(String(t.endTime).replace(/-/g, "/")).getTime();
+  if (isNaN(a) || isNaN(b)) return;
+  var m = Math.round((b - a) / 60000);
+  if (m >= 0) walls.push(m);
+});
+walls.sort(function (x, y) { return x - y });
+out.wallSamples = walls.length;
+out.medianWallMin = walls.length ? walls[Math.floor(walls.length / 2)] : null;
+out.p90WallMin = walls.length ? walls[Math.min(walls.length - 1, Math.floor(walls.length * 0.9))] : null;
 out.pending = db.task.countDocuments({ status: 0 });
 out.running = db.task.countDocuments({ status: 1 });
 print("CAPACITY=" + JSON.stringify(out));
@@ -93,8 +120,14 @@ print("CAPACITY=" + JSON.stringify(out));
 
 
 def run(local: bool, cutoff: str) -> dict:
-    js = JS_TMPL.replace("__CUTOFF__", cutoff).replace(
-        "__MULTI_JSON__", json.dumps({k: 1 for k in sorted(MULTI_SUFFIX)}))
+    js = (JS_TMPL.replace("__CUTOFF__", cutoff)
+          .replace("__MULTI_JSON__", json.dumps({k: 1 for k in sorted(MULTI_SUFFIX)}))
+          .replace("__SUFFIX_JSON__", json.dumps({k: 1 for k in sorted(_SUFFIX_LEAD)})))
+    # 占位符没被替换就等于把 JS 里的裸标识符抛给 mongosh：那条语句静默抛错、
+    # 后续语句照跑，结果是一份「看起来有数」的错误报告（2026-12-02 踩到，registrableRoots 变 0）。
+    for ph in ("__CUTOFF__", "__MULTI_JSON__", "__SUFFIX_JSON__"):
+        if ph in js:
+            raise SystemExit("占位符未替换：%s（脚本自身的问题，不要相信这次输出）" % ph)
     # 走临时文件而不是 input=js：mongosh 是逐行 REPL，用管道喂字符串时偶尔会停在
     # 「等待补全」状态、脚本静默跑不完（同一份脚本用 `< file` 喂就一定成功，2026-12-02 踩到）。
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
@@ -140,6 +173,9 @@ def main() -> int:
           % (d["scannedTargets"], never, d["registrableNeverScanned"]))
     print("近 24h 收尾 %d 个（%.1f/h）· 全部完成 %d · 低产 %d（%.0f%%）"
           % (d["finished24h"], rate, d["finishedAll"], d["lowYield"], low_ratio))
+    if d.get("medianWallMin") is not None:
+        print("墙钟（创建→完成，近 24h %d 个样本）：中位 %d 分钟 · P90 %d 分钟"
+              % (d["wallSamples"], d["medianWallMin"], d["p90WallMin"]))
     print("队列：待开始 %d · 运行中 %d" % (d["pending"], d["running"]))
     if d["samples"]:
         print("未扫样本：%s" % ", ".join(d["samples"]))
