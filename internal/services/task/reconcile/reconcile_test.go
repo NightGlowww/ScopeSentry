@@ -28,6 +28,7 @@ func TestStaleFinalizeReason(t *testing.T) {
 		t.Fatalf("reason = %q, want last end + percent", got)
 	}
 }
+
 // 跑到 100% 的任务必须收成「完成」：100% 的意思是每个目标都写了 *_end、资产已落库，
 // 只差节点把完成回执发回来。记成失败会让列表出现「进度 100% / 失败」这种自相矛盾的记录。
 func TestTerminalStatusForProgress(t *testing.T) {
@@ -78,4 +79,3 @@ func TestDecideStaleAction(t *testing.T) {
 		}
 	}
 }
-

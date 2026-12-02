@@ -111,8 +111,13 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 		for id := range current {
 			curIDs = append(curIDs, id)
 		}
-		// 用户主动停止的任务不能被「节点还声称在跑」翻回运行中
-		if _, perr := col.UpdateMany(ctx, bson.M{"_id": bson.M{"$in": curIDs}, "status": bson.M{"$ne": 1},
+		// 只从「待开始」提升。以前这里是 status != 1，于是终态也会被翻回来：
+		// 节点删除自己与回报完成之间有个窗口，声明还在、库里已经 status=3，
+		// 提升分支把完成的任务改回运行中，下一轮又判成孤儿回退到待开始，
+		// 最终停在「待开始 / 进度 100% / 带着 endTime」——重扫一遍还永远不结束
+		// （2026-12-02 实测 map-auto-1796183307-4：11:48 建、12:40 跑到 100%、13:19 仍是待开始）。
+		// 用户主动停止的任务同样不能被「节点还声称在跑」翻回运行中。
+		if _, perr := col.UpdateMany(ctx, bson.M{"_id": bson.M{"$in": curIDs}, "status": 0,
 			"stoppedByUser": bson.M{"$ne": true}}, bson.M{"$set": bson.M{
 			"status": 1, "failReason": "",
 		}}); perr != nil {
@@ -136,7 +141,12 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 	//  队列里的载荷还在，于是它被反复重跑、永远不结束）。
 	// 判据用真实进度写入：TaskInfo:time:<id> 还在（或刚过期但 Mongo 记录很新）就说明它在动。
 	orphanIDs := make([]primitive.ObjectID, 0, 8)
+	// 进度 100% 的不算孤儿：活已经干完了，只差「节点把完成回执发回来」这一步。
+	// 回退成待开始等于把它重新排进队列重扫一遍，而且再也到不了终态
+	// （2026-12-02：map-auto-1796183307-4 就是被这一步按下去的）。
+	// 这类任务留给 finalizeStaleTasks 按完成收尾。
 	if cursor, ferr := col.Find(ctx, bson.M{"status": 1, "_id": bson.M{"$nin": keep},
+		"progress":      bson.M{"$lt": 100},
 		"stoppedByUser": bson.M{"$ne": true}}, options.Find().SetProjection(bson.M{"_id": 1})); ferr == nil {
 		for cursor.Next(ctx) {
 			var row struct {
@@ -385,14 +395,15 @@ func lastProgressEnd(ctx context.Context, taskID string) time.Time {
 
 // finalizeStaleTasks 处理「有进度、但没有任何节点在跑」的任务：先重投，投不动才收尾。
 // 返回（重投数, 收尾数）。
-// 只处理 status=0、有进度、非用户停止、且不在队列/不在执行中的任务。
+// 处理 status=0（待开始）与 status=1（运行中但没人在跑，孤儿回退时被留下的 100% 任务）、
+// 有进度、非用户停止、且不在队列/不在执行中的任务。
 func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{}, liveNodes bool) (int, int, error) {
 	col := mongodb.DB.Collection("task")
 	cur, err := col.Find(ctx, bson.M{
-		"status":        0,
+		"status":        bson.M{"$in": []int{0, 1}},
 		"progress":      bson.M{"$gt": 0},
 		"stoppedByUser": bson.M{"$ne": true},
-	}, options.Find().SetProjection(bson.M{"_id": 1, "progress": 1, "name": 1, "autoResumeCount": 1}))
+	}, options.Find().SetProjection(bson.M{"_id": 1, "status": 1, "progress": 1, "name": 1, "autoResumeCount": 1}))
 	if err != nil {
 		return 0, 0, err
 	}
@@ -403,6 +414,7 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 	for cur.Next(ctx) {
 		var row struct {
 			ID              primitive.ObjectID `bson:"_id"`
+			Status          int                `bson:"status"`
 			Progress        int                `bson:"progress"`
 			Name            string             `bson:"name"`
 			AutoResumeCount int                `bson:"autoResumeCount"`
@@ -414,7 +426,10 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 			continue
 		}
 		lastEnd := lastProgressEnd(ctx, row.ID.Hex())
-		if !ShouldFinalizeStale(lastEnd, now, staleFinalizeGrace) {
+		// 进度 100% 自带证据，不必再等「最后一次进度写入」的时间戳：
+		// TaskInfo:progress hash 有 TTL，等它过期就再也判不出来，任务会永远停在
+		// 「待开始 100%」（2026-12-02 map-auto-1796183307-4 就是这个形态）。
+		if row.Progress < 100 && !ShouldFinalizeStale(lastEnd, now, staleFinalizeGrace) {
 			continue
 		}
 		// 先争取「继续跑」，再考虑收尾。
@@ -461,7 +476,8 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 		if len(unset) > 0 {
 			update["$unset"] = unset
 		}
-		res, uerr := col.UpdateOne(ctx, bson.M{"_id": row.ID, "status": 0}, update)
+		// 条件更新带上读到的状态：这一轮里状态可能已经被节点/用户改掉，不能盲写。
+		res, uerr := col.UpdateOne(ctx, bson.M{"_id": row.ID, "status": row.Status}, update)
 		if uerr != nil {
 			logger.Error("taskreconcile: finalize stale failed: " + uerr.Error())
 			continue
