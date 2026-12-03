@@ -216,7 +216,10 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 		"failParams": 1,
 		"node":       1,
 		"allNode":    1,
-		"startedAt":  1,
+		// stoppedByUser 必须投影：读路径要用它压过节点声明的「运行中」，
+		// 否则用户点过停止、但节点还没停下来的任务会一直显示在跑（2026-12-03 实测）。
+		"stoppedByUser": 1,
+		"startedAt":     1,
 		// 终态产出快照：列表要直接显示「这个任务产出了什么」，
 		// 不带这两个字段前端只能显示「—」，点进详情才知道（2026-11-28）
 		"stats":         1,
