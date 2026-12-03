@@ -42,4 +42,22 @@ echo "   queue=${Q:-?}（pending 用 /api/system/mapping-status 的 queue.pendin
 echo "== 5. 节点资源"
 ssh -o BatchMode=yes -o ConnectTimeout=20 "$NODE" 'timeout 15 sudo docker stats --no-stream --format "cpu={{.CPUPerc}} mem={{.MemUsage}}" scopesentry-scan'
 echo
+echo "== 6. 配置漂移（同一个参数在多处出现时，值必须一致）"
+SRV_NODE_CAP=$(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ProxyJump="$JUMP" "$APP" 'sudo -n docker exec scope-sentry printenv TASK_QUEUE_MAX_PER_NODE' 2>/dev/null | tr -d "\r")
+SRV_PREFIX_CAP=$(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ProxyJump="$JUMP" "$APP" 'sudo -n docker exec scope-sentry printenv TASK_QUEUE_MAX_PER_PREFIX' 2>/dev/null | tr -d "\r")
+FEED_CAP=$(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ProxyJump="$JUMP" "$APP" 'crontab -l 2>/dev/null | grep -oE "\-\-max-queue [0-9]+" | head -1' 2>/dev/null | grep -oE "[0-9]+" | tr -d "\r")
+echo "   队列上限：服务端=${SRV_NODE_CAP:-?} feeder=${FEED_CAP:-?}"
+if [ -n "${SRV_NODE_CAP:-}" ] && [ -n "${FEED_CAP:-}" ] && [ "$SRV_NODE_CAP" != "$FEED_CAP" ]; then
+  echo "   ! 队列上限两处不一致：feeder 比服务端保守会浪费缓冲（今晚踩过 20 vs 40）"
+fi
+echo "   同前缀上限：${SRV_PREFIX_CAP:-?}（应 >= 队列上限，否则大批量派发会被拒）"
+
+echo "== 7. 节点模块并发（权威源是 Redis hash，不是本地文件）"
+NODE_CFG=$(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ProxyJump="$JUMP" "$APP" "sudo -n docker exec scopesentry-redis ${RC} hget node:node-jp-01 modulesConfig" 2>/dev/null | tr -d "\r")
+AM=$(echo "$NODE_CFG" | grep -A1 "^assetMapping:" | grep -oE "[0-9]+" | head -1)
+AH=$(echo "$NODE_CFG" | grep -A1 "^assetHandle:" | grep -oE "[0-9]+" | head -1)
+MGC=$(echo "$NODE_CFG" | grep "^maxGoroutineCount:" | grep -oE "[0-9]+" | head -1)
+echo "   maxGoroutineCount=${MGC:-?} assetMapping=${AM:-?} assetHandle=${AH:-?}"
+case "${AM:-}" in ""|*[!0-9]*) ;; *) [ "$AM" -lt 10 ] && echo "   ! assetMapping=${AM} 偏低（<10）：这是 2026-12-04 之前的老值，单目标会跑十几分钟";; esac
+
 echo "结论：只有带 ! 的项需要动；没有 ! 就不要改任何参数。"
