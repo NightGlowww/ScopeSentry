@@ -27,6 +27,7 @@ gate() {
 
 echo '== 本地门禁 =='
 gate typecheck    bash scripts/ci/typecheck.sh
+gate frontend_sync python3 scripts/ci/frontend_sync.py   # 前端产物不能旧于源码
 # 前端单测：150 个用例（含 i18n 用词、failReason 码表、策略/严重度工具函数）
 gate unit_tests   bash scripts/ci/unit_tests.sh
 gate i18n_keys    node scripts/ci/i18n_keys.js
