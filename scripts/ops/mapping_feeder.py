@@ -587,7 +587,7 @@ def main():
     for root, subs, wc_pct in server_list:
         if len(picked) >= args.limit:
             break
-        if is_reserved(root):
+        if is_reserved(root) or is_infra(root):
             continue
         if root in scanned or any(p[0] == root for p in picked):
             continue
@@ -621,7 +621,7 @@ def main():
         # （2026-12-02 实测 limit=3 却建了 4 个任务）。
         if len(picked) >= args.limit:
             break
-        if is_reserved(root):
+        if is_reserved(root) or is_infra(root):
             continue
         if root in scanned:
             continue
