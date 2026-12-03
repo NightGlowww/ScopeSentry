@@ -139,6 +139,29 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 	if status != nil && *status >= 0 {
 		filter["status"] = *status
 	}
+	// 「运行中」这个筛选必须按节点声明来查，不能只查库里的 status。
+	//
+	// 2026-12-03 实测：节点声明 8 个在跑，库里 status=1 只有 1 条 ——
+	// 只把列表行的 status 覆盖掉是不够的：过滤和计数都发生在数据库侧，
+	// 用户点「运行中」标签只会看到 1 条。所以状态过滤要改写成
+	// `_id ∈ 运行中集合 OR status = 1`，让查询本身跟着权威源走。
+	if status != nil && *status == constants.TaskStatusRunning {
+		if ids := s.taskRepo.NodeRunningIDs(ctx); len(ids) > 0 {
+			in := make([]primitive.ObjectID, 0, len(ids))
+			for hex := range ids {
+				if oid, err := primitive.ObjectIDFromHex(hex); err == nil {
+					in = append(in, oid)
+				}
+			}
+			if len(in) > 0 {
+				delete(filter, "status")
+				filter["$or"] = []bson.M{
+					{"_id": bson.M{"$in": in}},
+					{"status": constants.TaskStatusRunning},
+				}
+			}
+		}
+	}
 
 	// 产出口径（对齐 ARL-Next 1.5.2 的 asset_yield / asset_types）：
 	// 只按 stats 快照判断，不去实时数产出——列表要快，且口径必须与「产出」列一致。
