@@ -71,3 +71,20 @@ ACMatcher is nil 计数: 0
 # 在服务端导出，再拷到各节点 /opt/scopesentry/scan/data/fingerprints.json
 mongosh --quiet --eval 'var o=[];db.FingerprintRules.find({},{fingerprint_id:1,rule:1}).forEach(d=>o.push({fingerprint_id:d.fingerprint_id||"",rule:d.rule||""}));print(JSON.stringify(o))' > fingerprints.json
 ```
+
+## 已知问题：多目标任务「停止」不生效（2026-12-03 实测）
+
+```
+23:47:37  recv RefreshConfig: {"type":"stop_task","content":"6b118b0137ba27259fe9b6d0"}
+23:47:38  stop task: 6b118b0137ba27259fe9b6d0
+23:47:57  stop task success: 6b118b0137ba27259fe9b6d0
+```
+
+节点回了「stop task success」，但 20 分钟后该任务仍在扫（5 分钟内 291 行 ripe.net 日志），
+库里 `status=1 stoppedByUser=true`。
+
+说明：停止只取消了外层上下文，**已经派发到每目标流水线的 worker 不检查取消信号**，
+于是多目标任务（播种 300 条那次）停不下来，一直占着槽位。
+
+缓解：播种上限已从 300 降到 30（约 1.5 小时），最坏情况有界。
+待修：节点侧每个目标开始前检查 `ctx.Done()`，停止时中断当前目标并退出循环。
