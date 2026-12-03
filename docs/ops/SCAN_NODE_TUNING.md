@@ -58,3 +58,26 @@ python3 scripts/ops/yield_report.py --hours 3
 **结论：这台 6 核配额上 8 个并发已经是上限。** 队列长期压在 20 条不是槽位不够，
 是六核撑不住更多并发；再要提吞吐只能靠「第二个节点」或「让单任务更便宜」，
 加槽位只会让每个任务都变慢。
+
+### 2026-12-04 00:55：关掉 URLScan 之后，瓶颈移到资产探测
+
+节点日志（单目标耗时）：
+
+```
+AssetMapping  mercadopago.com  11m34s
+AssetHandle   mercadopago.com  11m39s
+PortFingerprint canva.com      13m20s
+AssetHandle   canva.com        13m43s
+AssetHandle   github.com       15m05s
+```
+
+同期 **CPU 只有 1.7%** —— 全在等网络（HTTP 探测超时）。
+
+也就是说：URLScan 关掉后，时间并没有省下来，只是从「爬 URL」换成了「探测资产」。
+两个阶段都是「目标数 × 每条的网络等待」，真正要治的是**并发**而不是超时。
+
+### 另一个问题：重启后恢复的任务不受 MAX_TASKS 约束
+
+换镜像后 running 一度达到 **13 个**（MAX_TASKS=8）。节点从 pebbledb 恢复旧任务时
+把它们全部拉起，没有重新排队。结果：并发超卖、每个任务都变慢。
+待修：恢复时按 MAX_TASKS 截断，超出的退回队列。
