@@ -69,21 +69,21 @@ func jsonToolResultSlim(v any) (*mcp.CallToolResult, any, error) {
 		}
 		if len(encoded) <= mcpResultByteBudget {
 			if m, ok := generic.(map[string]any); ok {
-				m["truncated"] = true
-				m["truncatedReason"] = "响应超过 128 KB 预算：长字符串已截断到 512 字符，列表已按需裁短"
-				m["truncatedHint"] = "需要完整字段用 get_asset_detail / get_task；需要更多行请缩小 pageSize 或加筛选条件"
-				// 三个字段**始终**给出：只截字符串、没裁列表时必须显式说「没有裁行」，
-				// 否则消费方看到 truncated=true 却不知道裁了什么（2026-12-04 被 CI 的
-				// mcp_budget 逮到：list_assets 126 KB 被瘦身但缺 truncatedList/requestedRows/returnedRows）。
+				// truncated 的语义是「**行**被裁掉了」，不是「任何东西被改短了」。
+				// 只截长字符串时不能打 truncated：调用方看到它只会去调 pageSize，
+				// 而真正该做的是「这一行里的字段不全，去详情接口」。
+				// 2026-12-04 被 CI 的 mcp_budget 连逮两次，根因就是这里把两种损失混成了一个标志。
 				if cut != nil {
+					m["truncated"] = true
+					m["truncatedReason"] = "响应超过 128 KB 预算：列表已按需裁短"
 					m["truncatedList"] = cut.path
 					m["requestedRows"] = cut.before
 					m["returnedRows"] = cut.after
 					m["truncatedHint"] = "被裁的是 " + cut.path + "；需要完整数据请缩小 pageSize 或加 filter"
 				} else {
-					m["truncatedList"] = ""
-					m["requestedRows"] = 0
-					m["returnedRows"] = 0
+					// 只瘦了字符串：单独用一个字段说清楚，别冒充「行被裁了」。
+					m["stringsSlimmed"] = true
+					m["stringsSlimmedNote"] = "长文本字段已截断到 512 字符，完整内容请用对应详情工具"
 				}
 				if final, err2 := json.MarshalIndent(generic, "", "  "); err2 == nil {
 					return rslim(final)
