@@ -107,6 +107,10 @@ RESERVED_NAMES = ('example.com', 'example.net', 'example.org')
 
 GIANT_STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.last_giant')
 GIANT_INTERVAL = int(os.environ.get('GIANT_INTERVAL_MIN', '60')) * 60
+# 大根域阈值。必须放在模块级：create_giant_if_due 是模块级函数，看不到 main() 里的局部变量。
+# 2026-12-03 实测：原先写在 main() 里，播种那次改动让 create_giant_if_due 引用了它，
+# 于是每轮 cron 都在 `NameError: name 'GIANT' is not defined` 处崩掉 —— feeder 静默停摆。
+GIANT = 300
 
 
 # 单实例锁。
@@ -577,7 +581,6 @@ def main():
     # 一旦两个并发槽位都被它占住，整条流水线的完成数就归零（2026-11-29 实测：
     # telenor.se 627 条 + nubank.com.br 239 条同时开跑，一小时零任务完成、资产增长停滞）。
     # 新根域通常只有几条到几十条子域，跑得快、产出密度高，应该优先。
-    GIANT = 300
     # 「已知子域 1~5 条」这一段是产出洼地（2026-12-02 按库存分档实测，1182 个完成任务）：
     #   库存 0 条   → 202 个任务，均产出 89，零产出 29%
     #   库存 1~5 条 → 236 个任务，均产出 6.5，零产出 81%，低产 64%   ← 洼地
