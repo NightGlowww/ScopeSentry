@@ -380,13 +380,32 @@ def read_roots_file(path):
 RESCAN_DAYS_ARG = [3]
 
 
-def server_candidates(limit):
+def candidates_adaptive(limit):
+    """先按配置的重扫窗口取候选；不够用时放宽到 1 天。
+
+    为什么（2026-12-04）：3 天窗口的候选被吃干之后，队列掉到 1 条、feeder 只能去 roots.txt
+    里捞小站（1944.pl 那种，产出≈0）。而同一时刻 1 天窗口有 500+ 条候选 ——
+    差别只是「愿不愿意重扫一两天前扫过的根域」。
+
+    宁可重扫，也不要空转：空转的槽位产出是 0，重扫至少能确认资产还在。
+    """
+    want = max(limit, 20)
+    out = server_candidates(want)
+    if len(out) < want // 4 and RESCAN_DAYS_ARG[0] > 1:
+        wider = server_candidates(want, days=1)
+        if len(wider) > len(out):
+            print("  candidate pool thin (%d) -> widen rescan window to 1 day (%d)" % (len(out), len(wider)))
+            out = wider
+    return out
+
+
+def server_candidates(limit, days=None):
     """返回 [(root, subs, wildcardPct)]；拿不到就返回空列表（不因此停摆）。"""
     try:
         token = login()
         # 必须带上重扫窗口：服务端默认会用「历史上扫过的全部目标」排除候选，
         # 那样任何扫过一次的根域（包括所有 300+ 大根域）永远进不了候选池。
-        body = json.dumps({'limit': max(limit, 20), 'days': RESCAN_DAYS_ARG[0]}).encode()
+        body = json.dumps({'limit': max(limit, 20), 'days': (days if days is not None else RESCAN_DAYS_ARG[0])}).encode()
         req = urllib.request.Request(BASE + '/api/system/mapping-candidates', data=body, method='POST',
                                      headers={'Content-Type': 'application/json',
                                               'Authorization': 'Bearer ' + token})
@@ -514,7 +533,7 @@ def create_giant_if_due(args):
     """
     if not giant_slot_available():
         return
-    candidates = server_candidates(max(args.limit * 40, 200))
+    candidates = candidates_adaptive(max(args.limit * 40, 200))
     for root, subs, wc in sorted(candidates, key=lambda c: -c[1]):
         if subs < GIANT:
             continue
@@ -620,7 +639,7 @@ def main():
     # 「新发现、还没铺开」的房源只能来自外部清单（roots.txt），库内候选天生偏穷。
     # 所以顺序是：roots.txt 里库存 0 的 → 服务端 20~299 → 服务端 6~19 → roots.txt 其余。
     server_giants = []
-    server_list = server_candidates(max(args.limit * 40, 200))
+    server_list = candidates_adaptive(max(args.limit * 40, 200))
     # **不要在这里重新排序**：服务端已经按「资产/子域」比值升序给出（2026-12-04 起），
     # 那个顺序才是我们要的——比值低=子域多但没探过。过去这里按「20~299 档优先 + 子域多」重排，
     # 会把服务端的排序完全覆盖，等于那项改动白做。
