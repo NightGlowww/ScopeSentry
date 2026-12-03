@@ -463,11 +463,30 @@ def is_wildcard(root):
     return 'WILDCARD' in p.stdout
 
 
-def create_task(tok, root, idx, prefix='map-auto-'):
+def known_subdomains(root, limit=300):
+    """取库里已知的子域列表，用来给大根域**播种**。
+
+    为什么需要：2026-12-03 实测 gitlab.com（库里已知 635 条子域）按「只给 apex」跑，
+    14 分钟只产出 1 条子域、2 个资产 —— 子域枚举的公开数据源大面积 403，
+    枚举环节一失败，后面所有阶段就没东西可扫。而库里的 635 条子域本来就是资产。
+    """
+    js = ("db.getSiblingDB('ScopeSentry').subdomain.find({rootDomain:'" + root +
+          "'},{host:1}).limit(" + str(int(limit)) + ").forEach(function(d){print('H|'+d.host);});")
+    out = []
+    for line in mongo_eval(js).splitlines():
+        s = line.strip()
+        if s.startswith('H|'):
+            h = s[2:].strip().lower()
+            if h and '.' in h and ' ' not in h:
+                out.append(h)
+    return out
+
+
+def create_task(tok, root, idx, prefix='map-auto-', targets=None):
     # 大根域用 `giant-` 前缀：服务端看到这个前缀会把任务插到队列**队首**。
     # 依据是单位槽位产出（300+ 档 5.3 资产/槽位分钟 vs 主力档 1.1），
     # 让大活排在 20 条快任务后面等 100 分钟是纯亏损。
-    body = {'name': '%s%d-%d' % (prefix, int(time.time()), idx), 'target': root, 'ignore': '',
+    body = {'name': '%s%d-%d' % (prefix, int(time.time()), idx), 'target': targets or root, 'ignore': '',
             'template': 'default', 'allNode': True, 'node': [], 'project': [], 'duplicates': ''}
     req = urllib.request.Request(BASE + '/api/task/add', data=json.dumps(body).encode(), method='POST',
                                  headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok})
@@ -498,7 +517,9 @@ def create_giant_if_due(args):
         if tok is None:
             return
         print('slow lane giant (queue full):', root, '(known subs %d)' % subs)
-        print(root, '->', create_task(tok, root, 0, prefix='giant-'))
+        seeds = known_subdomains(root)
+        print('  giant seeds:', len(seeds))
+        print(root, '->', create_task(tok, root, 0, prefix='giant-', targets='\n'.join([root] + seeds)))
         mark_giant_picked()
         return
 
@@ -741,7 +762,12 @@ def main():
     for i, (root, _n) in enumerate(picked):
         # picked 里的大根域（慢车道）同样用 giant- 前缀，让它插队首。
         pre = 'giant-' if _n >= GIANT else 'map-auto-'
-        print(root, '->', create_task(tok, root, i, prefix=pre))
+        tg = None
+        if pre == 'giant-':
+            seeds = known_subdomains(root)
+            print('  giant seeds:', len(seeds))
+            tg = '\n'.join([root] + seeds)
+        print(root, '->', create_task(tok, root, i, prefix=pre, targets=tg))
     return 0
 
 
