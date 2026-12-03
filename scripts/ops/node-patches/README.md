@@ -123,3 +123,19 @@ mongosh --quiet --eval 'var o=[];db.FingerprintRules.find({},{fingerprint_id:1,r
 
 **验证**：换镜像后 12 分钟内 `URLScan module start` 计数 **0**（此前每几分钟一条），
 8 个任务正常开始，CPU 77%。
+
+### 2026-12-04 01:40：URLScan 跳过被回退（它破坏了任务收尾）
+
+`urlskip-1204` 镜像跑起来后：模块层面正常（6 分钟 56 次 `module end`），
+但 **6 分钟内 0 次 `Task end`**，任务收不了尾。
+40 分钟日志统计：`scan` 模块启动 611 次、其中 **253 次没有对应的结束**。
+
+判断：**同时**让 WebCrawler 与 URLScan 走 `newPass` 占位时，两个 pass 都会 `close(下游输入通道)`，
+关闭语义重叠，目标级链条不闭合（WebCrawler 单独跳过是原有行为、长期无问题，说明单个 pass 是安全的）。
+
+**回退**：镜像换回 `webfinger-1203d`、`SS_SKIP_MODULES` 恢复四项，URLScan 不再跳过。
+**替代方案**：把 URLScan 参数压到 `-t 5 -timeout 5 -depth 1 -et 1`（单次最多 1 分钟、只爬一层）。
+纯参数改动，不碰链条。
+
+教训：跳过模块这件事，**一个 pass 安全、两个 pass 就要验证收尾**；
+验证方式不是看模块跑不跑，而是看 **Task end 有没有出现**。
