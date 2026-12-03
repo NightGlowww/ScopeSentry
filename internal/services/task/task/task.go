@@ -1067,7 +1067,16 @@ func (s *service) ProcessTaskProgress(ctx context.Context, task models.Task) err
 			}()
 
 		} else {
-			// 更新任务进度与状态（待开始 → 运行中）
+			// 进度快照不能作为「状态后退」的证据。
+			//
+			// 2026-12-03 实测：某个任务（atolls.com）每 2 分钟被对账提升成运行中、又被写回待开始，
+			// 库里找不到任何「主动置 0」的痕迹（failReason / reconcileNote / autoResumeCount 都是空）。
+			// 这类来回翻最可能的来源就是这里：本函数的 `task.Status` 是在循环开始时读的快照，
+			// 如果那一刻恰好读到 0，就把 0 原样写回去，覆盖掉对账刚写的 1 —— 典型的丢失更新。
+			// 进度轮询的职责是「往前推」，不是「往回写」，所以不允许它降级状态。
+			if nextStatus < task.Status {
+				nextStatus = task.Status
+			}
 			set := bson.M{
 				"progress": progress,
 				"status":   nextStatus,
