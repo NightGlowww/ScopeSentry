@@ -333,6 +333,25 @@ def apex_alive(root):
     return p.returncode == 0
 
 
+def http_alive(root, timeout=1.5):
+    """apex 或 www 是否有活的 HTTP(S) 服务（TCP 连接，不走代理）。
+
+    2026-12-03 实测：apex_alive 只看 DNS，mef.gov.mz 这类「能解析、但没有任何服务」的域名照样进队，
+    跑 40 分钟后产出 0 子域 0 资产 —— 当天 15:00 之后 11 个零产出任务里 3 个是这种。
+    端口扫描阶段对着一堆没有回应的 IP 等超时，是这些任务耗时 40 分钟的直接原因。
+    """
+    import socket
+    # 只探三个最可能的入口，超时压到 1.5s：这个检查在候选循环里，慢一点就会拖住整轮选源。
+    targets = [(root, 443), (root, 80), ('www.' + root, 443)]
+    for h, port in targets:
+        try:
+            with socket.create_connection((h, port), timeout=timeout):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def is_wildcard(root):
     label = 'sswc%d.%s' % (random.randint(10**6, 10**7), root)
     cmd = 'getent hosts %s >/dev/null 2>&1 && echo WILDCARD || echo CLEAN' % label
@@ -517,6 +536,11 @@ def main():
                 continue
             if not apex_alive(root):
                 print('skip dead root:', root)
+                continue
+            # 库存 0 的候选额外要求「真的有 HTTP 服务」：只看 DNS 会放进一堆能解析但没有任何服务的死域名，
+            # 它们会占着一个槽位跑满 40 分钟、产出 0（2026-12-03 实测占零产出任务的 3/11）。
+            if not http_alive(root):
+                print('skip no-http root:', root)
                 continue
             if is_wildcard(root):
                 print('skip wildcard root:', root)
