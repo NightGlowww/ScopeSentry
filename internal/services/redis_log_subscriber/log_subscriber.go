@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/Autumn-27/ScopeSentry/internal/services/project"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/task"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"strings"
 	"sync"
 	"time"
@@ -208,9 +209,29 @@ func checkNodeTask(ctx context.Context, nodeName string) error {
 		}
 	}
 
+	// 已在跑的也别再推一次。
+	//
+	// 2026-12-03 定位：查询条件里 status ∈ {待开始, 运行中}，而节点取到任务后是 LPOP，
+	// 队列里就没有它了 —— 于是「正在跑」的任务每次节点上报都会被**重新推进队列**。
+	// 同一条任务于是同时存在于「队列」和「运行中集合」两处：服务端一会儿按队列把它当排队、
+	// 一会儿按声明把它当运行中，状态每两分钟翻一次（日志里 promoted=5/6 连续刷屏），
+	// 节点还可能把同一个根域重复跑一遍 —— 重扫出来的资产是 upsert，不会新增文档，
+	// 表现就是「任务一直在跑、资产产出却是 0」。
+	//
+	// 运行中集合是节点自己写的，比 status 字段更可信，用它再挡一次。
+	runningNow := map[string]bool{}
+	for _, id := range nodetasks.IDsOf(ctx, redisdb.Client, nodeName) {
+		runningNow[id] = true
+	}
+
 	// 处理每个任务
+	skippedRunning := 0
 	for _, taskDoc := range tasks {
 		if alreadyQueued[taskDoc.ID.Hex()] {
+			continue
+		}
+		if runningNow[taskDoc.ID.Hex()] {
+			skippedRunning++
 			continue
 		}
 		// 获取任务模板数据
@@ -232,6 +253,10 @@ func checkNodeTask(ctx context.Context, nodeName string) error {
 			logger.Error("Failed to push node task", zap.String("node", nodeName), zap.Error(err))
 			continue
 		}
+	}
+	// 有跳过就记一条：这条日志是「重复投递」是否还在发生的唯一观测点。
+	if skippedRunning > 0 {
+		logger.Info(fmt.Sprintf("checkNodeTask: node=%s skipped %d already-running task(s)", nodeName, skippedRunning))
 	}
 
 	return nil
