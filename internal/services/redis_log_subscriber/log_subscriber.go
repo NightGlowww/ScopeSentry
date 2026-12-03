@@ -248,7 +248,20 @@ func checkNodeTask(ctx context.Context, nodeName string) error {
 			continue
 		}
 
-		// 推送到 Redis（nodeTaskKey 已在循环外算好）
+		// 推送到 Redis（nodeTaskKey 已在循环外算好）。
+		//
+		// 大根域（名字以 giant- 开头，由 feeder 的慢车道创建）插到队首。
+		// 依据是单位槽位产出：300+ 档实测 243 资产/46 分钟 ≈ 5.3 资产每槽位分钟，
+		// 当前主力档位约 1.1 —— 让大根域排到队尾等 100 分钟，等于用 1.1 的产能占着槽位。
+		// 注意只影响**顺序**，不影响谁被派出去（派发频率仍由 feeder 按小时节流）。
+		if strings.HasPrefix(taskDoc.Name, "giant-") {
+			if err := redisdb.Client.LPush(ctx, nodeTaskKey, taskDataJSON).Err(); err != nil {
+				logger.Error("Failed to push node task (priority)", zap.String("node", nodeName), zap.Error(err))
+				continue
+			}
+			logger.Info(fmt.Sprintf("checkNodeTask: node=%s pushed giant task to front: %s", nodeName, taskDoc.Name))
+			continue
+		}
 		if err := redisdb.Client.RPush(ctx, nodeTaskKey, taskDataJSON).Err(); err != nil {
 			logger.Error("Failed to push node task", zap.String("node", nodeName), zap.Error(err))
 			continue

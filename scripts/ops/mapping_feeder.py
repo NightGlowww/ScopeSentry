@@ -458,8 +458,11 @@ def is_wildcard(root):
     return 'WILDCARD' in p.stdout
 
 
-def create_task(tok, root, idx):
-    body = {'name': 'map-auto-%d-%d' % (int(time.time()), idx), 'target': root, 'ignore': '',
+def create_task(tok, root, idx, prefix='map-auto-'):
+    # 大根域用 `giant-` 前缀：服务端看到这个前缀会把任务插到队列**队首**。
+    # 依据是单位槽位产出（300+ 档 5.3 资产/槽位分钟 vs 主力档 1.1），
+    # 让大活排在 20 条快任务后面等 100 分钟是纯亏损。
+    body = {'name': '%s%d-%d' % (prefix, int(time.time()), idx), 'target': root, 'ignore': '',
             'template': 'default', 'allNode': True, 'node': [], 'project': [], 'duplicates': ''}
     req = urllib.request.Request(BASE + '/api/task/add', data=json.dumps(body).encode(), method='POST',
                                  headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok})
@@ -490,7 +493,7 @@ def create_giant_if_due(args):
         if tok is None:
             return
         print('slow lane giant (queue full):', root, '(known subs %d)' % subs)
-        print(root, '->', create_task(tok, root, 0))
+        print(root, '->', create_task(tok, root, 0, prefix='giant-'))
         mark_giant_picked()
         return
 
@@ -730,7 +733,9 @@ def main():
         return 0
     tok = login()
     for i, (root, _n) in enumerate(picked):
-        print(root, '->', create_task(tok, root, i))
+        # picked 里的大根域（慢车道）同样用 giant- 前缀，让它插队首。
+        pre = 'giant-' if _n >= GIANT else 'map-auto-'
+        print(root, '->', create_task(tok, root, i, prefix=pre))
     return 0
 
 
