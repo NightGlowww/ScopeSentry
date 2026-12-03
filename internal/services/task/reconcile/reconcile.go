@@ -97,18 +97,14 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 			ids = append(ids, id)
 		}
 		alive := map[primitive.ObjectID]struct{}{}
-		// 只保留「确实可能在跑」的 id：status=1，或者 status=0 但刚创建（节点已领走、
-		// 进度还没回写的那个瞬间）。
+		// 只清理「库里已经是终态（完成/失败）」或文档不存在的 id。
 		//
-		// 2026-12-04 实测：一批任务被节点领走后没跑成（节点重启/前缀上限拒绝入队），
-		// 库里停在 status=0，而 id 一直留在 runningTasks 里 —— checkNodeTask 看到「已在运行集合」
-		// 就永远不再重投，这些任务挂了 5 个多小时。
-		// 加 10 分钟宽限期是为了不误伤「刚被领走、状态还没翻」的任务。
-		recent := time.Now().Add(-10 * time.Minute).Format("2006-01-02 15:04:05")
-		cursor, cerr := col.Find(ctx, bson.M{"_id": bson.M{"$in": ids}, "$or": []bson.M{
-			{"status": 1},
-			{"status": 0, "creatTime": bson.M{"$gte": recent}},
-		}}, options.Find().SetProjection(bson.M{"_id": 1}))
+		// 2026-12-04 教训：曾把条件收紧成「status=0 且创建超过 10 分钟也清掉」，
+		// 结果把**正在跑的任务**从集合里删了（它们的库里状态还是 0，因为进度还没回写），
+		// Redis 里 runningTasks 只剩 1 个，而节点自报 Running=8 —— 读路径直接失真。
+		// 僵尸任务的根因是「入队被拒却留下文档」，已在 createScan 里用 rejectTask 修掉；
+		// 这里不要再动 status=0 的 id。
+		cursor, cerr := col.Find(ctx, bson.M{"_id": bson.M{"$in": ids}, "status": bson.M{"$in": []int{0, 1}}}, options.Find().SetProjection(bson.M{"_id": 1}))
 		if cerr == nil {
 			var rows []struct {
 				ID primitive.ObjectID `bson:"_id"`
