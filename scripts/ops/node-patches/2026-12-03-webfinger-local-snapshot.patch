@@ -1,0 +1,244 @@
+diff --git a/internal/configupdater/configupdater.go b/internal/configupdater/configupdater.go
+index c51c333..5c69c40 100644
+--- a/internal/configupdater/configupdater.go
++++ b/internal/configupdater/configupdater.go
+@@ -9,6 +9,7 @@ package configupdater
+ 
+ import (
+ 	"context"
++	"encoding/json"
+ 	"errors"
+ 	"fmt"
+ 	"github.com/Autumn-27/ScopeSentry-Scan/internal/config"
+@@ -22,9 +23,11 @@ import (
+ 	goRedis "github.com/redis/go-redis/v9"
+ 	"go.mongodb.org/mongo-driver/bson"
+ 	"go.mongodb.org/mongo-driver/bson/primitive"
++	"go.mongodb.org/mongo-driver/mongo/options"
+ 	"gopkg.in/yaml.v3"
+ 	"os"
+ 	"path/filepath"
++	"time"
+ )
+ 
+ // UpdateGlobalModulesConfig 拉取server的全局模块配置
+@@ -64,37 +67,78 @@ func UpdateNodeModulesConfig() {
+ 	logger.SlogInfoLocal("node config load end")
+ }
+ 
+-// UpdateDictionary 更新字典文件
++// localDictCount 数本地已有的字典文件数（启动时决定要不要再拉一次远端）。
++func localDictCount() int {
++	entries, err := os.ReadDir(global.DictPath)
++	if err != nil {
++		return 0
++	}
++	n := 0
++	for _, e := range entries {
++		if !e.IsDir() {
++			n++
++		}
++	}
++	return n
++}
++
++// fetchFilesByPattern 给远端拉取加硬超时。
++//
++// 为什么要：mongo driver 的 Find 用的是 context.TODO()，链路丢包时没有 deadline，
++// 会永久卡在 readWireMessage 上，整个启动流程就此停住。
++// 2026-12-01 实测：JP 节点到服务器的 Tailscale 25%% 丢包，节点每次启动都卡在
++// UpdateDictionary，队列里 13 个任务 40 分钟没人跑。
++func fetchFilesByPattern(pattern string, timeout time.Duration) (map[string][]byte, error) {
++	type fetched struct {
++		files map[string][]byte
++		err   error
++	}
++	ch := make(chan fetched, 1)
++	go func() {
++		files, err := mongodb.MongodbClient.FindFilesByPattern(pattern)
++		ch <- fetched{files, err}
++	}()
++	select {
++	case r := <-ch:
++		return r.files, r.err
++	case <-time.After(timeout):
++		return nil, fmt.Errorf("拉取字典超时（%%s）", timeout)
++	}
++}
++
++// UpdateDictionary 更新字典文件。
++//
++// 启动时的全量拉取（id=="all"）在本地已有字典时直接跳过：这些文件从 11-29 起就在
++// ./dictionaries 里，每次重启再走一遍 Tailscale 拉 8.2 MB 既慢又容易被丢包卡死。
++// 运行期远端改字典会带具体 id 调进来，那条路径照旧下载。
+ func UpdateDictionary(id string) {
+ 	logger.SlogInfoLocal("UpdateDictionary load begin")
+-	var results map[string][]byte // 根据实际数据结构定义类型
+-	var err error
+ 	if id == "all" {
+-		results, err = mongodb.MongodbClient.FindFilesByPattern(".*")
+-		if err != nil {
+-			logger.SlogErrorLocal(fmt.Sprintf("UpdateDictionary load error: %v", err))
+-			return
+-		}
+-	} else {
+-		results, err = mongodb.MongodbClient.FindFilesByPattern(id)
+-		if err != nil {
+-			logger.SlogErrorLocal(fmt.Sprintf("UpdateDictionary load error: %v", err))
++		if n := localDictCount(); n > 0 {
++			logger.SlogInfoLocal(fmt.Sprintf("UpdateDictionary skip: 本地已有字典文件，跳过远端全量拉取", n))
+ 			return
+ 		}
+ 	}
+-	for id, content := range results {
+-		filePath := filepath.Join(global.DictPath, id)
+-		err = utils.Tools.EnsureFilePathExists(filePath)
+-		if err != nil {
+-			logger.SlogErrorLocal(fmt.Sprintf("SubDomainDic create file folder error: %v - %v", id, err))
++	pattern := ".*"
++	if id != "all" {
++		pattern = id
++	}
++	results, err := fetchFilesByPattern(pattern, 90*time.Second)
++	if err != nil {
++		logger.SlogErrorLocal(fmt.Sprintf("UpdateDictionary load error: %%v", err))
++		return
++	}
++	for name, content := range results {
++		filePath := filepath.Join(global.DictPath, name)
++		if err := utils.Tools.EnsureFilePathExists(filePath); err != nil {
++			logger.SlogErrorLocal(fmt.Sprintf("SubDomainDic create file folder error: %%v - %%v", name, err))
+ 			return
+ 		}
+-		err = utils.Tools.WriteByteContentFile(filePath, content)
+-		if err != nil {
+-			logger.SlogErrorLocal(fmt.Sprintf("SubDomainDic writing file error: %v - %v", id, err))
++		if err := utils.Tools.WriteByteContentFile(filePath, content); err != nil {
++			logger.SlogErrorLocal(fmt.Sprintf("SubDomainDic writing file error: %%v - %%v", name, err))
+ 		}
+ 	}
+-	logger.SlogInfoLocal("UpdateDictionary load end")
++	logger.SlogInfoLocal(fmt.Sprintf("UpdateDictionary load end (%%d)", len(results)))
+ }
+ 
+ func UpdateSubfinderApiConfig() {
+@@ -278,29 +322,106 @@ type tmpWebFinger struct {
+ 	Rule          string             `bson:"rule"`
+ }
+ 
++// webFingerLocalFile 指纹规则的本地快照。
++//
++// 为什么要有它：2026-12-03 实测，节点启动时要一次读 6863 条 FingerprintRules（约 3.4MB），
++// 而节点是通过 Tailscale 连服务端 Mongo 的，连续多次在 60~70 秒后报
++// "incomplete read of full message"，随后函数返回、global.WebFingers 保持 nil ——
++// 整个进程生命周期里每个资产都打一行 "WebFinger ACMatcher is nil"，资产没有任何技术指纹。
++//
++// 这类「启动依赖一个远端大查询」的设计，链路一抖就静默降级。改成：
++//  1. 优先读本地快照（运维随镜像/数据目录带过来），启动不受网络影响；
++//  2. 本地没有才去远端分页拉，带 45 秒超时，成功后回写本地快照供下次使用；
++//  3. 两条路都失败时装空匹配器兜底，绝不留 nil。
++const webFingerLocalFile = "/apps/data/fingerprints.json"
++
++// webFingerFirstLoad 区分「进程启动」与「服务端推来配置更新」两种调用。
++//
++// 启动时优先本地快照（快、不受链路影响）；但配置更新必须能拉到**新**指纹，
++// 否则节点会永远用旧快照 —— 那是另一种慢性失真。
++var webFingerFirstLoad = true
++
+ func UpdateWebFinger() {
+ 	logger.SlogInfoLocal("WebFinger load begin")
+-	var tmpWebF []tmpWebFinger
+-	if err := mongodb.MongodbClient.FindAll("FingerprintRules", bson.M{}, bson.M{"_id": 1, "rule": 1, "fingerprint_id": 1}, &tmpWebF); err != nil {
+-		logger.SlogErrorLocal(fmt.Sprintf("WebFinger load error: %v", err))
++
++	if webFingerFirstLoad {
++		webFingerFirstLoad = false
++		if fingers, err := loadWebFingersFile(webFingerLocalFile); err == nil && len(fingers) > 0 {
++			global.WebFingers = &types.WebFingerCore{ACMatcher: BuildACMatcher(fingers)}
++			logger.SlogInfoLocal(fmt.Sprintf("WebFinger load end (%d fingerprints, local snapshot)", len(fingers)))
++			return
++		} else if err != nil {
++			logger.SlogErrorLocal(fmt.Sprintf("WebFinger local snapshot unusable (%s): %v", webFingerLocalFile, err))
++		}
++	}
++
++	// 远端优先（配置更新走的就是这条路）；失败则沿用当前匹配器，绝不留 nil。
++	fingers, err := loadWebFingersRemote()
++	if err != nil {
++		if global.WebFingers != nil && global.WebFingers.ACMatcher != nil {
++			logger.SlogErrorLocal(fmt.Sprintf("WebFinger refresh failed, keeping current matcher: %v", err))
++			return
++		}
++		global.WebFingers = &types.WebFingerCore{ACMatcher: BuildACMatcher(nil)}
++		logger.SlogErrorLocal(fmt.Sprintf("WebFinger remote load failed: %v ; installed EMPTY matcher (assets will have no technologies)", err))
+ 		return
+ 	}
+-	var fingers []*types.Fingerprint
+-	for _, f := range tmpWebF {
++	global.WebFingers = &types.WebFingerCore{ACMatcher: BuildACMatcher(fingers)}
++	logger.SlogInfoLocal(fmt.Sprintf("WebFinger load end (%d fingerprints, remote)", len(fingers)))
++}
++
++// loadWebFingersFile 从本地 JSON 快照读指纹规则：[{"fingerprint_id":"...","rule":"<yaml>"}]。
++func loadWebFingersFile(path string) ([]*types.Fingerprint, error) {
++	raw, err := os.ReadFile(path)
++	if err != nil {
++		return nil, err
++	}
++	var rows []tmpWebFinger
++	if err := json.Unmarshal(raw, &rows); err != nil {
++		return nil, err
++	}
++	return parseWebFingers(rows), nil
++}
++
++// loadWebFingersRemote 分页从 Mongo 读，带超时；成功后回写本地快照。
++func loadWebFingersRemote() ([]*types.Fingerprint, error) {
++	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
++	defer cancel()
++	col := mongodb.MongodbClient.GetCollection("FingerprintRules")
++	cur, err := col.Find(ctx, bson.M{}, options.Find().
++		SetProjection(bson.M{"_id": 1, "rule": 1, "fingerprint_id": 1}).
++		SetBatchSize(300))
++	if err != nil {
++		return nil, err
++	}
++	defer cur.Close(ctx)
++	rows := make([]tmpWebFinger, 0, 8192)
++	for cur.Next(ctx) {
++		var f tmpWebFinger
++		if derr := cur.Decode(&f); derr == nil {
++			rows = append(rows, f)
++		}
++	}
++	if err := cur.Err(); err != nil {
++		return nil, err
++	}
++	if out, merr := json.Marshal(rows); merr == nil {
++		_ = os.WriteFile(webFingerLocalFile, out, 0o644)
++	}
++	return parseWebFingers(rows), nil
++}
++
++func parseWebFingers(rows []tmpWebFinger) []*types.Fingerprint {
++	fingers := make([]*types.Fingerprint, 0, len(rows))
++	for _, f := range rows {
+ 		var tmpFinger types.FingerprintYaml
+-		err := yaml.Unmarshal([]byte(f.Rule), &tmpFinger)
+-		if err != nil {
+-			logger.SlogErrorLocal(fmt.Sprintf("WebFinger unmarshal error: %v", err))
++		if err := yaml.Unmarshal([]byte(f.Rule), &tmpFinger); err != nil {
+ 			continue
+ 		}
+ 		tmpFinger.Fingerprint.ID = f.FingerprintId
+ 		fingers = append(fingers, &tmpFinger.Fingerprint)
+ 	}
+-	ac := BuildACMatcher(fingers)
+-	global.WebFingers = &types.WebFingerCore{
+-		ACMatcher: ac,
+-	}
+-	logger.SlogInfoLocal("WebFinger load end")
++	return fingers
+ }
+ 
+ func UpdateNotification() {

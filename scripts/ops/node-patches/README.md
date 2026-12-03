@@ -36,3 +36,38 @@ docker compose up -d
 | 服务端 `node_slots_idle` | 15 分钟（3 次检查） | 槽位没跑满但队列有货 —— 慢退化交给告警，不杀进程 |
 
 「取到一个目标」也算打点：多目标任务在推进时不该被判停滞。
+## 节点指纹加载：从「启动时拉远端」改为「本地快照优先」
+
+`2026-12-03-webfinger-local-snapshot.patch`（打在扫描节点仓库 `/root/ss-scan`）。
+
+**问题**：`UpdateWebFinger` 启动时要一次读 `FingerprintRules` 全集（6863 条 / 约 3.4 MB），
+节点经 Tailscale 连服务端 Mongo，连续多次在 60~70 秒后报 `incomplete read of full message`，
+函数直接返回，`global.WebFingers` 保持 `nil` —— 之后每次指纹识别都打
+`WebFinger ACMatcher is nil`，**资产照进库，但没有一个技术指纹**。
+
+只有重启后的窗口受影响（重启时链路抖一下就中），所以表现为「有时有指纹、有时没有」，
+而且日志里只是每个资产一行 ERROR，不会让任何任务失败，很难被发现。
+
+**改法**：
+
+1. 本地快照优先：`/apps/data/fingerprints.json`（3.4 MB，随数据目录带过去）→ 启动加载实测 **5 秒**；
+2. 本地没有才去远端，分页读 + **45 秒超时**（之前是无超时 `context.Background()`，会卡死进程）；
+3. 远端成功时回写本地快照，下次直接命中；
+4. 两条都失败装**空匹配器**兜底并打醒目错误，绝不留 `nil`；
+5. 区分「进程启动」与「服务端推配置更新」两种调用：启动走本地，**更新走远端** ——
+   否则节点会永远用旧快照，那是另一种慢性失真。
+
+**验证**：
+
+```
+WebFinger load end (6863 fingerprints, local snapshot)   ← 启动 5 秒内完成
+ACMatcher is nil 计数: 0
+资产样本: www.teste.ffh.gov.mz → ["Apache HTTP Server","Apache-Web-Server"] statuscode 200
+```
+
+更新本地快照的办法（Mongo 侧改了指纹规则之后）：
+
+```
+# 在服务端导出，再拷到各节点 /opt/scopesentry/scan/data/fingerprints.json
+mongosh --quiet --eval 'var o=[];db.FingerprintRules.find({},{fingerprint_id:1,rule:1}).forEach(d=>o.push({fingerprint_id:d.fingerprint_id||"",rule:d.rule||""}));print(JSON.stringify(o))' > fingerprints.json
+```
