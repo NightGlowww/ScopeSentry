@@ -16,12 +16,16 @@
 | `STALL_TIMEOUT_MIN` | `30` | 进程级停滞：全局 30 分钟无进展就退出重启 |
 | `LOOP_STALL_TIMEOUT_MIN` | `180` | 单条取任务循环：既不取任务、也没取到过目标，180 分钟才判死 |
 
+> **2026-12-04 更新**：URLScan 已通过「直接旁路」跳过（见 node-patches/2026-12-04-urlscan-direct-bypass.patch）。
+> 下面关于 `-et` 的段落保留作为历史：当时想靠超时压缩，实测无效——katana 按 URL 逐个调用，
+> `-et` 只限单次，一个 50 URL 的目标就是最多 50 分钟。真正有效的是旁路整段（任务中位 91→44 分钟）。
+
 ## 扫描模板（Mongo `plugins` / `ScanTemplates`）
 
 | 模板 | 参数 | 理由 |
 |---|---|---|
 | RustScan（PortScan） | `-port {port.top1000} -b 200 -t 600 -et 6` | `-et` 是**每个批次**的超时（分钟），默认 15。2026-12-03 实测有任务跑 168 分钟还没结束 —— 端口扫描对着不回应的大段 IP 一批批等超时。压到 6 分钟后，单批最多 6 分钟 |
-| URLScan（katana） | `-t 5 -timeout 5 -depth 5 -et 5` | `-et` 同样是**分钟**，默认 20。2026-12-03 20:00 实测 5 个任务全部卡在 80%（`currentModule=URLScan`），创建 25 分钟仍未收尾 —— 单目标 20 分钟的爬取就是长尾主力。压到 5 分钟 |
+| URLScan（katana） | **已旁路**（`SS_SKIP_MODULES` 含 URLScan，镜像 urlbypass-1204） | `-et` 同样是**分钟**，默认 20。2026-12-03 20:00 实测 5 个任务全部卡在 80%（`currentModule=URLScan`），创建 25 分钟仍未收尾 —— 单目标 20 分钟的爬取就是长尾主力。压到 5 分钟 |
 
 > 注意：`-et` 在 RustScan 插件里是**分钟**（`executionTimeout * time.Minute`），
 > 而在 ksubdomain（SubdomainScan）里是**秒**（`-et 300` = 5 分钟）。同一个名字两种单位，改之前先看代码。
