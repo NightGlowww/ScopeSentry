@@ -89,3 +89,28 @@ AssetHandle   github.com       15m05s
 属于重启瞬间的瞬态，不是持续超卖。
 
 真正要治的还是上一条：资产探测阶段「每目标 11-15 分钟、CPU 1.7%」——那是并发的锅，不是超时的锅。
+
+### 2026-12-04 01:10：资产探测的并发瓶颈（`maxGoroutineCount`）
+
+现象：单目标 AssetMapping/AssetHandle 要 11-15 分钟，而同节点 CPU 只有 1.7%。
+
+日志给出了答案：
+
+```
+task target pool running goroutines: 6 → 7 → 8 → 10   （卡在 10）
+```
+
+**所有模块工作共用一个名为 `task` 的池，容量 10**，而并发任务是 8 个 →
+每个任务实际只有约 1.25 个并发探测位，其余时间都在等 HTTP 超时。
+
+改了 `maxGoroutineCount: 10 → 40`（两处都试过）：
+
+1. `/opt/scopesentry/scan/config/modules.yaml`（节点本地文件）；
+2. Mongo `config` 集合里的 `ModulesConfig`（服务端下发的权威配置）。
+
+**两次都没生效**：重启后文件被写回 10、池子仍卡在 10。说明启动时还有第三个来源覆盖它
+（可能在 pebbledb 的本地缓存里，或 configupdater 的初始化顺序），**没有查完**。
+
+下次要做的：
+- 在节点启动路径上打点，确认 `modules.yaml` 是在哪一步被覆写的；
+- 确认后把池容量提到 40-60（CPU 1.7% 说明还有大量余量），再测单目标耗时。
