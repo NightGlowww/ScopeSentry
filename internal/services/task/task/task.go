@@ -155,10 +155,10 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 			}
 			if len(in) > 0 {
 				delete(filter, "status")
-				filter["$or"] = []bson.M{
-					{"_id": bson.M{"$in": in}},
-					{"status": constants.TaskStatusRunning},
-				}
+				// 只认节点声明的 id，不再与库里 status=1 取并集。
+				// 2026-12-04：runningTasks 已改成每 15 秒全量快照（原子 RENAME），集合本身可信；
+				// 再并上库里的 status=1 只会把陈旧行算进来，导致列表比测绘状态多 1-2 个。
+				filter["_id"] = bson.M{"$in": in}
 			}
 		}
 	}

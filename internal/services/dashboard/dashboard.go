@@ -424,10 +424,8 @@ func (s *service) ConsoleInfo(ctx context.Context) (*models.ConsoleInfo, error) 
 	// `_id ∈ runningTasks OR status=1`，这里必须用同一个口径，否则两个页面又对不上。
 	runningFilter := bson.M{"status": constants.TaskStatusRunning}
 	if ids := runningTaskIDs(ctx); len(ids) > 0 {
-		runningFilter = bson.M{"$or": []bson.M{
-			{"_id": bson.M{"$in": ids}},
-			{"status": constants.TaskStatusRunning},
-		}}
+		// 只认节点快照（每 15 秒原子重写），不再与库里 status=1 取并集 —— 见 task.go 的同类注释。
+		runningFilter = bson.M{"_id": bson.M{"$in": ids}}
 	}
 	if count, err := s.repo.Count(ctx, "task", runningFilter); err != nil {
 		logger.Warn("console info: running task count unavailable", zap.String("err", err.Error()))
