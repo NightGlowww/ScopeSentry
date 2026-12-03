@@ -346,6 +346,20 @@ func (s *service) createScan(ctx context.Context, task models.Task, id string, s
 			return 0, fmt.Errorf("节点 %s 队列已积压 %d 个任务（上限 %d），请等待当前任务完成后再提交", n, q, maxQueuedPerNode)
 		}
 		template.Target = ""
+		// 大根域（feeder 慢车道创建，名字以 giant- 开头）插队首。
+		//
+		// 依据是单位槽位产出：300+ 档实测 243 资产/46 分钟 ≈ 5.3 资产每槽位分钟，
+		// 当前主力档位约 1.1。让大活排在 20 条快任务后面等 100 分钟，是纯亏损。
+		//
+		// 注意：这条路径是**创建时**入队，和 checkNodeTask 的重投路径是两条；
+		// 我第一版只改了重投那条，冒烟测试里任务照样排在队尾（2026-12-03 实测）。
+		if strings.HasPrefix(task.Name, "giant-") {
+			if lerr := s.taskRepo.LPushNodeTask(ctx, n, template); lerr != nil {
+				logger.Error(fmt.Sprintf("CreateTaskScan task:%v giant push error:%v", n, lerr))
+				continue
+			}
+			continue
+		}
 		err := s.taskRepo.RPushNodeTask(ctx, n, template)
 		if err != nil {
 			logger.Error(fmt.Sprintf("CreateTaskScan task:%v error:%v", n, err))
