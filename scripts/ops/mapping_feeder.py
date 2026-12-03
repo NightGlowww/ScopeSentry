@@ -20,6 +20,7 @@
 产出量级由「新根域的数量」决定。库内只有 189 个根域，外部清单有 2000+，所以清单是主房源。
 """
 import argparse
+import atexit
 import datetime, json, os, random, subprocess, sys, time, urllib.request
 
 from roots import looks_like_suffix, registrable
@@ -101,6 +102,68 @@ def scanned_and_stats(rescan_days):
 # 测试残留会一直躺在库里，所以过滤必须做在选源这一层，而不是指望库里干净。
 RESERVED_TLDS = ('test', 'example', 'invalid', 'localhost', 'local')
 RESERVED_NAMES = ('example.com', 'example.net', 'example.org')
+
+
+GIANT_STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.last_giant')
+GIANT_INTERVAL = int(os.environ.get('GIANT_INTERVAL_MIN', '60')) * 60
+
+
+# 单实例锁。
+#
+# 2026-12-03 实测：一轮选源要跑 1-4 分钟（候选多时要逐个做 DNS/TCP/wildcard 探测），
+# 而 cron 是每 5 分钟一次 —— 一旦某轮超时，下一轮会和它**重叠执行**，
+# 两轮各自算了一遍「哪些根域没扫过」，于是同一个根域可能被建两次任务。
+LOCK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.feeder.lock')
+LOCK_STALE_SEC = 15 * 60
+
+
+def acquire_lock():
+    """拿锁；拿到返回 True。超过 15 分钟的锁视为陈旧（进程被杀留下），直接接管。"""
+    try:
+        if os.path.exists(LOCK_FILE) and time.time() - os.path.getmtime(LOCK_FILE) < LOCK_STALE_SEC:
+            return False
+        with open(LOCK_FILE, 'w') as fh:
+            fh.write(str(os.getpid()))
+        # 进程正常退出时释放；异常退出则依赖 15 分钟的陈旧判定接管。
+        atexit.register(release_lock)
+        return True
+    except OSError:
+        return True
+
+
+def release_lock():
+    try:
+        os.unlink(LOCK_FILE)
+    except OSError:
+        pass
+
+
+def main_guard():
+    if not acquire_lock():
+        print('another feeder run is in progress, skip')
+        return True
+    return False
+
+
+def giant_slot_available():
+    """慢车道节流：距上次放大根域至少 GIANT_INTERVAL 秒（默认 60 分钟）。
+
+    为什么用文件时间戳而不是查库：大根域一旦派出去就进了 scanned（3 天窗口内不再选），
+    这里只需要控制**派发频率**，避免一小时派出十几个把槽位全占住。
+    """
+    try:
+        last = os.path.getmtime(GIANT_STATE)
+        return (time.time() - last) >= GIANT_INTERVAL
+    except OSError:
+        return True
+
+
+def mark_giant_picked():
+    try:
+        with open(GIANT_STATE, 'w') as fh:
+            fh.write(str(int(time.time())))
+    except OSError:
+        pass
 
 
 def is_reserved(root):
@@ -375,6 +438,8 @@ def create_task(tok, root, idx):
 
 
 def main():
+    if main_guard():
+        return 0
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=8)
     ap.add_argument('--dry-run', action='store_true')
@@ -567,15 +632,22 @@ def main():
                 continue
             picked.append((root, n))
 
-    # 慢车道：只有在队列快见底（余量 >= 一半上限）时才放一个大根域进去占坑，
-    # 让「空闲的并发槽位」被大根域吃掉，而不是让它把两条车道都堵死。
-    if len(picked) < args.limit and giants and args.max_queue - depth >= max(2, args.max_queue // 2):
+    # 慢车道：大根域（>=300 条已知子域）单独放行，但不跟快车道抢槽位。
+    #
+    # 2026-12-03 实测：300+ 档均产 216 个资产，是当前档位（20~299 档均产 41）的 5 倍；
+    # 但它们要占一个槽位好几个小时。原来的条件是「队列快见底才放」，而队列现在稳定在
+    # 10-18 条，这个条件几乎永远不成立 —— 于是最肥的一档一条都没跑过。
+    #
+    # 改成**按小时节流**：每小时最多放一个，并写时间戳到 state 文件。
+    # 这样 8 个槽位里最多 1-2 个被大根域占着，其余继续跑快车道。
+    if len(picked) < args.limit and giants and giant_slot_available():
         for root, n in giants:
             if is_wildcard(root):
                 print('skip wildcard giant:', root)
                 continue
             print('slow lane giant:', root, '(known subs %d)' % n)
             picked.append((root, n))
+            mark_giant_picked()
             break
 
     print('low-yield memory: %d root(s) known, %d skipped in this round' % (len(low_yield), skipped_low))
