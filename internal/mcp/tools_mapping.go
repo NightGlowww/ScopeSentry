@@ -25,7 +25,7 @@ const getMappingStatusToolDesc = `测绘容量：还有多少根域没扫、跑�
   scanned = 作为任务目标出现过的可注册域；neverScanned = 库里发现过但从没主动测绘过；
   dirty = 归一化时被丢弃的脏值（null / 无点 / 非法）。
 - rate: { finished24h, tasksPerHour, etaDays }（etaDays = neverScanned / tasksPerHour / 24）
-- quality: { windowHours, finished24h, lowYield24h, lowYieldPct, finishedAll, lowYieldAll }
+- quality: { windowHours, finishedWindow, lowYieldWindow, lowYieldPct, finishedAll, lowYieldAll }
   lowYieldPct 是**最近 windowHours 小时**窗口内「完成后 asset=0 且子域<=2」的占比；
   历史全量在 lowYieldAll / finishedAll。用全量口径会被旧策略的任务压着 ——
   2026-12-03 实测：全量 43.1%，而策略切换后（18:05 起）那一段是 0%；

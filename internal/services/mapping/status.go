@@ -41,12 +41,14 @@ type Status struct {
 		//
 		// 注意：窗口本身也会跨过策略变更点（24 小时窗口在变更后 24 小时内都掺着旧任务），
 		// 所以它只回答「最近怎么样」，判断策略好坏要另外按生效时间切窗。
-		WindowHours int     `json:"windowHours"`
-		Finished24h int64   `json:"finished24h"`
-		LowYield24h int64   `json:"lowYield24h"`
-		LowYieldPct float64 `json:"lowYieldPct"`
-		FinishedAll int64   `json:"finishedAll"`
-		LowYieldAll int64   `json:"lowYieldAll"`
+		// 字段名带 Window 而不是 24h：窗口是 6 小时，叫 24h 是在说谎（同一天里已经因为
+		// 「名字和值不符」踩过两次：-et 的单位、maxTaskNum 的含义）。
+		WindowHours    int     `json:"windowHours"`
+		FinishedWindow int64   `json:"finishedWindow"`
+		LowYieldWindow int64   `json:"lowYieldWindow"`
+		LowYieldPct    float64 `json:"lowYieldPct"`
+		FinishedAll    int64   `json:"finishedAll"`
+		LowYieldAll    int64   `json:"lowYieldAll"`
 	} `json:"quality"`
 	Queue struct {
 		Pending int64 `json:"pending"`
@@ -112,8 +114,8 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 		st.Rate.EtaDays = round1(float64(len(never)) / rate / 24.0)
 	}
 	st.Quality.WindowHours = qualityWindowHours
-	st.Quality.Finished24h = finished24h
-	st.Quality.LowYield24h = lowYield24h
+	st.Quality.FinishedWindow = finished24h
+	st.Quality.LowYieldWindow = lowYield24h
 	st.Quality.FinishedAll = finishedAll
 	st.Quality.LowYieldAll = lowYield
 	if finished24h > 0 {

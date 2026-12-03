@@ -74,8 +74,8 @@ export interface MappingStatus {
   // lowYieldPct 是**最近 24 小时**窗口的低产率；历史全量在 lowYieldAll。
   quality: {
     windowHours: number
-    finished24h: number
-    lowYield24h: number
+    finishedWindow: number
+    lowYieldWindow: number
     lowYieldPct: number
     finishedAll: number
     lowYieldAll: number
