@@ -139,3 +139,31 @@ mongosh --quiet --eval 'var o=[];db.FingerprintRules.find({},{fingerprint_id:1,r
 
 教训：跳过模块这件事，**一个 pass 安全、两个 pass 就要验证收尾**；
 验证方式不是看模块跑不跑，而是看 **Task end 有没有出现**。
+
+## 2026-12-04 02:12：URLScan 直接旁路 —— 任务时长减半、产出反而更高
+
+`2026-12-04-urlscan-direct-bypass.patch`，镜像 `scopesentry-scan-jp:urlbypass-1204`。
+
+**做法**：跳过 URLScan 时**不改道 pass，而是把上游直接接上下游**（与 DirScan/WafScan 一致）：
+
+```go
+if skipModuleSet["URLScan"] {
+    urlScanModule = webCrawlerModule          // AssetHandle 的下游直接是 WebCrawler
+    op.InputChan["UrlScan"] = WebCrawlerInputChan
+}
+```
+
+上一版用 `newPass` 透传，两个 pass（WebCrawler + URLScan）同时存在时下游输入被关闭两次，
+目标级链条不闭合、任务永远收不了尾（实测 6 分钟 0 次 Task end）。直接旁路不引入新 goroutine、
+不参与 close 语义，问题消失。
+
+**验证（按完成时间切窗）**：
+
+| 窗口 | 任务 | 每任务资产 | 零产出 | 中位 | P90 |
+|---|---|---|---|---|---|
+| 00:30–01:55（URLScan 开启）| 8 | 82 | 2 | **91 分钟** | **144 分钟** |
+| 01:55 之后（旁路）| 6 | **93** | **0** | **44 分钟** | **45 分钟** |
+
+- 节点侧 `Task begin` 与 `Task end` 已 1:1（10 分钟内各 5 次）；
+- **每任务资产没有下降（82→93）**，反证 URLScan 确实不产资产；
+- 中位减半、P90 从 144 分钟降到 45 分钟，长尾被砍掉。
