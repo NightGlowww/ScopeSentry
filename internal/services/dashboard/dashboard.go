@@ -25,6 +25,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/utils/helper"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/sysinfo"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.uber.org/zap"
 )
 
@@ -414,7 +415,19 @@ func (s *service) ConsoleInfo(ctx context.Context) (*models.ConsoleInfo, error) 
 	} else {
 		info.TaskCount = count
 	}
-	if count, err := s.repo.Count(ctx, "task", bson.M{"status": constants.TaskStatusRunning}); err != nil {
+	// 「运行中」以节点声明为准（与任务列表同一个权威源）。
+	//
+	// 2026-12-03 实测：库里 status=1 只有 1 条，而节点声明 8 个在跑 ——
+	// 控制台显示 1、任务页筛选显示 1，与实际差 7 个。列表那边已经把查询改成
+	// `_id ∈ runningTasks OR status=1`，这里必须用同一个口径，否则两个页面又对不上。
+	runningFilter := bson.M{"status": constants.TaskStatusRunning}
+	if ids := runningTaskIDs(ctx); len(ids) > 0 {
+		runningFilter = bson.M{"$or": []bson.M{
+			{"_id": bson.M{"$in": ids}},
+			{"status": constants.TaskStatusRunning},
+		}}
+	}
+	if count, err := s.repo.Count(ctx, "task", runningFilter); err != nil {
 		logger.Warn("console info: running task count unavailable", zap.String("err", err.Error()))
 	} else {
 		info.TaskRunning = count
@@ -514,4 +527,33 @@ func dashboardLocation() (*time.Location, string) {
 		name = fallbackTimezone
 	}
 	return loc, name
+}
+
+// runningTaskIDs 取节点声明在跑的任务 id（扫 Redis 里所有 node:*:runningTasks 集合）。
+//
+// 为什么不查库：库里 status=1 会落后（2026-12-03 实测差 7 条），节点自己写的集合才是权威。
+// 拿不到 Redis 时返回空，调用方退回只查 status —— 控制台不该因为 Redis 抖一下就报 500。
+func runningTaskIDs(ctx context.Context) []primitive.ObjectID {
+	keys, err := redisdb.Client.Keys(ctx, "node:*:runningTasks").Result()
+	if err != nil || len(keys) == 0 {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	out := make([]primitive.ObjectID, 0, 16)
+	for _, k := range keys {
+		ids, lerr := redisdb.Client.SMembers(ctx, k).Result()
+		if lerr != nil {
+			continue
+		}
+		for _, hex := range ids {
+			if _, dup := seen[hex]; dup {
+				continue
+			}
+			seen[hex] = struct{}{}
+			if oid, perr := primitive.ObjectIDFromHex(hex); perr == nil {
+				out = append(out, oid)
+			}
+		}
+	}
+	return out
 }
