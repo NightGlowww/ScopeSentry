@@ -17,9 +17,9 @@
 
 ## 扫描模板（Mongo `plugins` / `ScanTemplates`）
 
-| 插件 | 参数 | 理由 |
+| 模板 | 参数 | 理由 |
 |---|---|---|
-| RustScan（PortScan） | `-port {port.top1000} -b 500 -t 5000 -et 6` | `-et` 是**每个批次**的超时（分钟），默认 15。2026-12-03 实测有任务跑 168 分钟还没结束 —— 端口扫描对着不回应的大段 IP 一批批等超时。压到 6 分钟后，单批最多 6 分钟 |
+| RustScan（PortScan） | `-port {port.top1000} -b 200 -t 600 -et 6` | `-et` 是**每个批次**的超时（分钟），默认 15。2026-12-03 实测有任务跑 168 分钟还没结束 —— 端口扫描对着不回应的大段 IP 一批批等超时。压到 6 分钟后，单批最多 6 分钟 |
 
 > 注意：`-et` 在 RustScan 插件里是**分钟**（`executionTimeout * time.Minute`），
 > 而在 ksubdomain（SubdomainScan）里是**秒**（`-et 300` = 5 分钟）。同一个名字两种单位，改之前先看代码。
@@ -39,3 +39,9 @@ python3 scripts/ops/yield_report.py --hours 3
 
 - 端口扫描阶段对「大量不回应 IP」没有整体上限，只有单批 `-et`；一个多批次的大目标仍可能跑很久。
 - `MAX_TASKS=8` 与 6 核配额的关系还没定论（8 槽位峰值超配额，静态有余量）。
+> **参数存在哪：** `ScanTemplates.<name>.Parameters.PortScan.<pluginHash>`。
+> 三个地方容易搞混，改之前先确认：
+> - `plugins.parameter` 是**插件默认值**（新建模板时用），改它不影响已有模板；
+> - `ScanTemplates.<name>.PortScan` 是**插件选择**（hash 数组），不是参数；
+> - `ScanTemplates.<name>.Parameters.*` 才是**实际生效的参数**。
+> 2026-12-03 我先改错了前两处，队列里的 payload 一直没变，才定位到这里。
