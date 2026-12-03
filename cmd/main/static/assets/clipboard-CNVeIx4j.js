@@ -1,1 +1,0 @@
-import{E as o}from"./vendor-element-DY3dmMgi.js";import"./vendor-DoULG1HN.js";import{a as r}from"./index-CZj0wYtL.js";const c=async(c,t,e)=>{if(!c)return;const{t:s}=r();try{await navigator.clipboard.writeText(c),o.success(t??s("common.copySuccess"))}catch{o.error(s("common.copyFailed"))}};export{c};
