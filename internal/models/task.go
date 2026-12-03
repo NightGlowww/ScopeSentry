@@ -14,13 +14,17 @@ import (
 
 // Task 任务模型
 type Task struct {
-	ID             primitive.ObjectID `bson:"_id,omitempty" json:"id"`
-	TaskID         string             `bson:"id"` // 关联的任务ID
-	Name           string             `bson:"name" json:"name"`
-	Node           []string           `bson:"node" json:"node"`
-	AllNode        bool               `bson:"allNode" json:"allNode"`
-	ScheduledTasks bool               `bson:"scheduledTasks" json:"scheduledTasks"`
-	Target         string             `bson:"target" json:"target"`
+	ID      primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	TaskID  string             `bson:"id"` // 关联的任务ID
+	Name    string             `bson:"name" json:"name"`
+	Node    []string           `bson:"node" json:"node"`
+	AllNode bool               `bson:"allNode" json:"allNode"`
+	// StoppedByUser 用户点过停止。它必须能被读路径看到：节点侧模块不响应取消时，
+	// 任务会一直留在 runningTasks 里，界面若不看这个标记就会一直显示「运行中」
+	// （2026-12-03 实测：停止 10 分钟后仍在显示在跑）。
+	StoppedByUser  bool   `bson:"stoppedByUser" json:"stoppedByUser"`
+	ScheduledTasks bool   `bson:"scheduledTasks" json:"scheduledTasks"`
+	Target         string `bson:"target" json:"target"`
 	// ResultSetID 用结果集当目标（create_result_set 返回的 id）。
 	// 一次性任务在创建时就解析成 Target（详情里立刻能看到）；计划任务把它落库，
 	// 每轮由 common 的目标解析重新读一遍结果集 —— 结果集更新后下一轮生效，而不是创建时冻结。

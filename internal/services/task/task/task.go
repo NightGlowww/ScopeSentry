@@ -273,7 +273,10 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 		//
 		// 所以读路径只认一个权威源：节点自己写的 runningTasks 集合。
 		// 库里的 status 降级成缓存，展示时被覆盖，但不再影响判断。
-		if tasks[i].Status == constants.TaskStatusPending && len(runningIDs) > 0 {
+		// stoppedByUser 优先：用户点过停止的任务，即使节点还把它留在 runningTasks 里
+		// （模块不响应取消，见 node-patches/README 的已知问题），也不能再显示成「运行中」——
+		// 2026-12-03 实测：停止 10 分钟后库里 status=1、节点集合里还有它，界面一直显示在跑。
+		if !tasks[i].StoppedByUser && tasks[i].Status == constants.TaskStatusPending && len(runningIDs) > 0 {
 			if _, isRunning := runningIDs[tasks[i].ID.Hex()]; isRunning {
 				tasks[i].Status = constants.TaskStatusRunning
 			}
