@@ -174,6 +174,11 @@ def giant_slot_available():
 
 
 def mark_giant_picked():
+    # dry-run 不写节流时间戳：dry-run 只是「看看会选什么」，不该影响真实派发节奏。
+    # 2026-12-03 实测：我跑了一次 dry-run，它把 .last_giant 更新到当时，
+    # 于是下一次真实派发被节流推迟了一小时。
+    if DRY_RUN_FLAG[0]:
+        return
     try:
         with open(GIANT_STATE, 'w') as fh:
             fh.write(str(int(time.time())))
