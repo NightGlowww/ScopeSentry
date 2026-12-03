@@ -27,6 +27,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
@@ -117,8 +118,9 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 		// 最终停在「待开始 / 进度 100% / 带着 endTime」——重扫一遍还永远不结束
 		// （2026-12-02 实测 map-auto-1796183307-4：11:48 建、12:40 跑到 100%、13:19 仍是待开始）。
 		// 用户主动停止的任务同样不能被「节点还声称在跑」翻回运行中。
-		pres, perr := col.UpdateMany(ctx, bson.M{"_id": bson.M{"$in": curIDs}, "status": 0,
-			"stoppedByUser": bson.M{"$ne": true}}, bson.M{"$set": bson.M{
+		promoteFilter := bson.M{"_id": bson.M{"$in": curIDs}, "status": 0,
+			"stoppedByUser": bson.M{"$ne": true}}
+		pres, perr := col.UpdateMany(ctx, promoteFilter, bson.M{"$set": bson.M{
 			"status": 1, "failReason": "",
 		}})
 		if perr != nil {
@@ -127,11 +129,15 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 			// 提升是「状态与实际不一致」的修复动作，静默会让人以为从没发生过
 			// （2026-12-02：节点声明在跑、库里却是待开始的任务，只能靠这条日志发现）。
 			//
-			// 带上 id：2026-12-03 实测同一批任务每 2 分钟被提升一次（promoted=5/6 连续出现），
-			// 只看数量分不清「是同一批在来回翻」还是「每分钟都有新任务起来」。
-			// 日志里直接给短 id，一眼能对上是哪几个。
+			// 带上 id：2026-12-03 实测同一批任务被反复提升（promoted=5/6 连续出现），只看数量
+			// 分不清「是同一批在来回翻」还是「每分钟都有新任务起来」。
+			//
+			// 记的是**实际被改到的**那些：一开始记的是 curIDs（候选全集），于是
+			// `promoted=1 ids=bb5d,bb5e,bb60,bc48,bb63,bb62` 这种日志会把 6 个都列出来，
+			// 看起来像「6 个都被提升了」，其实只动了 1 个 —— 日志比没有更误导。
+			modified := matchingIDs(ctx, col, promoteFilter)
 			logger.Info(fmt.Sprintf("taskreconcile: promoted=%d（节点声明在跑但库里是待开始） ids=%s",
-				pres.ModifiedCount, shortIDs(curIDs, 6)))
+				pres.ModifiedCount, shortIDs(modified, 6)))
 		}
 	}
 
@@ -532,4 +538,26 @@ func shortIDs(ids []primitive.ObjectID, limit int) string {
 		parts = append(parts, h)
 	}
 	return strings.Join(parts, ",")
+}
+
+// matchingIDs 在更新**之前**把命中的 id 读出来，用于日志精确说明「改到了哪几个」。
+// 候选集最多几个元素（节点并发槽位），一次 projection 查询的代价可以忽略；
+// 换来的是日志不再把「候选」当成「已改」。
+func matchingIDs(ctx context.Context, col *mongo.Collection, filter bson.M) []primitive.ObjectID {
+	cur, err := col.Find(ctx, filter, options.Find().SetProjection(bson.M{"_id": 1}))
+	if err != nil {
+		return nil
+	}
+	defer cur.Close(ctx)
+	var rows []struct {
+		ID primitive.ObjectID `bson:"_id"`
+	}
+	if err := cur.All(ctx, &rows); err != nil {
+		return nil
+	}
+	out := make([]primitive.ObjectID, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.ID)
+	}
+	return out
 }
