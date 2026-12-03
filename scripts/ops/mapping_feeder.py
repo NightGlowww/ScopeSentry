@@ -621,7 +621,11 @@ def main():
     # 所以顺序是：roots.txt 里库存 0 的 → 服务端 20~299 → 服务端 6~19 → roots.txt 其余。
     server_giants = []
     server_list = server_candidates(max(args.limit * 40, 200))
-    server_list.sort(key=lambda c: (0 if 20 <= c[1] <= 299 else 1, -c[1]))
+    # **不要在这里重新排序**：服务端已经按「资产/子域」比值升序给出（2026-12-04 起），
+    # 那个顺序才是我们要的——比值低=子域多但没探过。过去这里按「20~299 档优先 + 子域多」重排，
+    # 会把服务端的排序完全覆盖，等于那项改动白做。
+    #
+    # 保留服务端顺序，只在下面按 band/wildcard 过滤即可。
     for root, subs, wc_pct in server_list:
         if len(picked) >= args.limit:
             break
