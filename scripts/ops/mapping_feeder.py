@@ -381,22 +381,17 @@ def main():
     giants = [(r, stats[r][0]) for r in ext_roots if r not in scanned and stats.get(r, (0, 0))[0] >= GIANT]
     skipped_low = 0
     picked = []
-    # 第一优先：roots.txt 里「库里一条子域都没有」的根域 —— 实测这一档产出最高（均 89）。
-    for root in ext_roots:
-        if len(picked) >= args.limit:
-            break
-        if root in scanned or stats.get(root, (0, 0))[0] != 0:
-            continue
-        if not args.include_low_yield and root in low_yield:
-            continue
-        if not apex_alive(root):
-            print('skip dead root:', root)
-            continue
-        if is_wildcard(root):
-            print('skip wildcard root:', root)
-            continue
-        picked.append((root, 0))
-
+    # 2026-12-03 实测推翻了两天前的判断：
+    #
+    #   把「roots.txt 里库内库存 0」放在第一优先，结果当天 138 个完成任务里，
+    #   115 个落在（事后看）1~5 档、平均产出 **0** 个资产；全站资产产出从 12,628/6h
+    #   掉到 3,781/6h（少 3.3 倍），而子域反而涨到 1.9 倍 —— 拿资产换子域，方向错了。
+    #
+    #   原因很朴素：那些「库存 0」的根域大多来自喂进来的清单，域名本身早就死了，
+    #   扫一遍只能捞到几条子域。而库里已经有 6~299 条子域的根域是有活口的。
+    #
+    # 所以顺序改成：服务端 20~299 → 服务端 6~19 → roots.txt 6 条以上 → 
+    # roots.txt 库存 0（只在名额没填满时兜底，不再优先）。
     # 第二优先：服务端给的候选（PSL 口径），已按 20~299 优先排序，带 wildcard 比例。
     # 服务端按「已知子域条数」倒序，前几名动辄上万条 —— 那是小时级的大活，该进慢车道，
     # 不能占满这一轮的并发槽位。所以这里要一个更大的池子（limit*40），小根域先挑，
@@ -474,6 +469,24 @@ def main():
         if len(picked) >= args.limit:
             break
 
+
+    # 最后兜底：roots.txt 里库存 0 的根域。
+    # 只在服务端候选与 roots.txt 有货根域都没填满名额时才用 —— 实测这一档平均产出 0。
+    if len(picked) < args.limit:
+        for root in ext_roots:
+            if len(picked) >= args.limit:
+                break
+            if root in scanned or stats.get(root, (0, 0))[0] != 0:
+                continue
+            if not args.include_low_yield and root in low_yield:
+                continue
+            if not apex_alive(root):
+                print('skip dead root:', root)
+                continue
+            if is_wildcard(root):
+                print('skip wildcard root:', root)
+                continue
+            picked.append((root, 0))
     if len(picked) < args.limit:
         for root, n, wc in db_candidates(args.limit * 5):
             if len(picked) >= args.limit:
