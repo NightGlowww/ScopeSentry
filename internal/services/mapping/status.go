@@ -10,12 +10,15 @@ package mapping
 
 import (
 	"context"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"sort"
 	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
+	redisc "github.com/Autumn-27/ScopeSentry/internal/database/redis"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/rootdomain"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 // Status 测绘容量快照。
@@ -107,7 +110,24 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	lowYieldFilter["endTime"] = bson.M{"$gte": cutoffWindow}
 	lowYield24h, _ := task.CountDocuments(ctx, lowYieldFilter)
 	pending, _ := task.CountDocuments(ctx, bson.M{"status": 0})
-	running, _ := task.CountDocuments(ctx, bson.M{"status": 1})
+	// 运行中必须按节点声明统计（与任务列表、控制台同一权威源）。
+	// 2026-12-03 实测：节点 7 个在跑、库里 status=1 只有 2 条，这里会显示 2。
+	runningFilter := bson.M{"status": 1}
+	if ids := nodetasks.AllRunningIDs(ctx, redisc.Client); len(ids) > 0 {
+		oids := make([]primitive.ObjectID, 0, len(ids))
+		for _, hex := range ids {
+			if oid, perr := primitive.ObjectIDFromHex(hex); perr == nil {
+				oids = append(oids, oid)
+			}
+		}
+		if len(oids) > 0 {
+			runningFilter = bson.M{"$or": []bson.M{
+				{"_id": bson.M{"$in": oids}},
+				{"status": 1},
+			}}
+		}
+	}
+	running, _ := task.CountDocuments(ctx, runningFilter)
 
 	var st Status
 	st.Roots.InLibrary = len(rawRoots)

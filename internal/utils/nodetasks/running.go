@@ -94,3 +94,31 @@ func Hosts(ctx context.Context, rdb redisdriver.UniversalClient) map[string]stri
 	}
 	return out
 }
+
+// AllRunningIDs 汇总**所有节点**此刻声明的运行中任务 id（去重）。
+//
+// 权威源只有这一个：节点写的 node:*:runningTasks。库里的 task.status 会落后
+// （2026-12-03 实测节点 7 个在跑、库里 status=1 只有 2 条），任何「运行中」的计数、
+// 筛选、统计都必须从这里出发，否则用户会在不同页面看到互相矛盾的数字。
+func AllRunningIDs(ctx context.Context, client *redisdriver.Client) []string {
+	keys, err := client.Keys(ctx, "node:*:runningTasks").Result()
+	if err != nil || len(keys) == 0 {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	out := make([]string, 0, 16)
+	for _, k := range keys {
+		ids, lerr := client.SMembers(ctx, k).Result()
+		if lerr != nil {
+			continue
+		}
+		for _, id := range ids {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			out = append(out, id)
+		}
+	}
+	return out
+}
