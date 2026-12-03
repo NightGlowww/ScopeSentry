@@ -68,3 +68,25 @@ docker exec scopesentry-redis redis-cli -a *** scard node:node-jp-01:runningTask
 应该靠扩大候选池（更多根域）而不是加大单任务。
 
 > 参数位置：`scripts/ops/mapping_feeder.py` 的 `known_subdomains(root, limit=30)`。
+
+### 2026-12-04 01:45：播种任务的账本对不上
+
+第一个播种大根域（`giant-1796315705-0`，29 个目标）跑完后：
+
+```
+节点日志：Task end: giant-1796315705-0   ← 节点认为结束了
+数据库：taskNum=29 · endTime 空 · stats.asset=0 · stats.subdomain=0
+target 字段被写成了最后一个目标（fitter.api.getdelta.io）
+```
+
+也就是说：**多目标任务（播种）的收尾没有回写**——结束时间、产出统计、目标字段都不对。
+
+这解释了为什么长时间「看不到播种大根域的产出」：不是没产，是没记账。
+
+要修三处（都在节点侧的任务收尾路径）：
+
+1. `Task end` 时要带 endTime 与 stats 上报；
+2. 多目标任务不要把 `target` 覆写成最后一条；
+3. 进度百分比按「已完成目标/总目标」显示（现在 29 个目标长期显示 1%）。
+
+在修好之前，**播种只适合少量目标（≤30）**，且不要指望任务列表里能看出它的产出。
