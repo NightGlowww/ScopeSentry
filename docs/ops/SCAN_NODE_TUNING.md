@@ -11,6 +11,7 @@
 | `mem_limit` | `16g` | 实测常驻 2～11 GiB；`GOMEMLIMIT` 1/2 留给 chrome/katana 子进程 |
 | `GOMAXPROCS` | `6` | Go 1.24 不读 cgroup CPU 限额，必须显式给 |
 | `GOMEMLIMIT` | `8GiB` | 约为 mem_limit 的 50% |
+| `SS_SKIP_MODULES` | `DirScan,WafScan,VulnerabilityScan,WebCrawler,URLScan` | 纯测绘档：这些模块不产资产。**URLScan 是 2026-12-04 00:20 加进去的** —— 它按 URL 逐个爬（`-et 5` 只限单次），20 条 URL 最多 100 分钟，期间 CPU 接近 0；实测运行中任务全部卡在它上面、节点 CPU 只有 7.5% |
 | `MAX_TASKS` | `8` | 6→8 提高并发；实测 CPU 峰值 957%/600% 有节流，静态 310% |
 | `STALL_TIMEOUT_MIN` | `30` | 进程级停滞：全局 30 分钟无进展就退出重启 |
 | `LOOP_STALL_TIMEOUT_MIN` | `180` | 单条取任务循环：既不取任务、也没取到过目标，180 分钟才判死 |
