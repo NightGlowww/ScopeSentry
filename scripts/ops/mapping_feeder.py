@@ -95,6 +95,26 @@ def scanned_and_stats(rescan_days):
     return scanned, stats
 
 
+# 保留域名（RFC 2606 / 6761）：这些永远不该被当成测绘目标。
+# 2026-12-03 实测：库里 example.com 有 8 条子域（来自早期接口测试），
+# feeder 把它当成「6~19 档的合法候选」挑去扫了一遍 —— 纯浪费槽位。
+# 测试残留会一直躺在库里，所以过滤必须做在选源这一层，而不是指望库里干净。
+RESERVED_TLDS = ('test', 'example', 'invalid', 'localhost', 'local')
+RESERVED_NAMES = ('example.com', 'example.net', 'example.org')
+
+
+def is_reserved(root):
+    r = (root or '').strip().lower().rstrip('.')
+    if not r:
+        return True
+    for base in RESERVED_NAMES:
+        if r == base or r.endswith('.' + base):
+            return True
+    if r.rsplit('.', 1)[-1] in RESERVED_TLDS:
+        return True
+    return r.endswith('.example') or r.endswith('.invalid') or r.endswith('.localhost')
+
+
 # 公共后缀本身不是根域：清单里若混进 *.co.il 这类条目，会选出一个永远空跑的靶。
 PUBLIC_SUFFIXES = {
     'co.il', 'com.au', 'net.au', 'org.au', 'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'co.jp', 'or.jp',
@@ -419,6 +439,8 @@ def main():
     for root, subs, wc_pct in server_list:
         if len(picked) >= args.limit:
             break
+        if is_reserved(root):
+            continue
         if root in scanned or any(p[0] == root for p in picked):
             continue
         if not args.include_low_yield and root in low_yield:
@@ -451,6 +473,8 @@ def main():
         # （2026-12-02 实测 limit=3 却建了 4 个任务）。
         if len(picked) >= args.limit:
             break
+        if is_reserved(root):
+            continue
         if root in scanned:
             continue
         if not args.include_low_yield and root in low_yield:
