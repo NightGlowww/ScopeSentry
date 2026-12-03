@@ -120,6 +120,9 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 		// 用户主动停止的任务同样不能被「节点还声称在跑」翻回运行中。
 		promoteFilter := bson.M{"_id": bson.M{"$in": curIDs}, "status": 0,
 			"stoppedByUser": bson.M{"$ne": true}}
+		// 必须在 UpdateMany **之前**读：更新完 status 已是 1，同一个 filter 再查就是空集。
+		// （2026-12-03 第一版就写在了更新之后，于是日志成了 `promoted=3 ids=`。）
+		pending := matchingIDs(ctx, col, promoteFilter)
 		pres, perr := col.UpdateMany(ctx, promoteFilter, bson.M{"$set": bson.M{
 			"status": 1, "failReason": "",
 		}})
@@ -135,9 +138,8 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 			// 记的是**实际被改到的**那些：一开始记的是 curIDs（候选全集），于是
 			// `promoted=1 ids=bb5d,bb5e,bb60,bc48,bb63,bb62` 这种日志会把 6 个都列出来，
 			// 看起来像「6 个都被提升了」，其实只动了 1 个 —— 日志比没有更误导。
-			modified := matchingIDs(ctx, col, promoteFilter)
 			logger.Info(fmt.Sprintf("taskreconcile: promoted=%d（节点声明在跑但库里是待开始） ids=%s",
-				pres.ModifiedCount, shortIDs(modified, 6)))
+				pres.ModifiedCount, shortIDs(pending, 6)))
 		}
 	}
 
