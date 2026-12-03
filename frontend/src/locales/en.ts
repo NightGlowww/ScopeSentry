@@ -1264,6 +1264,8 @@ export default {
         'No node is running this task any more; the last progress write was at {last} ({progress}% done), so it was closed as failed',
       queueExpired:
         'Queued for more than {after} without starting (created {created}) and expired out of the queue — retest to queue it again',
+      queueRejected:
+        'Rejected before enqueue (node queue full or too many tasks with the same prefix); it did not run. Retry later to queue it again',
       staleNoProgress:
         'No progress for {after} and not in any node queue (last activity {last}); auto-resumed {autoResume} times without starting — usually a node restart or upgrade interrupted it'
     },

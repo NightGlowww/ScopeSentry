@@ -17,7 +17,10 @@ export const FAIL_CODES = [
   'stalledNoProgress',
   'staleNoProgress',
   'reconciledStale',
-  'queueExpired'
+  'queueExpired',
+  // 2026-12-04：入队被拒（同前缀排满 / 内存接近上限 / 队列积压）现在会把任务标成失败，
+  // 否则它会永远停在 status=0，既跑不了也不报错。
+  'queueRejected'
 ] as const
 
 export const failReasonText = (task: FailReasonTask | null | undefined, t: Translate): string => {

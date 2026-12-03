@@ -1231,6 +1231,8 @@ export default {
         '节点已不在执行该任务，最后一次进度写入于 {last}（进度 {progress}%），按失败收尾',
       queueExpired:
         '排队超过 {after} 仍未开始（创建于 {created}），已过期并移出队列；需要的话重新测试即可重新排队',
+      queueRejected:
+        '节点入队被拒（队列已满或同前缀任务过多），本次未执行；稍后重试会自动重新排队',
       staleNoProgress:
         '超过 {after} 无进展，且不在任何节点队列里（最后活动 {last}），已自动重投 {autoResume} 次仍未跑起来；多半是节点重启/更新打断了执行'
     },

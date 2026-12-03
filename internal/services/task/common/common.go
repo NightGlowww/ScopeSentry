@@ -29,6 +29,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/utils/diskguard"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/helper"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/memguard"
+	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"os"
 	"regexp"
@@ -217,6 +218,19 @@ func (s *service) CreateTaskScanResume(ctx context.Context, task models.Task, id
 	return s.createScan(ctx, task, id, true, true)
 }
 
+// rejectTask 把「入队被拒」的任务标成失败：任务文档在调用 createScan 之前就建好了，
+// 如果只 return 错误，库里会留下一条 status=0 的僵尸任务，永远等不到执行
+// （2026-12-04 实测：前缀上限拒绝入队后积了 30+ 条 status=0，最老的挂了 5 小时）。
+func (s *service) rejectTask(ctx context.Context, task models.Task, reason string) {
+	if task.ID.IsZero() {
+		return
+	}
+	_ = s.taskRepo.UpdateOne(ctx, bson.M{"_id": task.ID}, bson.M{"$set": bson.M{
+		"status":     constants.TaskStatusFailed,
+		"failReason": reason,
+		"failCode":   "queueRejected",
+	}})
+}
 func (s *service) createScan(ctx context.Context, task models.Task, id string, stopToStart bool, resume bool) (int64, error) {
 	logger.Info(fmt.Sprintf("CreateTaskScan task:%v %v resume=%v", id, task.Name, resume))
 	if err := diskguard.Check("/"); err != nil {
@@ -333,15 +347,18 @@ func (s *service) createScan(ctx context.Context, task models.Task, id string, s
 		// 同前缀占用检查（见上）：队列里已有 maxPerPrefix 个同前缀任务就拒绝
 		if namePrefix != "" {
 			if same, cerr := s.taskRepo.CountQueuedByPrefix(ctx, n, namePrefix); cerr == nil && same >= maxPerPrefix {
+				s.rejectTask(ctx, task, fmt.Sprintf("节点 %s 队列同前缀已排满（上限 %d）", n, maxPerPrefix))
 				noteReject(RejectPrefix, n, task.Name, fmt.Sprintf("同前缀已排队 %d 个", same))
 				return 0, fmt.Errorf("节点 %s 队列里已有 %d 个「%s*」任务（上限 %d），为避免单一来源占满队列，请稍后再提交或换节点", n, same, namePrefix, maxPerPrefix)
 			}
 		}
 		if mem := nodeMem[n]; mem >= containerMemLimit && nodeRunning[n] >= 1 {
+			s.rejectTask(ctx, task, fmt.Sprintf("节点 %s 容器内存 %.1f%% 接近上限", n, mem))
 			noteReject(RejectMemory, n, task.Name, fmt.Sprintf("容器内存 %.1f%%", mem))
 			return 0, fmt.Errorf("节点 %s 容器内存已用 %.1f%%（接近上限）且正在执行任务，为避免压死节点本次不派发；可换节点或等当前任务结束", n, mem)
 		}
 		if q, qerr := s.taskRepo.NodeQueueLen(ctx, n); qerr == nil && q >= int64(maxQueuedPerNode) {
+			s.rejectTask(ctx, task, fmt.Sprintf("节点 %s 队列已积压 %d（上限 %d）", n, q, maxQueuedPerNode))
 			noteReject(RejectQueue, n, task.Name, fmt.Sprintf("队列 %d", q))
 			return 0, fmt.Errorf("节点 %s 队列已积压 %d 个任务（上限 %d），请等待当前任务完成后再提交", n, q, maxQueuedPerNode)
 		}

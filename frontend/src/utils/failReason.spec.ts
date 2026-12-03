@@ -44,7 +44,9 @@ describe('failReasonText', () => {
       'stalledNoProgress',
       'staleNoProgress',
       'reconciledStale',
-      'queueExpired'
+      'queueExpired',
+      // 2026-12-04：入队被拒的任务现在标成失败（此前会永远停在 status=0）
+      'queueRejected'
     ])
   })
 })
