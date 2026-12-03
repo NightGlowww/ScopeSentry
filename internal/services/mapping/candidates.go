@@ -12,6 +12,7 @@ package mapping
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
@@ -125,6 +126,9 @@ func Candidates(ctx context.Context, limit, days int) ([]Candidate, error) {
 		if _, ok := scanned[root]; ok {
 			continue
 		}
+		if isInfraDomain(root) {
+			continue
+		}
 		pct := 0
 		if n > 0 {
 			pct = wildcards[root] * 100 / n
@@ -155,4 +159,29 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// infraDomains 共享基础设施域名：它们的「子域」是别人的租户，不是目标企业资产。
+//
+// 2026-12-04 实测：候选清单头部出现 ap-northeast-1.compute.amazonaws.com 这类条目，
+// feeder 会挡（endswith .amazonaws.com），但它们仍占掉候选名额、把真正的候选挤后。
+// 放在服务端过滤，一次挡住所有消费方。
+var infraDomains = []string{
+	"amazonaws.com", "cloudfront.net", "azurewebsites.net", "cloudapp.net",
+	"trafficmanager.net", "blob.core.windows.net", "azureedge.net", "herokuapp.com",
+	"appspot.com", "sharepoint.com", "github.io", "netlify.app", "vercel.app",
+	"pages.dev", "workers.dev", "fastly.net", "akamaihd.net", "cloudflare.net",
+	"googleusercontent.com", "storage.googleapis.com",
+}
+
+func isInfraDomain(root string) bool {
+	if root == "" {
+		return true
+	}
+	for _, base := range infraDomains {
+		if root == base || strings.HasSuffix(root, "."+base) {
+			return true
+		}
+	}
+	return false
 }
