@@ -182,3 +182,21 @@ if skipModuleSet["URLScan"] {
 **改法**：`RunPebbledbTask` 里 `markRunning(id)` + `defer unmarkRunning(id)`。
 
 **验证**：换镜像后重启节点，恢复的任务会出现在集合里（几分钟内从 0 涨到实际并发数）。
+
+## 2026-12-04 06:20：runningTasks 改成定期全量重写（`runningsnap-1204`）
+
+今晚在 `node:<名>:runningTasks` 这一个键上踩了五种坑：
+
+1. 节点结束任务不 SREM → 陈旧 id 虚高（API 12 vs 实际 8）；
+2. 服务端取并集 → 库里陈旧 status=1 混进来（16 vs 7）；
+3. 服务端清理规则收紧 → 误删正在跑的任务（R 掉到 0）；
+4. 重启后从 pebbledb 恢复的任务从不登记 → 漏报（节点 8 / Redis 0）；
+5. 节点启动时清空集合 → 需要外部重建。
+
+**根因不是某一处漏写，而是这个键被五处写、七处读，靠增量 SADD/SREM 维持一致性。**
+
+**改法**：节点维护进程内镜像 `liveRunning`，每 15 秒把全量快照写进临时键再 `RENAME` 到
+`runningTasks`（RENAME 原子，读方要么看到旧快照要么看到新快照）。漏一次 SADD 不再有影响，
+下一轮快照会补上；进程重启后镜像清空，第一轮快照就会把「哪些真的在跑」重新写对。
+
+**验证**：换镜像后 `SCARD` = 9、节点自报 `Running start value: 9` —— **完全一致**（此前 0/1 vs 8）。
