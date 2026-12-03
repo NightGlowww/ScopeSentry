@@ -43,3 +43,28 @@ cd /home/ubuntu/ss-ops && python3 mapping_feeder.py --local --limit 4 --max-queu
 docker exec scopesentry-redis redis-cli -a *** llen NodeTask:node-jp-01
 docker exec scopesentry-redis redis-cli -a *** scard node:node-jp-01:runningTasks
 ```
+
+## 大根域播种：多少条合适
+
+慢车道派发大根域时，把「库里已知的子域」作为 target 一起发出去（`known_subdomains`），
+避免公开枚举源 403 时整条任务空跑。
+
+**代价随播种条数线性增长**：节点对每个目标走完整流水线，实测约 **3 分钟/目标**（6 核、8 并发下）。
+
+| 播种条数 | 预计耗时 | 占用槽位 | 判断 |
+|---|---|---|---|
+| 300 | 约 14 小时 | 一整天 | ✗ 明显不值（同期 8 槽位能跑出上千资产）|
+| 30（当前默认）| 约 1.5 小时 | 一个下午 | ✓ 慢车道可接受 |
+| 10 | 约 30 分钟 | 一顿饭 | 更快，但单次覆盖少 |
+
+选择依据不是「扫得全」，而是「**单位槽位分钟的资产产出**」：
+
+```
+大根域（历史样本）  243 资产 / 46 分钟 ≈ 5.3 资产每槽位分钟
+普通目标            约 40 资产 / 40 分钟 ≈ 1.0 资产每槽位分钟
+```
+
+只要大根域的单产仍显著高于普通目标，慢车道就值得开；一旦接近，就说明该档位已经「扫干净」，
+应该靠扩大候选池（更多根域）而不是加大单任务。
+
+> 参数位置：`scripts/ops/mapping_feeder.py` 的 `known_subdomains(root, limit=30)`。
