@@ -136,3 +136,28 @@ portScanPreparation: 6
 而 Mongo 里 maxGoroutineCount 已经是 40，仍被覆盖成 10），**未定位到**。
 
 下次从 `InitializeModulesPools` 与 `LoadModulesConfig` 的调用顺序入手，确认谁在开机最后一步写文件。
+
+#### 解决（01:20）：模块配置的权威源是 Redis hash，不是本地文件也不是 Mongo
+
+`UpdateNodeModulesConfig()` 启动时从 **`node:<节点名>` 这个 Redis hash 的 `modulesConfig` 字段**
+读出 YAML、覆盖写入 `config/modules.yaml`，然后才初始化池子。所以：
+
+- 改本地文件 → 被 Redis 覆盖；
+- 改 Mongo 的 `config/ModulesConfig` → 也会被 Redis 覆盖（那是全局默认，节点级配置优先）。
+
+**正确改法**：`redis-cli -x hset node:<节点名> modulesConfig < new.yaml`，再重启容器。
+
+本次调整（CPU 只有 1.7%，大量余量）：
+
+```yaml
+maxGoroutineCount: 10 → 40
+subdomainScan:      2 → 4
+subdomainSecurity:  3 → 8
+assetMapping:       3 → 20
+assetHandle:        6 → 30
+portScanPreparation: 6 → 10
+portScan:           6 → 12
+portFingerprint:    5 → 10
+```
+
+**效果**：池子并发从卡在 10 变成 21→24 持续上升；单个目标的 AssetHandle 从 11-15 分钟降到 **5m10s**（hostinger.com）。
