@@ -21,6 +21,7 @@ import json
 import socket
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 
@@ -32,14 +33,25 @@ def sh(cmd):
     return subprocess.run(cmd, shell=isinstance(cmd, str), capture_output=True, text=True)
 
 
-def crt_hosts(root, timeout=60):
+def crt_hosts(root, timeout=120, attempts=3):
+    # crt.sh 对并发和慢请求会直接返回 404（不是空结果），所以必须重试 + 退避。
+    # 2026-12-04 实测：同一个 URL 手工 curl 200、脚本 404 —— 差别就在请求头与节奏。
     url = "https://crt.sh/?q=%25." + urllib.parse.quote(root) + "&output=json"
-    req = urllib.request.Request(url, headers={"User-Agent": "scopessentry-ct-backfill/1.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8", "replace") or "[]")
-    except Exception as e:
-        print("  ct fetch failed: %s" % e, file=sys.stderr)
+    data = []
+    for i in range(attempts):
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (compatible; scopessentry-ct/1.0)",
+            "Accept": "application/json",
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace") or "[]")
+            break
+        except Exception as e:
+            print("  ct fetch attempt %d failed: %s" % (i + 1, e), file=sys.stderr)
+            if i + 1 < attempts:
+                time.sleep(2 * (i + 1))
+    if not data:
         return []
     hosts = set()
     for row in data:
