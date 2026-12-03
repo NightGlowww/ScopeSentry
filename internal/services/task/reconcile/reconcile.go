@@ -87,6 +87,38 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 	}
 
 	col := mongodb.DB.Collection("task")
+	// 节点侧不一定会清理 runningTasks：任务结束只写回执、不 SREM，
+	// 陈旧 id 会让「运行中」的读数虚高（2026-12-03 实测 API 报 12 个、实际 8 个槽位）。
+	// 对账时顺手把「库里已是终态（完成/失败）」的 id 从各节点集合里摘掉，
+	// 这样所有依赖 runningTasks 的读路径（列表筛选、统计卡片、控制台、测绘状态）一次修好。
+	if len(current) > 0 {
+		ids := make([]primitive.ObjectID, 0, len(current))
+		for id := range current {
+			ids = append(ids, id)
+		}
+		alive := map[primitive.ObjectID]struct{}{}
+		cursor, cerr := col.Find(ctx, bson.M{"_id": bson.M{"$in": ids}, "status": bson.M{"$in": []int{0, 1}}}, options.Find().SetProjection(bson.M{"_id": 1}))
+		if cerr == nil {
+			var rows []struct {
+				ID primitive.ObjectID `bson:"_id"`
+			}
+			if err := cursor.All(ctx, &rows); err == nil {
+				for _, r := range rows {
+					alive[r.ID] = struct{}{}
+				}
+			}
+			_ = cursor.Close(ctx)
+		}
+		for _, name := range liveNodeNames(live) {
+			for id := range current {
+				if _, ok := alive[id]; ok {
+					continue
+				}
+				_ = redisc.Client.SRem(ctx, nodetasks.SetKey(name), id.Hex()).Err()
+			}
+		}
+	}
+
 	demotedQueued, demotedOrphan := 0, 0
 	if len(queued) > 0 {
 		ids := make([]primitive.ObjectID, 0, len(queued))
@@ -560,6 +592,17 @@ func matchingIDs(ctx context.Context, col *mongo.Collection, filter bson.M) []pr
 	out := make([]primitive.ObjectID, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, r.ID)
+	}
+	return out
+}
+
+// liveNodeNames 把 live 集合里的节点名摊平成切片（稳定顺序，便于日志）。
+func liveNodeNames(live map[string]bool) []string {
+	out := make([]string, 0, len(live))
+	for name, ok := range live {
+		if ok {
+			out = append(out, name)
+		}
 	}
 	return out
 }
