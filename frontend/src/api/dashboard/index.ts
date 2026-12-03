@@ -71,7 +71,15 @@ export interface MappingStatus {
     dirty: number
   }
   rate: { finished24h: number; tasksPerHour: number; etaDays: number }
-  quality: { finishedAll: number; lowYield: number; lowYieldPct: number }
+  // lowYieldPct 是**最近 24 小时**窗口的低产率；历史全量在 lowYieldAll。
+  quality: {
+    windowHours: number
+    finished24h: number
+    lowYield24h: number
+    lowYieldPct: number
+    finishedAll: number
+    lowYieldAll: number
+  }
   queue: { pending: number; running: number }
   samples: string[]
 }

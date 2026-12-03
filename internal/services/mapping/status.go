@@ -33,9 +33,18 @@ type Status struct {
 		EtaDays      float64 `json:"etaDays"`
 	} `json:"rate"`
 	Quality struct {
-		FinishedAll int64   `json:"finishedAll"`
-		LowYield    int64   `json:"lowYield"`
+		// WindowHours 说明 lowYieldPct 的统计窗口。
+		//
+		// 2026-12-03 实测：把「低产率」算成历史全量（1669 个任务）得到 43.1%，
+		// 而按最近 24 小时算只有 12.5% —— 全量口径被旧策略的任务压着，
+		// 看着像「越来越差」，其实最近这批已经好很多。指标要能反映当前策略，
+		// 所以 headline 的 lowYieldPct 改成 24 小时窗口，历史全量另外给字段。
+		WindowHours int     `json:"windowHours"`
+		Finished24h int64   `json:"finished24h"`
+		LowYield24h int64   `json:"lowYield24h"`
 		LowYieldPct float64 `json:"lowYieldPct"`
+		FinishedAll int64   `json:"finishedAll"`
+		LowYieldAll int64   `json:"lowYieldAll"`
 	} `json:"quality"`
 	Queue struct {
 		Pending int64 `json:"pending"`
@@ -77,8 +86,11 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	cutoff := time.Now().Add(-24 * time.Hour).Format("2006-01-02 15:04:05")
 	finished24h, _ := task.CountDocuments(ctx, bson.M{"status": 3, "endTime": bson.M{"$gte": cutoff}})
 	finishedAll, _ := task.CountDocuments(ctx, bson.M{"status": 3})
-	lowYield, _ := task.CountDocuments(ctx, bson.M{"status": 3,
-		"stats.asset": bson.M{"$lte": 0}, "stats.subdomain": bson.M{"$lte": 2}})
+	lowYieldFilter := bson.M{"status": 3,
+		"stats.asset": bson.M{"$lte": 0}, "stats.subdomain": bson.M{"$lte": 2}}
+	lowYield, _ := task.CountDocuments(ctx, lowYieldFilter)
+	lowYieldFilter["endTime"] = bson.M{"$gte": cutoff}
+	lowYield24h, _ := task.CountDocuments(ctx, lowYieldFilter)
 	pending, _ := task.CountDocuments(ctx, bson.M{"status": 0})
 	running, _ := task.CountDocuments(ctx, bson.M{"status": 1})
 
@@ -94,10 +106,13 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	if rate > 0 {
 		st.Rate.EtaDays = round1(float64(len(never)) / rate / 24.0)
 	}
+	st.Quality.WindowHours = 24
+	st.Quality.Finished24h = finished24h
+	st.Quality.LowYield24h = lowYield24h
 	st.Quality.FinishedAll = finishedAll
-	st.Quality.LowYield = lowYield
-	if finishedAll > 0 {
-		st.Quality.LowYieldPct = round1(float64(lowYield) * 100 / float64(finishedAll))
+	st.Quality.LowYieldAll = lowYield
+	if finished24h > 0 {
+		st.Quality.LowYieldPct = round1(float64(lowYield24h) * 100 / float64(finished24h))
 	}
 	st.Queue.Pending = pending
 	st.Queue.Running = running
