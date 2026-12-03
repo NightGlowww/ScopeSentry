@@ -21,6 +21,7 @@
 """
 import argparse
 import atexit
+import signal
 import datetime, json, os, random, subprocess, sys, time, urllib.request
 
 from roots import looks_like_suffix, registrable
@@ -114,7 +115,15 @@ GIANT_INTERVAL = int(os.environ.get('GIANT_INTERVAL_MIN', '60')) * 60
 # 而 cron 是每 5 分钟一次 —— 一旦某轮超时，下一轮会和它**重叠执行**，
 # 两轮各自算了一遍「哪些根域没扫过」，于是同一个根域可能被建两次任务。
 LOCK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.feeder.lock')
-LOCK_STALE_SEC = 15 * 60
+LOCK_STALE_SEC = 8 * 60
+
+
+DRY_RUN_FLAG = [False]
+
+
+def _release_on_signal(signum, frame):
+    release_lock()
+    raise SystemExit(0)
 
 
 def acquire_lock():
@@ -126,6 +135,8 @@ def acquire_lock():
             fh.write(str(os.getpid()))
         # 进程正常退出时释放；异常退出则依赖 15 分钟的陈旧判定接管。
         atexit.register(release_lock)
+        signal.signal(signal.SIGTERM, _release_on_signal)
+        signal.signal(signal.SIGINT, _release_on_signal)
         return True
     except OSError:
         return True
@@ -437,8 +448,34 @@ def create_task(tok, root, idx):
         return 'FAIL %s' % str(e)[:80]
 
 
+def create_giant_if_due(args):
+    """队列满时的慢车道出口：每小时最多派一个大根域（>=300 条已知子域）。
+
+    只在「队列已满」这条早退路径里调用；正常路径的慢车道在 picked 里处理。
+    大根域一旦派出就进 scanned（3 天窗口内不再选），所以这里只需控制频率。
+    """
+    if not giant_slot_available():
+        return
+    candidates = server_candidates(max(args.limit * 40, 200))
+    for root, subs, wc in sorted(candidates, key=lambda c: -c[1]):
+        if subs < GIANT:
+            continue
+        if is_reserved(root) or is_wildcard(root):
+            continue
+        if wc >= 50:
+            continue
+        tok = login()
+        if tok is None:
+            return
+        print('slow lane giant (queue full):', root, '(known subs %d)' % subs)
+        print(root, '->', create_task(tok, root, 0))
+        mark_giant_picked()
+        return
+
+
 def main():
-    if main_guard():
+    # dry-run 不拿锁：它不建任务，拿锁只会和 cron 互相干扰（而且被 timeout 杀掉会留下陈旧锁）。
+    if not DRY_RUN_FLAG[0] and main_guard():
         return 0
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=8)
@@ -456,6 +493,7 @@ def main():
     ap.add_argument('--include-low-yield', action='store_true',
                     help='无视低产记忆，照常排队（临时验证某个根域是否已恢复）')
     args = ap.parse_args()
+    DRY_RUN_FLAG[0] = bool(args.dry_run)
     global SSH, LOCAL
     if args.local:
         SSH = []
@@ -463,6 +501,10 @@ def main():
     depth = queue_depth()
     if depth >= args.max_queue:
         print('queue depth %d >= %d, skip feeding' % (depth, args.max_queue))
+        # 队列满时**仍然**给慢车道一次机会：大根域不占快车道名额，而它每小时最多一条。
+        # 2026-12-03 实测：队列长期在 18-20 条（等于上限），这条早退把慢车道彻底挡在门外，
+        # 日志里 `slow lane giant` 一条都没有 —— 300+ 档（均产 216 资产）一次没跑过。
+        create_giant_if_due(args)
         return 0
     # 只补到队列上限为止：limit 8 + 空队列一次灌 8 条会让队列瞬间越过上限，
     # 之后 15 分钟都因为越限而停摆（2026-11-29 实测 queue 9 -> 13）。
@@ -640,7 +682,11 @@ def main():
     #
     # 改成**按小时节流**：每小时最多放一个，并写时间戳到 state 文件。
     # 这样 8 个槽位里最多 1-2 个被大根域占着，其余继续跑快车道。
-    if len(picked) < args.limit and giants and giant_slot_available():
+    #
+    # 不再要求 `len(picked) < args.limit`：快车道几乎总能把 limit 填满，
+    # 于是大根域永远排不上（2026-12-03 实测：日志里一条 slow lane giant 都没有，
+    # 而 300+ 档有 39 个可扫根域在等着）。慢车道每小时**额外**加一条，不占快车道名额。
+    if giants and giant_slot_available():
         for root, n in giants:
             if is_wildcard(root):
                 print('skip wildcard giant:', root)
