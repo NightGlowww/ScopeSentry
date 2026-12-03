@@ -90,13 +90,18 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	// 质量窗口：6 小时。24 小时会把策略变更前的任务算进来（2026-12-03 实测
 	// 24 小时窗口 75.4%，而策略生效后那两小时是 0%），越短越贴近「现在」。
 	const qualityWindowHours = 6
-	cutoff := time.Now().Add(-qualityWindowHours * time.Hour).Format("2006-01-02 15:04:05")
-	finished24h, _ := task.CountDocuments(ctx, bson.M{"status": 3, "endTime": bson.M{"$gte": cutoff}})
+	// 两个窗口是**两个变量**，不要复用一个 cutoff。
+	// 2026-12-03 我把质量窗口从 24 小时改成 6 小时时复用了同一个 cutoff，
+	// 结果 rate.finished24h 跟着变成 6 小时口径（452 → 101），
+	// 于是 tasksPerHour 从 18.8 掉到 4.2、etaDays 从 4.4 涨到 19.4 —— 数字全错。
+	cutoffWindow := time.Now().Add(-qualityWindowHours * time.Hour).Format("2006-01-02 15:04:05")
+	cutoff24h := time.Now().Add(-24 * time.Hour).Format("2006-01-02 15:04:05")
+	finished24h, _ := task.CountDocuments(ctx, bson.M{"status": 3, "endTime": bson.M{"$gte": cutoff24h}})
 	finishedAll, _ := task.CountDocuments(ctx, bson.M{"status": 3})
 	lowYieldFilter := bson.M{"status": 3,
 		"stats.asset": bson.M{"$lte": 0}, "stats.subdomain": bson.M{"$lte": 2}}
 	lowYield, _ := task.CountDocuments(ctx, lowYieldFilter)
-	lowYieldFilter["endTime"] = bson.M{"$gte": cutoff}
+	lowYieldFilter["endTime"] = bson.M{"$gte": cutoffWindow}
 	lowYield24h, _ := task.CountDocuments(ctx, lowYieldFilter)
 	pending, _ := task.CountDocuments(ctx, bson.M{"status": 0})
 	running, _ := task.CountDocuments(ctx, bson.M{"status": 1})
