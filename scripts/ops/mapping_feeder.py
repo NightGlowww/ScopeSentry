@@ -368,11 +368,16 @@ def read_roots_file(path):
 # 同一个「还有多少没扫」，界面报 2047、feeder 能挑的却是另一批。
 #
 # 现在优先问服务端（POST /api/system/mapping-candidates，PSL 口径），失败再退回本地清单。
+RESCAN_DAYS_ARG = [3]
+
+
 def server_candidates(limit):
     """返回 [(root, subs, wildcardPct)]；拿不到就返回空列表（不因此停摆）。"""
     try:
         token = login()
-        body = json.dumps({'limit': max(limit, 20)}).encode()
+        # 必须带上重扫窗口：服务端默认会用「历史上扫过的全部目标」排除候选，
+        # 那样任何扫过一次的根域（包括所有 300+ 大根域）永远进不了候选池。
+        body = json.dumps({'limit': max(limit, 20), 'days': RESCAN_DAYS_ARG[0]}).encode()
         req = urllib.request.Request(BASE + '/api/system/mapping-candidates', data=body, method='POST',
                                      headers={'Content-Type': 'application/json',
                                               'Authorization': 'Bearer ' + token})
@@ -540,6 +545,7 @@ def main():
     roots_path = args.roots_file or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'roots.txt')
     ext_roots = read_roots_file(roots_path)
     scanned, stats = scanned_and_stats(args.rescan_days)
+    RESCAN_DAYS_ARG[0] = args.rescan_days
     ipstat = ip_condensation()
     # 低产记忆：最近跑过、产出落在「零资产 + 几乎零子域」的根域，短期内不再占槽位。
     # 6/43 的实测比例意味着每天有一两个槽位被这类根域吃掉，而槽位只有 3 个。

@@ -17,6 +17,9 @@ import (
 
 type mappingCandidatesRequest struct {
 	Limit int `json:"limit"`
+	// Days 是重扫窗口（天）。默认 3，与 feeder 的 --rescan-days 对齐。
+	// 不传时用默认值：老的调用方（不加参数）行为不变，仍能拿到候选。
+	Days int `json:"days"`
 }
 
 // MappingCandidates 未测绘根域清单（按已知子域条数倒序）。
@@ -28,7 +31,7 @@ func MappingCandidates(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 	defer cancel()
-	items, err := mapping.Candidates(ctx, req.Limit)
+	items, err := mapping.Candidates(ctx, req.Limit, req.Days)
 	if err != nil {
 		response.InternalServerError(c, "api.server_error", err)
 		return

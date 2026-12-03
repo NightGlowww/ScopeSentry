@@ -12,6 +12,7 @@ package mapping
 import (
 	"context"
 	"sort"
+	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/rootdomain"
@@ -29,7 +30,16 @@ type Candidate struct {
 }
 
 // Candidates 返回未测绘的可注册域清单（按已知子域条数倒序），limit <= 0 时默认 50、上限 500。
-func Candidates(ctx context.Context, limit int) ([]Candidate, error) {
+// Candidates 返回可测绘的根域候选（按已知子域条数倒序）。
+//
+// days 是「多久没扫过就可以重扫」的窗口。**这里必须带窗口**：
+// 原来 targets 取的是「历史上出现过的所有目标」，于是任何扫过一次的根域都不会再成为候选 ——
+// feeder 那边的 --rescan-days 只作用于它自己的 scanned 集合，服务端这一层早就把它们滤掉了。
+// 结果就是 300+ 档（均产 216 资产）永远进不了候选池（2026-12-03 实测：giants 列表始终为空）。
+func Candidates(ctx context.Context, limit, days int) ([]Candidate, error) {
+	if days <= 0 {
+		days = 3
+	}
 	if limit <= 0 {
 		limit = 50
 	}
@@ -73,7 +83,11 @@ func Candidates(ctx context.Context, limit int) ([]Candidate, error) {
 		wildcards[root] += r.Wc
 	}
 
-	targets, err := task.Distinct(ctx, "target", bson.M{"target": bson.M{"$nin": []interface{}{nil, ""}}})
+	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour).Format("2006-01-02 15:04:05")
+	targets, err := task.Distinct(ctx, "target", bson.M{
+		"target":    bson.M{"$nin": []interface{}{nil, ""}},
+		"creatTime": bson.M{"$gte": cutoff},
+	})
 	if err != nil {
 		return nil, err
 	}
