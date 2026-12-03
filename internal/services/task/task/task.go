@@ -241,6 +241,20 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 		// 只在运行中填等于永远看不到（2026-11-20 实测坑）。
 		tasks[i].CmdFail = s.taskRepo.TaskCmdFail(ctx, tasks[i].ID.Hex())
 
+		// 「运行中」以**节点声明**为准，不信库里的 status。
+		//
+		// 2026-12-03 一整天在追一个来回翻的问题：库里 status 一会儿 1 一会儿 0，
+		// 节点却老老实实地声明自己在跑哪几条。修了两条写入路径（去重、进度不回退）后
+		// 仍然会在别处冒出来 —— 因为「谁在跑」这件事有四个来源（队列、运行集合、status、进度键），
+		// 只要它们各写各的，就永远会打架。
+		//
+		// 所以读路径只认一个权威源：节点自己写的 runningTasks 集合。
+		// 库里的 status 降级成缓存，展示时被覆盖，但不再影响判断。
+		if tasks[i].Status == constants.TaskStatusPending && len(runningIDs) > 0 {
+			if _, isRunning := runningIDs[tasks[i].ID.Hex()]; isRunning {
+				tasks[i].Status = constants.TaskStatusRunning
+			}
+		}
 		st := tasks[i].Status
 		// 排队信息只给「待开始」：status=1 是节点已经领走后的运行态，
 		// 它可能仍在 NodeTask:<node> 里留着一条旧消息（重投/恢复都会留），
