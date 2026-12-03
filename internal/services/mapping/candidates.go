@@ -121,8 +121,16 @@ func Candidates(ctx context.Context, limit, days int) ([]Candidate, error) {
 		}
 	}
 
+	// 子域太少的根域不进候选：它们的「资产/子域 比值」天然是 0（本来就没几台主机），
+	// 按比值排序会把它们全顶到前面，挤掉真正有价值的中型根域。
+	// 2026-12-04 实测：不加下限时前 500 条里 492 条是 <20 子域的根域，
+	// 与 Tranco 长尾那次是同一个坑（活着但没有资产面）。
+	const minSubs = 20
 	out := make([]Candidate, 0, len(counts))
 	for root, n := range counts {
+		if n < minSubs {
+			continue
+		}
 		if _, ok := scanned[root]; ok {
 			continue
 		}
