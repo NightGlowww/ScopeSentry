@@ -157,7 +157,9 @@ func (s *service) Stats(ctx context.Context, req models.DashboardStatsRequest) (
 		defer wg.Done()
 		// task 的 project 是数组（一个任务可以绑多个项目），{project: x} 命中数组元素
 		count("task", base, &out.Task)
-		count("task", withStatus(base, constants.TaskStatusRunning), &out.TaskRunning)
+		// 运行中同样以节点声明为准（与任务列表、console/info 同一口径）。
+		// 库里的 status 会落后：2026-12-03 实测差 7 条，卡片显示 1 而实际 8 个在跑。
+		count("task", withRunningSource(base), &out.TaskRunning)
 		count("task", withStatus(base, constants.TaskStatusFinished), &out.TaskFinished)
 	}()
 
@@ -556,4 +558,22 @@ func runningTaskIDs(ctx context.Context) []primitive.ObjectID {
 		}
 	}
 	return out
+}
+
+// withRunningSource 把「运行中」的筛选从 status 字段改成「节点声明 OR status」。
+// 节点声明（Redis 的 node:*:runningTasks）是权威源；Redis 不可用时退回原口径。
+func withRunningSource(base bson.M) bson.M {
+	ids := runningTaskIDs(context.Background())
+	if len(ids) == 0 {
+		return withStatus(base, constants.TaskStatusRunning)
+	}
+	merged := bson.M{}
+	for k, v := range base {
+		merged[k] = v
+	}
+	merged["$or"] = []bson.M{
+		{"_id": bson.M{"$in": ids}},
+		{"status": constants.TaskStatusRunning},
+	}
+	return merged
 }
