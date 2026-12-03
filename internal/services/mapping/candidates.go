@@ -27,6 +27,9 @@ type Candidate struct {
 	// 高比例基本等于泛解析：扫一遍只会灌进海量随机子域，产出密度极低。
 	// 消费方（feeder）据此跳过，不必再做一次 DNS 探测。
 	WildcardPct int `json:"wildcardPct"`
+	// Assets 库里这个根域已有的资产数。与 Subdomains 一起算「资产/子域」比值：
+	// 比值低说明子域多但还没探过，是最该扫的一类；比值高说明重扫边际收益接近零。
+	Assets int `json:"assets"`
 }
 
 // Candidates 返回未测绘的可注册域清单（按已知子域条数倒序），limit <= 0 时默认 50、上限 500。
@@ -93,6 +96,30 @@ func Candidates(ctx context.Context, limit, days int) ([]Candidate, error) {
 	}
 	scanned, _ := rootdomain.Normalize(targets)
 
+	// 资产覆盖：按 host 聚合后归并到根域，用于算「已知资产/已知子域」比值。
+	//
+	// 为什么需要它（2026-12-04 实测）：任务统计里「每任务 93 个资产」看着很好，但资产库几乎不涨 ——
+	// 因为 3 天窗口解锁的都是扫过的根域，再扫只是把已知资产确认一遍。
+	// 真正该优先的是「子域多、资产少」的根域：说明还没被探过。
+	assets := map[string]int{}
+	arows, aerr := mongodb.DB.Collection("asset").Aggregate(ctx, []bson.M{
+		{"$match": bson.M{"host": bson.M{"$nin": []interface{}{nil, ""}}}},
+		{"$group": bson.M{"_id": "$host", "n": bson.M{"$sum": 1}}},
+	})
+	if aerr == nil {
+		var docs []struct {
+			ID string `bson:"_id"`
+			N  int    `bson:"n"`
+		}
+		if aerr = arows.All(ctx, &docs); aerr == nil {
+			for _, d := range docs {
+				if root, ok := rootdomain.Root(d.ID); ok {
+					assets[root] += d.N
+				}
+			}
+		}
+	}
+
 	out := make([]Candidate, 0, len(counts))
 	for root, n := range counts {
 		if _, ok := scanned[root]; ok {
@@ -102,9 +129,16 @@ func Candidates(ctx context.Context, limit, days int) ([]Candidate, error) {
 		if n > 0 {
 			pct = wildcards[root] * 100 / n
 		}
-		out = append(out, Candidate{Root: root, Subdomains: n, WildcardPct: pct})
+		out = append(out, Candidate{Root: root, Subdomains: n, WildcardPct: pct, Assets: assets[root]})
 	}
+	// 排序：先看「资产/子域」比值低的（没探过的），再按子域数多的（活值大）。
+	// 比值相同才按根域名，保证顺序稳定、可复现。
 	sort.Slice(out, func(i, j int) bool {
+		ri := float64(out[i].Assets) / float64(maxInt(out[i].Subdomains, 1))
+		rj := float64(out[j].Assets) / float64(maxInt(out[j].Subdomains, 1))
+		if ri != rj {
+			return ri < rj
+		}
 		if out[i].Subdomains != out[j].Subdomains {
 			return out[i].Subdomains > out[j].Subdomains
 		}
@@ -114,4 +148,11 @@ func Candidates(ctx context.Context, limit, days int) ([]Candidate, error) {
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
