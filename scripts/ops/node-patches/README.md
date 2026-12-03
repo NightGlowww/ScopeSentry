@@ -102,3 +102,24 @@ mongosh --quiet --eval 'var o=[];db.FingerprintRules.find({},{fingerprint_id:1,r
 1. 播种上限压到 30（已做），把「停不下来」的代价从 14 小时压到约 1.5 小时；
 2. 真正要修的是节点侧：每个目标开始前检查 `ctx.Done()`，并让外部命令用 `exec.CommandContext` 绑定任务上下文，
    这样停止才能在目标之间、以及命令级别生效。
+
+## 2026-12-04：让 URLScan 可以被 SS_SKIP_MODULES 关掉
+
+`2026-12-04-urlscan-skippable.patch`。
+
+**问题**：`modules/manage.go` 的 `skipModuleSet` 只认四个模块名
+（`VulnerabilityScan` / `WafScan` / `DirScan` / `WebCrawler`），
+把 `URLScan` 写进 `SS_SKIP_MODULES` **不会生效**，模块照跑。
+
+2026-12-04 00:20 我第一次只改了 compose 的 `SS_SKIP_MODULES`，验证时发现
+`URLScan module start` 日志仍在刷（包括重启之后新建的任务），才定位到这里。
+
+**为什么值得关**：katana 按 **URL** 逐个爬，`-et` 只限单次调用。
+一个 20 条 URL 的目标最多 20 × 5 = 100 分钟，期间 CPU 接近 0。
+实测运行中任务全部卡在 URLScan、节点 CPU 7.5%、队列 25 条不动。
+而这一档是纯测绘 —— 资产在 AssetHandle 之前就已产出。
+
+**改法**：照 WebCrawler 的先例，跳过时用 `newPass("urlscan-skip", WebCrawlerInputChan)` 保链。
+
+**验证**：换镜像后 12 分钟内 `URLScan module start` 计数 **0**（此前每几分钟一条），
+8 个任务正常开始，CPU 77%。

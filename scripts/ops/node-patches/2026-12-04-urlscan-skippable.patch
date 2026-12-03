@@ -1,0 +1,137 @@
+diff --git a/modules/manage.go b/modules/manage.go
+index 7a41e8c..a878bed 100644
+--- a/modules/manage.go
++++ b/modules/manage.go
+@@ -24,50 +24,110 @@ import (
+ 	"github.com/Autumn-27/ScopeSentry-Scan/modules/vulnerabilityscan"
+ 	"github.com/Autumn-27/ScopeSentry-Scan/modules/wafscan"
+ 	"github.com/Autumn-27/ScopeSentry-Scan/modules/webcrawler"
++	"os"
++	"strings"
+ )
+ 
++// skipModuleSet 由 SS_SKIP_MODULES 决定（逗号分隔的模块名）。
++//
++// 为什么要这个开关（2026-11-29 实测）：流水线是无条件首尾相连的，任务载荷里的模块列表只是
++// 参数载体 —— 即使模板和队列载荷都把 DirScan / VulnerabilityScan 清空，节点上
++// module DirScan / WafScan / VulnerabilityScan 仍然每个目标各跑一遍（单目标多花 2~3 分钟，
++// 目录扫描更久）。要真关掉只能在这里做，而且不能断链：上游会往 NextModule 写结果并调它的
++// CloseInput()，直接置 nil 会 panic。被关的位置一律用 sink 顶替。
++var skipModuleSet = func() map[string]bool {
++	m := map[string]bool{}
++	for _, s := range strings.Split(os.Getenv("SS_SKIP_MODULES"), ",") {
++		if s = strings.TrimSpace(s); s != "" {
++			m[s] = true
++		}
++	}
++	return m
++}()
++
+ func CreateScanProcess(op *options.TaskOptions) interfaces.ModuleRunner {
+ 	// 初始化 InputChan
+ 	op.InputChan = make(map[string]chan interface{})
+ 
+-	// 漏洞扫描模块
+-	op.ModuleRunWg.Add(1)
+-	vulnerabilityModule := vulnerabilityscan.NewRunner(op, nil)
+-	vulnerabilityInputChan := make(chan interface{}, 1000)
+-	vulnerabilityModule.SetInput(vulnerabilityInputChan)
+-	op.InputChan["Vulnerability"] = vulnerabilityInputChan
++	// next 指向下游第一个真正启用的模块；被关掉的模块用 sink 占位，链不断。
++	var next interfaces.ModuleRunner = newSink("sink-tail")
+ 
+-	// WAF 载体画像模块（在漏洞扫描之前：先测出哪个载体不被检查，再决定怎么打）
+-	op.ModuleRunWg.Add(1)
+-	wafScanModule := wafscan.NewRunner(op, vulnerabilityModule)
+-	wafScanInputChan := make(chan interface{}, 1000)
+-	wafScanModule.SetInput(wafScanInputChan)
+-	op.InputChan["WafScan"] = wafScanInputChan
++	// 漏洞扫描模块
++	if skipModuleSet["VulnerabilityScan"] {
++		op.InputChan["Vulnerability"] = next.GetInput()
++	} else {
++		op.ModuleRunWg.Add(1)
++		vulnerabilityModule := vulnerabilityscan.NewRunner(op, next)
++		vulnerabilityInputChan := make(chan interface{}, 1000)
++		vulnerabilityModule.SetInput(vulnerabilityInputChan)
++		op.InputChan["Vulnerability"] = vulnerabilityInputChan
++		next = vulnerabilityModule
++	}
++
++	// WAF 载体画像模块
++	if skipModuleSet["WafScan"] {
++		op.InputChan["WafScan"] = next.GetInput()
++	} else {
++		op.ModuleRunWg.Add(1)
++		wafScanModule := wafscan.NewRunner(op, next)
++		wafScanInputChan := make(chan interface{}, 1000)
++		wafScanModule.SetInput(wafScanInputChan)
++		op.InputChan["WafScan"] = wafScanInputChan
++		next = wafScanModule
++	}
+ 
+ 	// 目录扫描模块
+-	op.ModuleRunWg.Add(1)
+-	dirScanModule := dirscan.NewRunner(op, wafScanModule)
+-	dirScanInputChan := make(chan interface{}, 1000)
+-	dirScanModule.SetInput(dirScanInputChan)
+-	op.InputChan["DirScan"] = dirScanInputChan
++	if skipModuleSet["DirScan"] {
++		op.InputChan["DirScan"] = next.GetInput()
++	} else {
++		op.ModuleRunWg.Add(1)
++		dirScanModule := dirscan.NewRunner(op, next)
++		dirScanInputChan := make(chan interface{}, 1000)
++		dirScanModule.SetInput(dirScanInputChan)
++		op.InputChan["DirScan"] = dirScanInputChan
++		next = dirScanModule
++	}
+ 
+ 	// url安全模块
+ 	op.ModuleRunWg.Add(1)
+-	urlSecurityModule := urlsecurity.NewRunner(op, dirScanModule)
++	urlSecurityModule := urlsecurity.NewRunner(op, next)
+ 	urlSecurityInputChan := make(chan interface{}, 1000)
+ 	urlSecurityModule.SetInput(urlSecurityInputChan)
+ 	op.InputChan["UrlSecurity"] = urlSecurityInputChan
+ 
+ 	// 爬虫模块
+-	op.ModuleRunWg.Add(1)
+-	webCrawlerModule := webcrawler.NewRunner(op, urlSecurityModule)
++	// 可以被跳过（SS_SKIP_MODULES=WebCrawler）：全库 crawler 只有 24 条，
++	// 而它对每个目标都开无头浏览器截图，目标不可达时整条链卡在超时上（2026-11-29 实测）。
++	// 跳过时用 passRunner 保链，UrlScan 的结果照常流到 UrlSecurity。
++	var webCrawlerModule interfaces.ModuleRunner
++	if skipModuleSet["WebCrawler"] {
++		// 跳过时不要 Add(1)：passRunner 不会调 Done（它没有 op 的引用），
++		// 配对的 Add 留在那里就会让 target 级的 wg.Wait() 永远等不到零 ——
++		// 每个目标都会「模块全跑完但任务不收尾」，只能靠静默超时兜底
++		// （2026-11-29 用 goroutine dump 定位：waiting 的 WaitGroup 里没有对应模块在跑）。
++		webCrawlerModule = newPass("webcrawler-skip", urlSecurityInputChan)
++	} else {
++		op.ModuleRunWg.Add(1)
++		webCrawlerModule = webcrawler.NewRunner(op, urlSecurityModule)
++	}
+ 	WebCrawlerInputChan := make(chan interface{}, 1000)
+ 	webCrawlerModule.SetInput(WebCrawlerInputChan)
+ 	op.InputChan["WebCrawler"] = WebCrawlerInputChan
+ 
+ 	// url扫描模块
+-	op.ModuleRunWg.Add(1)
+-	urlScanModule := urlscan.NewRunner(op, webCrawlerModule)
++	//
++	// 可以被跳过（SS_SKIP_MODULES=URLScan）：katana 是**按 URL** 逐个爬的，-et 只限单次调用，
++	// 一个 20 条 URL 的目标最多 20 × 5 = 100 分钟，期间 CPU 接近 0（纯网络等待）。
++	// 2026-12-04 实测：运行中的任务全部卡在 URLScan，节点 CPU 只有 7.5%，队列 25 条排着不动。
++	// 而这一档是纯测绘 —— 资产在 AssetHandle 之前就已经产出，URL 不是目标。
++	// 跳过时用 pass 保链（同 WebCrawler），AssetHandle 的结果直接流到下一环。
++	var urlScanModule interfaces.ModuleRunner
++	if skipModuleSet["URLScan"] {
++		urlScanModule = newPass("urlscan-skip", WebCrawlerInputChan)
++	} else {
++		op.ModuleRunWg.Add(1)
++		urlScanModule = urlscan.NewRunner(op, webCrawlerModule)
++	}
+ 	urlScanInputChan := make(chan interface{}, 1000)
+ 	urlScanModule.SetInput(urlScanInputChan)
+ 	op.InputChan["UrlScan"] = urlScanInputChan
