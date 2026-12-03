@@ -97,7 +97,18 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 			ids = append(ids, id)
 		}
 		alive := map[primitive.ObjectID]struct{}{}
-		cursor, cerr := col.Find(ctx, bson.M{"_id": bson.M{"$in": ids}, "status": bson.M{"$in": []int{0, 1}}}, options.Find().SetProjection(bson.M{"_id": 1}))
+		// 只保留「确实可能在跑」的 id：status=1，或者 status=0 但刚创建（节点已领走、
+		// 进度还没回写的那个瞬间）。
+		//
+		// 2026-12-04 实测：一批任务被节点领走后没跑成（节点重启/前缀上限拒绝入队），
+		// 库里停在 status=0，而 id 一直留在 runningTasks 里 —— checkNodeTask 看到「已在运行集合」
+		// 就永远不再重投，这些任务挂了 5 个多小时。
+		// 加 10 分钟宽限期是为了不误伤「刚被领走、状态还没翻」的任务。
+		recent := time.Now().Add(-10 * time.Minute).Format("2006-01-02 15:04:05")
+		cursor, cerr := col.Find(ctx, bson.M{"_id": bson.M{"$in": ids}, "$or": []bson.M{
+			{"status": 1},
+			{"status": 0, "creatTime": bson.M{"$gte": recent}},
+		}}, options.Find().SetProjection(bson.M{"_id": 1}))
 		if cerr == nil {
 			var rows []struct {
 				ID primitive.ObjectID `bson:"_id"`
