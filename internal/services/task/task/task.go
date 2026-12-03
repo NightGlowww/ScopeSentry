@@ -1084,6 +1084,15 @@ func (s *service) ProcessTaskProgress(ctx context.Context, task models.Task) err
 			if err != nil {
 				return fmt.Errorf("failed to get end time: %w", err)
 			}
+			// 节点没有写 TaskInfo:time 时用当前时间兜底。
+			//
+			// 2026-12-04 实测：多目标任务（播种/多行 target）收尾后 endTime 为空，
+			// 而 dashboard 趋势、测绘状态、导出时间范围全都按 endTime 过滤 —— 这些任务在统计里等于不存在。
+			// 与其等节点补写，不如在服务端保证「进终态必有结束时间」：这只是个记账字段，
+			// 缺了就是数据丢失，用当前时间兜底不会比空着更糟。
+			if strings.TrimSpace(endTime) == "" {
+				endTime = helper.GetNowTimeString()
+			}
 
 			// 终态统计：完成瞬间统计一次并冻结（对齐 ARL-Next 1.5.2）。
 			// 冻结实现收敛在 taskstats 包里，与巡检判死 / 对账收尾共用，
