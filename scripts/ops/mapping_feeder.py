@@ -472,8 +472,8 @@ def is_wildcard(root):
     return 'WILDCARD' in p.stdout
 
 
-def known_subdomains(root, limit=300):
-    """取库里已知的子域列表，用来给大根域**播种**。
+def known_subdomains(root, limit=30):
+    """取库里已知的子域列表，用来给大根域**播种**（默认 30 条，不是越多越好）。
 
     为什么需要：2026-12-03 实测 gitlab.com（库里已知 635 条子域）按「只给 apex」跑，
     14 分钟只产出 1 条子域、2 个资产 —— 子域枚举的公开数据源大面积 403，
