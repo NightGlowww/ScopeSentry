@@ -72,11 +72,18 @@ func jsonToolResultSlim(v any) (*mcp.CallToolResult, any, error) {
 				m["truncated"] = true
 				m["truncatedReason"] = "响应超过 128 KB 预算：长字符串已截断到 512 字符，列表已按需裁短"
 				m["truncatedHint"] = "需要完整字段用 get_asset_detail / get_task；需要更多行请缩小 pageSize 或加筛选条件"
+				// 三个字段**始终**给出：只截字符串、没裁列表时必须显式说「没有裁行」，
+				// 否则消费方看到 truncated=true 却不知道裁了什么（2026-12-04 被 CI 的
+				// mcp_budget 逮到：list_assets 126 KB 被瘦身但缺 truncatedList/requestedRows/returnedRows）。
 				if cut != nil {
 					m["truncatedList"] = cut.path
 					m["requestedRows"] = cut.before
 					m["returnedRows"] = cut.after
 					m["truncatedHint"] = "被裁的是 " + cut.path + "；需要完整数据请缩小 pageSize 或加 filter"
+				} else {
+					m["truncatedList"] = ""
+					m["requestedRows"] = 0
+					m["returnedRows"] = 0
 				}
 				if final, err2 := json.MarshalIndent(generic, "", "  "); err2 == nil {
 					return rslim(final)
