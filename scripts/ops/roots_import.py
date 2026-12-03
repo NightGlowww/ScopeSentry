@@ -43,24 +43,35 @@ def known_roots():
     return out
 
 
-def read_tranco(path, top):
+def read_tranco(path, top, offset=0):
+    # offset：跳过榜单前 N 名。Tranco 靠前的是 google/microsoft 这类巨型站，
+    # 扫它们既慢又没意义（2026-12-04 实测前 2 万名几乎全是这类），所以要能取长尾。
     rows = []
+    seen = 0
     if path.endswith(".zip"):
         with zipfile.ZipFile(path) as zf:
             name = zf.namelist()[0]
             with zf.open(name) as fh:
                 for line in io.TextIOWrapper(fh, encoding="utf-8", errors="replace"):
                     parts = line.strip().split(",")
-                    if len(parts) >= 2:
-                        rows.append(parts[1].strip().lower())
+                    if len(parts) < 2:
+                        continue
+                    seen += 1
+                    if seen <= offset:
+                        continue
+                    rows.append(parts[1].strip().lower())
                     if len(rows) >= top:
                         break
     else:
         with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 parts = line.strip().split(",")
-                if len(parts) >= 2:
-                    rows.append(parts[1].strip().lower())
+                if len(parts) < 2:
+                    continue
+                seen += 1
+                if seen <= offset:
+                    continue
+                rows.append(parts[1].strip().lower())
                 if len(rows) >= top:
                     break
     return rows
@@ -82,13 +93,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tranco", required=True)
     ap.add_argument("--top", type=int, default=20000)
+    ap.add_argument("--offset", type=int, default=0, help="跳过榜单前 N 名（取长尾）")
     ap.add_argument("--out")
     args = ap.parse_args()
 
     known = known_roots()
     print("库里已知根域（含任务目标）：%d" % len(known))
-    rows = read_tranco(args.tranco, args.top)
-    print("Tranco 取前 %d 条" % len(rows))
+    rows = read_tranco(args.tranco, args.top, args.offset)
+    print("Tranco 取第 %d-%d 名，共 %d 条" % (args.offset + 1, args.offset + len(rows), len(rows)))
     fresh, skipped = [], 0
     for d in rows:
         if skip(d):
