@@ -114,3 +114,25 @@ task target pool running goroutines: 6 → 7 → 8 → 10   （卡在 10）
 下次要做的：
 - 在节点启动路径上打点，确认 `modules.yaml` 是在哪一步被覆写的；
 - 确认后把池容量提到 40-60（CPU 1.7% 说明还有大量余量），再测单目标耗时。
+
+#### 补充（01:15）：真正的限流是**每模块自己的 goroutineCount**
+
+节点上报的模块配置（Redis `node:<n>` 的 modulesConfig）：
+
+```yaml
+maxGoroutineCount: 10          # 全局目标池
+subdomainScan:      2          # 子域枚举
+subdomainSecurity:  3
+assetMapping:       3          # 资产探测：全节点只有 3 个并发
+assetHandle:        6          # 资产处理：6 个
+portScanPreparation: 6
+```
+
+**assetMapping 只有 3 个并发**——这才是「单目标 11-15 分钟、CPU 1.7%」的直接原因，
+比 maxGoroutineCount=10 更紧。
+
+尝试改这个文件（`config/modules.yaml`）**无效**：不论在容器运行中改、还是先 `compose stop` 再改，
+启动后文件都会被写回 10/3/6。启动路径上还有第三个写入方（`UpdateGlobalModulesConfig` 写的是 Mongo 的值，
+而 Mongo 里 maxGoroutineCount 已经是 40，仍被覆盖成 10），**未定位到**。
+
+下次从 `InitializeModulesPools` 与 `LoadModulesConfig` 的调用顺序入手，确认谁在开机最后一步写文件。
