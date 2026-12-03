@@ -49,8 +49,10 @@ python3 scripts/ops/yield_report.py --hours 3
 ssh prod-cb-tyo-app-01 'timeout 15 sudo docker stats --no-stream --format "{{.CPUPerc}} {{.MemUsage}}" scopesentry-scan'
 ```
 
-- 正常：CPU 150-450%（配额 600%）、内存 < 4 GiB / 16 GiB；
-- **异常**：CPU 长期 > 550%（超卖，加并发只会更慢）；
+- 正常：**采样 3-4 次**，看到 5%-700% 的波动都算正常 —— 任务成批开始时会瞬间打满；
+- **判据看平均与载荷**：多采几次取中位，配合 `uptime` 的 1 分钟 load average；
+- **异常**：中位长期 > 550% **且**任务时长变长（超卖，加并发只会更慢）；
+- **异常**：内存 > 4 GiB（并发池或任务数设得太大）；
 - **异常**：内存 > 8 GiB（并发池或任务数设得太大）。
 
 ## 三条纪律
