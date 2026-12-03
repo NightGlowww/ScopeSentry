@@ -97,6 +97,9 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	cutoffWindow := time.Now().Add(-qualityWindowHours * time.Hour).Format("2006-01-02 15:04:05")
 	cutoff24h := time.Now().Add(-24 * time.Hour).Format("2006-01-02 15:04:05")
 	finished24h, _ := task.CountDocuments(ctx, bson.M{"status": 3, "endTime": bson.M{"$gte": cutoff24h}})
+	// 质量窗口的完成数必须自己算一次，不能借 finished24h —— 否则 lowYieldPct 的分子是 6 小时、
+	// 分母是 24 小时，算出来 2.2%（实测），看起来好得离谱。2026-12-03 踩过。
+	finishedWindow, _ := task.CountDocuments(ctx, bson.M{"status": 3, "endTime": bson.M{"$gte": cutoffWindow}})
 	finishedAll, _ := task.CountDocuments(ctx, bson.M{"status": 3})
 	lowYieldFilter := bson.M{"status": 3,
 		"stats.asset": bson.M{"$lte": 0}, "stats.subdomain": bson.M{"$lte": 2}}
@@ -119,12 +122,12 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 		st.Rate.EtaDays = round1(float64(len(never)) / rate / 24.0)
 	}
 	st.Quality.WindowHours = qualityWindowHours
-	st.Quality.FinishedWindow = finished24h
+	st.Quality.FinishedWindow = finishedWindow
 	st.Quality.LowYieldWindow = lowYield24h
 	st.Quality.FinishedAll = finishedAll
 	st.Quality.LowYieldAll = lowYield
-	if finished24h > 0 {
-		st.Quality.LowYieldPct = round1(float64(lowYield24h) * 100 / float64(finished24h))
+	if finishedWindow > 0 {
+		st.Quality.LowYieldPct = round1(float64(lowYield24h) * 100 / float64(finishedWindow))
 	}
 	st.Queue.Pending = pending
 	st.Queue.Running = running
