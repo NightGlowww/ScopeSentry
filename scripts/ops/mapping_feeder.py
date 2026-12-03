@@ -339,7 +339,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=8)
     ap.add_argument('--dry-run', action='store_true')
-    ap.add_argument('--rescan-days', type=int, default=int(os.environ.get('RESCAN_DAYS', '7')),
+    ap.add_argument('--rescan-days', type=int, default=int(os.environ.get('RESCAN_DAYS', '3')),
                     help='同一根域多久之后允许重扫（天），默认 7')
     ap.add_argument('--local', action='store_true',
                     help='在生产机上直接跑（cron 用），不走 ssh')
