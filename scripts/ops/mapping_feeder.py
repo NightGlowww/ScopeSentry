@@ -177,6 +177,28 @@ def mark_giant_picked():
         pass
 
 
+# 共享基础设施域名：它们的「子域」是**别人的租户**，不是这家公司的资产。
+# 2026-12-03 实测 feeder 派出 amazonaws.com(14) —— 扫出来的只会是各种客户的 bucket，
+# 既不是目标企业的资产，也会把队列塞满。和保留域名一样，在选源这一层挡掉。
+INFRA_DOMAINS = (
+    'amazonaws.com', 's3.amazonaws.com', 'cloudfront.net', 'azurewebsites.net',
+    'cloudapp.net', 'trafficmanager.net', 'blob.core.windows.net', 'azureedge.net',
+    'herokuapp.com', 'appspot.com', 'sharepoint.com', 'github.io', 'netlify.app',
+    'vercel.app', 'pages.dev', 'workers.dev', 'fastly.net', 'akamaihd.net',
+    'cloudflare.net', 'googleusercontent.com', 'storage.googleapis.com',
+)
+
+
+def is_infra(root):
+    r = (root or '').strip().lower().rstrip('.')
+    if not r:
+        return True
+    for base in INFRA_DOMAINS:
+        if r == base or r.endswith('.' + base):
+            return True
+    return False
+
+
 def is_reserved(root):
     r = (root or '').strip().lower().rstrip('.')
     if not r:
@@ -460,7 +482,7 @@ def create_giant_if_due(args):
     for root, subs, wc in sorted(candidates, key=lambda c: -c[1]):
         if subs < GIANT:
             continue
-        if is_reserved(root) or is_wildcard(root):
+        if is_reserved(root) or is_infra(root) or is_wildcard(root):
             continue
         if wc >= 50:
             continue
@@ -688,6 +710,12 @@ def main():
     # 而 300+ 档有 39 个可扫根域在等着）。慢车道每小时**额外**加一条，不占快车道名额。
     if giants and giant_slot_available():
         for root, n in giants:
+            if root in scanned:
+                print('skip already-scanned giant:', root)
+                continue
+            if is_infra(root) or is_reserved(root):
+                print('skip infra/reserved giant:', root)
+                continue
             if is_wildcard(root):
                 print('skip wildcard giant:', root)
                 continue
