@@ -112,22 +112,25 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	pending, _ := task.CountDocuments(ctx, bson.M{"status": 0})
 	// 运行中必须按节点声明统计（与任务列表、控制台同一权威源）。
 	// 2026-12-03 实测：节点 7 个在跑、库里 status=1 只有 2 条，这里会显示 2。
-	runningFilter := bson.M{"status": 1}
+	// 运行中以**节点声明为唯一来源**，不要跟库里的 status=1 取并集。
+	// 2026-12-04 实测：库里积了 16 条 status=1（节点早已结束、状态没回写），
+	// 并集算出 running=16，而节点集合里只有 8 个 —— 界面比现实多一倍。
+	// 集合为空时才退回库统计（避免节点刚重启、集合还没建立时显示 0）。
+	var running int64
 	if ids := nodetasks.AllRunningIDs(ctx, redisc.Client); len(ids) > 0 {
-		oids := make([]primitive.ObjectID, 0, len(ids))
+		seen := map[string]struct{}{}
 		for _, hex := range ids {
-			if oid, perr := primitive.ObjectIDFromHex(hex); perr == nil {
-				oids = append(oids, oid)
+			if _, dup := seen[hex]; dup {
+				continue
+			}
+			if _, perr := primitive.ObjectIDFromHex(hex); perr == nil {
+				seen[hex] = struct{}{}
 			}
 		}
-		if len(oids) > 0 {
-			runningFilter = bson.M{"$or": []bson.M{
-				{"_id": bson.M{"$in": oids}},
-				{"status": 1},
-			}}
-		}
+		running = int64(len(seen))
+	} else {
+		running, _ = task.CountDocuments(ctx, bson.M{"status": 1})
 	}
-	running, _ := task.CountDocuments(ctx, runningFilter)
 
 	var st Status
 	st.Roots.InLibrary = len(rawRoots)
