@@ -26,9 +26,10 @@ const getMappingStatusToolDesc = `测绘容量：还有多少根域没扫、跑�
   dirty = 归一化时被丢弃的脏值（null / 无点 / 非法）。
 - rate: { finished24h, tasksPerHour, etaDays }（etaDays = neverScanned / tasksPerHour / 24）
 - quality: { windowHours, finished24h, lowYield24h, lowYieldPct, finishedAll, lowYieldAll }
-  lowYieldPct 是**最近 windowHours（24）小时**窗口内「完成后 asset=0 且子域<=2」的占比；
+  lowYieldPct 是**最近 windowHours 小时**窗口内「完成后 asset=0 且子域<=2」的占比；
   历史全量在 lowYieldAll / finishedAll。用全量口径会被旧策略的任务压着 ——
-  2026-12-03 实测全量 43.1% 而同一天最近 24 小时只有 12.5%，看全量会误判策略变差。
+  2026-12-03 实测：全量 43.1%，而策略切换后（18:05 起）那一段是 0%；
+  窗口仍然会包含切换前的任务，所以判断策略好坏要按**策略生效时间**切窗，不能只看这个百分比。
 - queue: { pending, running }
 - samples: 最多 5 个未扫根域（便于人工抽查）`
 

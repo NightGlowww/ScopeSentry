@@ -35,10 +35,12 @@ type Status struct {
 	Quality struct {
 		// WindowHours 说明 lowYieldPct 的统计窗口。
 		//
-		// 2026-12-03 实测：把「低产率」算成历史全量（1669 个任务）得到 43.1%，
-		// 而按最近 24 小时算只有 12.5% —— 全量口径被旧策略的任务压着，
-		// 看着像「越来越差」，其实最近这批已经好很多。指标要能反映当前策略，
-		// 所以 headline 的 lowYieldPct 改成 24 小时窗口，历史全量另外给字段。
+		// 2026-12-03：把「低产率」算成历史全量（1674 个任务）得到 43.1%，
+		// 而按策略生效时间切窗（18:05 之后）是 0% —— 全量口径被旧策略的任务压着，
+		// 指标要能反映当前策略，所以 headline 的 lowYieldPct 改成窗口口径，历史全量另给字段。
+		//
+		// 注意：窗口本身也会跨过策略变更点（24 小时窗口在变更后 24 小时内都掺着旧任务），
+		// 所以它只回答「最近怎么样」，判断策略好坏要另外按生效时间切窗。
 		WindowHours int     `json:"windowHours"`
 		Finished24h int64   `json:"finished24h"`
 		LowYield24h int64   `json:"lowYield24h"`
@@ -83,7 +85,10 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	}
 	sort.Strings(never)
 
-	cutoff := time.Now().Add(-24 * time.Hour).Format("2006-01-02 15:04:05")
+	// 质量窗口：6 小时。24 小时会把策略变更前的任务算进来（2026-12-03 实测
+	// 24 小时窗口 75.4%，而策略生效后那两小时是 0%），越短越贴近「现在」。
+	const qualityWindowHours = 6
+	cutoff := time.Now().Add(-qualityWindowHours * time.Hour).Format("2006-01-02 15:04:05")
 	finished24h, _ := task.CountDocuments(ctx, bson.M{"status": 3, "endTime": bson.M{"$gte": cutoff}})
 	finishedAll, _ := task.CountDocuments(ctx, bson.M{"status": 3})
 	lowYieldFilter := bson.M{"status": 3,
@@ -106,7 +111,7 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	if rate > 0 {
 		st.Rate.EtaDays = round1(float64(len(never)) / rate / 24.0)
 	}
-	st.Quality.WindowHours = 24
+	st.Quality.WindowHours = qualityWindowHours
 	st.Quality.Finished24h = finished24h
 	st.Quality.LowYield24h = lowYield24h
 	st.Quality.FinishedAll = finishedAll
