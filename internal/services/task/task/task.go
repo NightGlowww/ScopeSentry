@@ -274,7 +274,19 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 				// 语义是「等到它开始」，不是「等到它跑完」：位次 1 的等待就是 0。
 				if snap.Pos > 0 {
 					heavyAhead, lightAhead := queueWeightsAhead(queueSnapshots, snap.Node, snap.Pos)
-					if m := eta.QueueMinutes(heavyAhead, lightAhead, 0, stored.heavy, stored.light, stored.unknown, 1, 1440); m > 0 {
+					m := eta.QueueMinutes(heavyAhead, lightAhead, 0, stored.heavy, stored.light, stored.unknown, 1, 1440)
+					// QueueMinutes 是按「一次跑一个」累加的；节点实际并发是 MAX_TASKS 个，
+					// 不除这个数就会把 13 个排队任务估成 17.9 小时（2026-12-03 任务页实测）——
+					// 真实等待约「排在前面的轮数 × 单条时长」。
+					// 并发度取「各节点此刻真跑着的任务数」，不读 maxTaskNum：那个是模块池并发，
+					// 不是取任务并发（同一个坑今天已经踩过一次）。
+					if parallel := len(runningIDs); m > 0 && parallel > 1 {
+						m = m / parallel
+						if m < 1 {
+							m = 1
+						}
+					}
+					if m > 0 {
 						tasks[i].QueueEtaMin = m
 					}
 				}
