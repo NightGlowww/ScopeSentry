@@ -167,3 +167,18 @@ if skipModuleSet["URLScan"] {
 - 节点侧 `Task begin` 与 `Task end` 已 1:1（10 分钟内各 5 次）；
 - **每任务资产没有下降（82→93）**，反证 URLScan 确实不产资产；
 - 中位减半、P90 从 144 分钟降到 45 分钟，长尾被砍掉。
+
+## 2026-12-04 06:10：恢复的任务也要登记 runningTasks（`resumemark-1204`）
+
+**现象**：节点自报 `Running start value: 8`，而 Redis `node:<名>:runningTasks` 只有 0-2 个，
+界面显示 running=0/1；同时队列一直满（38-40）却只有 8 个在跑。
+
+**原因**：`markRunning()` 只在「从 Redis 取任务」那条路上调用。节点重启后从 pebbledb
+恢复的 8 个任务**从来没写进集合**。两个后果：
+
+1. 服务端以为没任务在跑，`checkNodeTask` 把它们重新投递 → 队列里塞满这些任务的副本；
+2. 节点拿到副本后发现「正在恢复」(resumingTasks 守卫)，又塞回队尾 → 队列空转。
+
+**改法**：`RunPebbledbTask` 里 `markRunning(id)` + `defer unmarkRunning(id)`。
+
+**验证**：换镜像后重启节点，恢复的任务会出现在集合里（几分钟内从 0 涨到实际并发数）。
