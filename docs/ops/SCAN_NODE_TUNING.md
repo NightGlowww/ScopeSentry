@@ -1,0 +1,41 @@
+# 扫描节点调参记录
+
+节点侧（`prod-cb-tyo-app-01`，容器 `scopesentry-scan`）与扫描模板里改过的参数。
+每条都写明「为什么」和「怎么验证」，否则下次没人知道那个数字是怎么来的。
+
+## compose.yaml
+
+| 参数 | 值 | 理由 |
+|---|---|---|
+| `cpus` | `6.0` | 8 核实测只用 39%；4 核时 30 秒被节流 25 秒。留 2 核给系统 |
+| `mem_limit` | `16g` | 实测常驻 2～11 GiB；`GOMEMLIMIT` 1/2 留给 chrome/katana 子进程 |
+| `GOMAXPROCS` | `6` | Go 1.24 不读 cgroup CPU 限额，必须显式给 |
+| `GOMEMLIMIT` | `8GiB` | 约为 mem_limit 的 50% |
+| `MAX_TASKS` | `8` | 6→8 提高并发；实测 CPU 峰值 957%/600% 有节流，静态 310% |
+| `STALL_TIMEOUT_MIN` | `30` | 进程级停滞：全局 30 分钟无进展就退出重启 |
+| `LOOP_STALL_TIMEOUT_MIN` | `180` | 单条取任务循环：既不取任务、也没取到过目标，180 分钟才判死 |
+
+## 扫描模板（Mongo `plugins` / `ScanTemplates`）
+
+| 插件 | 参数 | 理由 |
+|---|---|---|
+| RustScan（PortScan） | `-port {port.top1000} -b 500 -t 5000 -et 6` | `-et` 是**每个批次**的超时（分钟），默认 15。2026-12-03 实测有任务跑 168 分钟还没结束 —— 端口扫描对着不回应的大段 IP 一批批等超时。压到 6 分钟后，单批最多 6 分钟 |
+
+> 注意：`-et` 在 RustScan 插件里是**分钟**（`executionTimeout * time.Minute`），
+> 而在 ksubdomain（SubdomainScan）里是**秒**（`-et 300` = 5 分钟）。同一个名字两种单位，改之前先看代码。
+
+## 怎么验证改动生效
+
+```bash
+# 参数是否写进库
+docker exec -i scopesentry-mongodb mongosh ... --eval 'db.plugins.findOne({module:"PortScan"}).parameter'
+# 新任务的 payload 里是否带上（队列里随便取一条）
+docker exec scopesentry-redis redis-cli -a *** lindex NodeTask:node-jp-01 0 | head -c 500
+# 任务时长是否收敛（按完成时间看 P90）
+python3 scripts/ops/yield_report.py --hours 3
+```
+
+## 已知未解
+
+- 端口扫描阶段对「大量不回应 IP」没有整体上限，只有单批 `-et`；一个多批次的大目标仍可能跑很久。
+- `MAX_TASKS=8` 与 6 核配额的关系还没定论（8 槽位峰值超配额，静态有余量）。
