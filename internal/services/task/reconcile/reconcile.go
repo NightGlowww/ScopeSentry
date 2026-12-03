@@ -126,7 +126,12 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 		} else if pres.ModifiedCount > 0 {
 			// 提升是「状态与实际不一致」的修复动作，静默会让人以为从没发生过
 			// （2026-12-02：节点声明在跑、库里却是待开始的任务，只能靠这条日志发现）。
-			logger.Info(fmt.Sprintf("taskreconcile: promoted=%d（节点声明在跑但库里是待开始）", pres.ModifiedCount))
+			//
+			// 带上 id：2026-12-03 实测同一批任务每 2 分钟被提升一次（promoted=5/6 连续出现），
+			// 只看数量分不清「是同一批在来回翻」还是「每分钟都有新任务起来」。
+			// 日志里直接给短 id，一眼能对上是哪几个。
+			logger.Info(fmt.Sprintf("taskreconcile: promoted=%d（节点声明在跑但库里是待开始） ids=%s",
+				pres.ModifiedCount, shortIDs(curIDs, 6)))
 		}
 	}
 
@@ -507,4 +512,24 @@ func progressFresh(ctx context.Context, id primitive.ObjectID) bool {
 	}
 	n, err := redisc.Client.Exists(ctx, "TaskInfo:time:"+id.Hex()).Result()
 	return err == nil && n > 0
+}
+
+// shortIDs 把 ObjectID 列表压成「后 4 位、逗号分隔」，用于日志里认任务。
+// 全量 hex 太长，一条日志挤满一行反而看不出几条。
+func shortIDs(ids []primitive.ObjectID, limit int) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	if limit > 0 && len(ids) > limit {
+		ids = ids[:limit]
+	}
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		h := id.Hex()
+		if len(h) > 4 {
+			h = h[len(h)-4:]
+		}
+		parts = append(parts, h)
+	}
+	return strings.Join(parts, ",")
 }
