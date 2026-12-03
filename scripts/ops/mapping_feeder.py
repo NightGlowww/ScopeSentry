@@ -19,7 +19,8 @@
 为什么要有它：根域重复测绘几乎没有新发现（实测 6 个已扫根域 10 分钟只多 13 条子域），
 产出量级由「新根域的数量」决定。库内只有 189 个根域，外部清单有 2000+，所以清单是主房源。
 """
-import argparse, json, os, random, subprocess, sys, time, urllib.request
+import argparse
+import datetime, json, os, random, subprocess, sys, time, urllib.request
 
 from roots import looks_like_suffix, registrable
 
@@ -64,9 +65,17 @@ def mongo_eval(js):
     return (p.stdout or p.stderr).strip()
 
 
-def scanned_and_stats():
-    """一次取回：已扫根域集合 + 库内根域的 (条数, wildcard 条数)。"""
-    js = ("const scanned=new Set();db.task.find({},{target:1}).forEach(t=>{"
+def scanned_and_stats(rescan_days):
+    """一次取回：最近 N 天内扫过的根域集合 + 库内根域的 (条数, wildcard 条数)。
+
+    为什么是「最近 N 天」而不是「历史上扫过」：
+    2026-12-03 实测，把「从没扫过」当唯一准入条件之后，可选池子迅速枯竭——
+    库里 6~299 条子域的根域共 812 个，其中 7 天内扫过的就占了大多数，剩下的全是死域名，
+    于是 feeder 只能往「库存 0」那批死域名里挑，平均产出 0 个资产。
+    允许一个周期后重扫，池子立刻回来（当时可解锁 200 个有活口的根域）。
+    """
+    cutoff = (datetime.datetime.now() - datetime.timedelta(days=rescan_days)).strftime('%Y-%m-%d %H:%M:%S')
+    js = ("const cut='" + cutoff + "';const scanned=new Set();db.task.find({creatTime:{$gte:cut}},{target:1}).forEach(t=>{"
           "(t.target||'').split('\\n').forEach(l=>{l=l.trim().toLowerCase();if(l)scanned.add(l);});});"
           "scanned.forEach(r=>print('S|'+r));"
           "db.subdomain.aggregate([{$match:{rootDomain:{$nin:[null,'']}}},"
@@ -330,6 +339,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=8)
     ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--rescan-days', type=int, default=int(os.environ.get('RESCAN_DAYS', '7')),
+                    help='同一根域多久之后允许重扫（天），默认 7')
     ap.add_argument('--local', action='store_true',
                     help='在生产机上直接跑（cron 用），不走 ssh')
     ap.add_argument('--max-queue', type=int, default=5,
@@ -357,12 +368,12 @@ def main():
         args.limit = headroom
     roots_path = args.roots_file or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'roots.txt')
     ext_roots = read_roots_file(roots_path)
-    scanned, stats = scanned_and_stats()
+    scanned, stats = scanned_and_stats(args.rescan_days)
     ipstat = ip_condensation()
     # 低产记忆：最近跑过、产出落在「零资产 + 几乎零子域」的根域，短期内不再占槽位。
     # 6/43 的实测比例意味着每天有一两个槽位被这类根域吃掉，而槽位只有 3 个。
     low_yield = {} if args.low_yield_days <= 0 else low_yield_roots(args.low_yield_days)
-    print('roots-file=%d scanned=%d known-roots=%d queue=%d' % (len(ext_roots), len(scanned), len(stats), depth))
+    print('roots-file=%d scanned(last %dd)=%d known-roots=%d queue=%d' % (len(ext_roots), args.rescan_days, len(scanned), len(stats), depth))
 
     # 大根域单独放一条慢车道：已知子域 >=300 的根域，单个任务要跑几十分钟到几小时，
     # 一旦两个并发槽位都被它占住，整条流水线的完成数就归零（2026-11-29 实测：
