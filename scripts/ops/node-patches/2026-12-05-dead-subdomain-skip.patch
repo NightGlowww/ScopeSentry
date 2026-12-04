@@ -1,0 +1,105 @@
+diff --git a/modules/assetmapping/httpx/httpx.go b/modules/assetmapping/httpx/httpx.go
+index dd976bf..65904db 100644
+--- a/modules/assetmapping/httpx/httpx.go
++++ b/modules/assetmapping/httpx/httpx.go
+@@ -15,9 +15,88 @@ import (
+ 	"github.com/Autumn-27/ScopeSentry-Scan/internal/types"
+ 	"github.com/Autumn-27/ScopeSentry-Scan/pkg/logger"
+ 	"github.com/Autumn-27/ScopeSentry-Scan/pkg/utils"
++	"net"
++	"strings"
+ 	"sync"
++	"time"
+ )
+ 
++// ---- 死子域负缓存（2026-12-05）----
++//
++// 背景：随机抽 120 条 subdomain 解析，dns_ok 只有 58% —— 库里 42% 的子域早已失效。
++// 每次重扫都会重新解析、重新探测这些死条目，纯浪费槽位。
++//
++// 做法：探测前先做一次本地解析（解析器有缓存，成本极低）；失败就跳过这次探测，
++// 并在进程内记 7 天。用进程内 map 而不是 Redis：不引入依赖、不跨进程，
++// 重启后缓存失效只是少省一点，不会出错。
++var (
++	deadMu    sync.Mutex
++	deadHosts = map[string]time.Time{}
++)
++
++const deadTTL = 7 * 24 * time.Hour
++const deadMaxEntries = 200000
++
++func markDead(host string) {
++	deadMu.Lock()
++	defer deadMu.Unlock()
++	if len(deadHosts) >= deadMaxEntries {
++		// 简单清理：丢掉所有已过期项，仍然满就整体重置（宁可少省，不可无界增长）
++		now := time.Now()
++		for k, v := range deadHosts {
++			if now.Sub(v) > deadTTL {
++				delete(deadHosts, k)
++			}
++		}
++		if len(deadHosts) >= deadMaxEntries {
++			deadHosts = map[string]time.Time{}
++		}
++	}
++	deadHosts[host] = time.Now()
++}
++
++func isDead(host string) bool {
++	deadMu.Lock()
++	defer deadMu.Unlock()
++	t, ok := deadHosts[host]
++	if !ok {
++		return false
++	}
++	if time.Since(t) > deadTTL {
++		delete(deadHosts, host)
++		return false
++	}
++	return true
++}
++
++// hostOf 从 url / host:port 里取出主机名。
++func hostOf(t string) string {
++	h := t
++	if i := strings.Index(h, "://"); i >= 0 {
++		h = h[i+3:]
++	}
++	if i := strings.IndexAny(h, ":/"); i >= 0 {
++		h = h[:i]
++	}
++	return h
++}
++
++// shouldSkip 返回 true 表示这个目标不该再探测。
++func shouldSkip(t string) bool {
++	h := hostOf(t)
++	if h == "" {
++		return false
++	}
++	if isDead(h) {
++		return true
++	}
++	if _, err := net.LookupHost(h); err != nil {
++		markDead(h)
++		return true
++	}
++	return false
++}
++
+ type Plugin struct {
+ 	Name      string
+ 	Module    string
+@@ -156,7 +235,10 @@ func (p *Plugin) Execute(input interface{}) (interface{}, error) {
+ 				// context 已经结束，直接退出
+ 				return
+ 			default:
+-				// 正常逻辑，只跑一次
++				// 正常逻辑，只跑一次；死子域直接跳过（见文件上方 shouldSkip 的说明）
++				if shouldSkip(t) {
++					return
++				}
+ 				utils.RunAnalyze(t, httpxResultsHandler, p.Parameter)
+ 			}
+ 		}(target)
