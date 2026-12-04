@@ -25,8 +25,12 @@ case "${R:-0}" in ""|*[!0-9]*) echo "   ! 读不到 running";; *) [ "$R" -lt 6 ]
 case "${Q:-0}" in ""|*[!0-9]*) echo "   ! 读不到队列";; *) [ "$Q" -lt 5 ] && echo "   ! 队列见底（<5）";; esac
 
 echo "== 2. running 与节点自报是否一致"
-NR=$(ssh -o BatchMode=yes -o ConnectTimeout=20 "$NODE" 'sudo docker logs --since 15m scopesentry-scan 2>&1 | grep "Running start value" | tail -1' | grep -oE "value: [0-9]+" | grep -oE "[0-9]+" | tail -1)
-echo "   node=${NR:-unknown} redis=${R:-?}"
+# 读心跳里上报的 running（节点进程内的在跑任务数）。
+# 2026-12-05 实测：这个数一度是 34，而集合里只有 9 —— StartTask/EndTask 没配对，
+# 每次提前 return 漏一个 EndTask，计数只涨不跌。已在 runner.Run 里用 defer 修掉。
+HBR=$(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ProxyJump="$JUMP" "$APP" "sudo -n docker exec scopesentry-redis ${RC} hget node:node-jp-01 running" 2>/dev/null | tr -d "\r")
+echo "   heartbeat_running=${HBR:-?} redis_set=${R:-?}"
+NR="$HBR"
 if [ -n "${NR:-}" ] && [ -n "${R:-}" ] && [ "${R:-0}" -gt 0 ]; then
   D=$(( NR > R ? NR - R : R - NR ))
   [ "$D" -gt 2 ] && echo "   ! 两者差 ${D}：检查节点是否有 task dispatcher started（快照 goroutine）"
@@ -40,7 +44,15 @@ echo "== 4. pending 与队列比值（需 SS_BASE/SS_TOKEN 才能读，跳过则
 echo "   queue=${Q:-?}（pending 用 /api/system/mapping-status 的 queue.pending 对比；只涨不落才是泄漏）"
 
 echo "== 5. 节点资源"
-ssh -o BatchMode=yes -o ConnectTimeout=20 "$NODE" 'timeout 15 sudo docker stats --no-stream --format "cpu={{.CPUPerc}} mem={{.MemUsage}}" scopesentry-scan'
+MEM=$(ssh -o BatchMode=yes -o ConnectTimeout=20 "$NODE" 'timeout 15 sudo docker stats --no-stream --format "{{.MemUsage}}"' | cut -d/ -f1 | tr -d " " | tr -d "\r")
+C1=$(ssh -o BatchMode=yes -o ConnectTimeout=20 "$NODE" 'timeout 15 sudo docker stats --no-stream --format "{{.CPUPerc}}"' | tr -d "%" | tr -d "\r")
+echo "   mem=${MEM:-?} cpu_sample=${C1:-?}%（单次采样不作判据，5%-700% 波动都正常）"
+# 内存阈值：2026-12-05 实测 19 小时后到 5.1 GiB（早期 0.7 GiB），约 230 MiB/小时；
+# 16 GiB 上限约 2.5 天填满，超过 8 GiB 就要查是否无界增长。
+MEMNUM=$(echo "$MEM" | grep -oE "^[0-9.]+" | head -1)
+case "$MEM" in
+  *GiB*) if [ "$(echo "${MEMNUM:-0} > 8" | bc 2>/dev/null || echo 0)" = "1" ]; then echo "   ! 内存 > 8 GiB：查无界增长（全局 map / 缓存 / 未释放的任务上下文）"; fi;;
+esac
 echo
 echo "== 6. 配置漂移（同一个参数在多处出现时，值必须一致）"
 SRV_NODE_CAP=$(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ProxyJump="$JUMP" "$APP" 'sudo -n docker exec scope-sentry printenv TASK_QUEUE_MAX_PER_NODE' 2>/dev/null | tr -d "\r")

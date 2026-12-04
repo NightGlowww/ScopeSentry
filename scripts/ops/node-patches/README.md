@@ -200,3 +200,19 @@ if skipModuleSet["URLScan"] {
 下一轮快照会补上；进程重启后镜像清空，第一轮快照就会把「哪些真的在跑」重新写对。
 
 **验证**：换镜像后 `SCARD` = 9、节点自报 `Running start value: 9` —— **完全一致**（此前 0/1 vs 8）。
+
+## 2026-12-05 01:55：StartTask/EndTask 用 defer 配对（`runcount-1205`）
+
+**现象**：节点心跳上报 `running=34`，而 `node:<名>:runningTasks` 集合里只有 9 个；
+界面把 34 显示成该节点的「运行中」。
+
+**原因**：`runner.Run()` 里 `StartTask()` 在函数开头调用，`EndTask()` 只在两个收尾分支里显式调用。
+**任何提前 return（模块报错、上下文取消、forced finish 之前的分支）都会漏掉一次 EndTask**，
+计数只涨不跌。跑得越久偏得越多。
+
+**改法**：`StartTask()` 之后立刻 `defer EndTask()`，删掉两处显式调用。
+
+**验证**：换镜像 `runcount-1205` 后，日志 `Running start value: 8/9`，
+心跳 `hget node:node-jp-01 running` = 9，与集合 SCARD=9 一致（修复前 34）。
+
+**巡检已加对应项**：第 2 项现在直接比「心跳里的 running」与「集合 SCARD」，不再解析日志。
