@@ -35,7 +35,7 @@ func NewService() Service {
 
 func (s *service) GetStatisticsData(ctx *gin.Context) (*models.StatisticsData, error) {
 	var wg sync.WaitGroup
-	var err error
+	errs := make([]error, 5)
 
 	// 创建变量来存储每个查询的结果
 	var assetCount, subdomainCount, sensitiveCount, urlCount, vulnerabilityCount int64
@@ -46,25 +46,25 @@ func (s *service) GetStatisticsData(ctx *gin.Context) (*models.StatisticsData, e
 	// 查询资产数量
 	go func() {
 		defer wg.Done()
-		assetCount, err = s.commonRepo.EstimatedDocumentCount(ctx, "asset")
+		assetCount, errs[0] = s.commonRepo.EstimatedDocumentCount(ctx, "asset")
 	}()
 
 	// 查询子域数量
 	go func() {
 		defer wg.Done()
-		subdomainCount, err = s.commonRepo.EstimatedDocumentCount(ctx, "subdomain")
+		subdomainCount, errs[1] = s.commonRepo.EstimatedDocumentCount(ctx, "subdomain")
 	}()
 
 	// 查询敏感信息数量
 	go func() {
 		defer wg.Done()
-		sensitiveCount, err = s.commonRepo.EstimatedDocumentCount(ctx, "SensitiveResult")
+		sensitiveCount, errs[2] = s.commonRepo.EstimatedDocumentCount(ctx, "SensitiveResult")
 	}()
 
 	// 查询URL扫描数量
 	go func() {
 		defer wg.Done()
-		urlCount, err = s.commonRepo.EstimatedDocumentCount(ctx, "UrlScan")
+		urlCount, errs[3] = s.commonRepo.EstimatedDocumentCount(ctx, "UrlScan")
 	}()
 
 	// 查询漏洞数量
@@ -75,15 +75,17 @@ func (s *service) GetStatisticsData(ctx *gin.Context) (*models.StatisticsData, e
 	// 漏洞集合规模很小（几十到几百），精确计数的成本可以忽略。
 	go func() {
 		defer wg.Done()
-		vulnerabilityCount, err = s.commonRepo.CountDocuments(ctx, "vulnerability", nil)
+		vulnerabilityCount, errs[4] = s.commonRepo.CountDocuments(ctx, "vulnerability", nil)
 	}()
 
 	// 等待所有 goroutine 完成
 	wg.Wait()
 
-	// 如果有错误，返回错误
-	if err != nil {
-		return nil, err
+	// 如果有错误，返回第一个非 nil 错误
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// 返回结果

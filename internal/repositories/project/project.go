@@ -121,7 +121,7 @@ func (r *repository) AggregateTagCounts(ctx context.Context, search string) (map
 	if search != "" {
 		pipeline = append(pipeline, bson.D{{Key: "$match", Value: bson.M{"$or": []bson.M{
 			{"name": bson.M{"$regex": search, "$options": "i"}},
-			{"root_domain": bson.M{"$regex": search, "$options": "i"}},
+			{"root_domains": bson.M{"$regex": search, "$options": "i"}},
 		}}}})
 	}
 	pipeline = append(pipeline,
@@ -152,7 +152,7 @@ func (r *repository) ListProjectsByTag(ctx context.Context, search, tag string, 
 	if search != "" {
 		filter["$or"] = []bson.M{
 			{"name": bson.M{"$regex": search, "$options": "i"}},
-			{"root_domain": bson.M{"$regex": search, "$options": "i"}},
+			{"root_domains": bson.M{"$regex": search, "$options": "i"}},
 		}
 	}
 	if tag != "All" {
@@ -344,6 +344,9 @@ func (r *repository) UnsetProjectAssets(ctx context.Context, ids []string) error
 // UpdateAssetsProject 更新资产项目关联
 func (r *repository) UpdateAssetsProject(ctx context.Context, rootDomains []string, projectID string, change bool) error {
 	// 资产集合列表
+	if !change && len(rootDomains) == 0 {
+		return nil
+	}
 
 	for _, collectionName := range constants.AssetDBNames {
 		if change {
@@ -364,6 +367,9 @@ func (r *repository) UpdateAssetsProject(ctx context.Context, rootDomains []stri
 
 // assetAddProject 添加资产到项目
 func (r *repository) assetAddProject(ctx context.Context, rootDomains []string, collectionName, projectID string) error {
+	if len(rootDomains) == 0 {
+		return nil
+	}
 	collection := mongodb.CollectionOrNil(collectionName)
 
 	var query bson.M
@@ -394,6 +400,9 @@ func (r *repository) assetAddProject(ctx context.Context, rootDomains []string, 
 
 // assetUpdateProject 更新资产项目关联
 func (r *repository) assetUpdateProject(ctx context.Context, rootDomains []string, collectionName, projectID string) error {
+	if rootDomains == nil {
+		rootDomains = []string{}
+	}
 	collection := mongodb.CollectionOrNil(collectionName)
 
 	var query bson.M
@@ -406,11 +415,15 @@ func (r *repository) assetUpdateProject(ctx context.Context, rootDomains []strin
 	case "mp":
 		query = r.buildMpQuery(rootDomains, projectID, true)
 	default:
-		query = bson.M{
-			"$and": []bson.M{
-				{"project": projectID},
-				{"rootDomain": bson.M{"$nin": rootDomains}},
-			},
+		if len(rootDomains) == 0 {
+			query = bson.M{"project": projectID}
+		} else {
+			query = bson.M{
+				"$and": []bson.M{
+					{"project": projectID},
+					{"rootDomain": bson.M{"$nin": rootDomains}},
+				},
+			}
 		}
 	}
 

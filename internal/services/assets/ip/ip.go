@@ -119,57 +119,70 @@ func hasNestedFieldQuery(filter bson.M) bool {
 	return checkNestedFieldInQuery(filter, nestedFields)
 }
 
+// toBSONMap 将 bson.M / map[string]interface{} 统一转换为 bson.M。
+func toBSONMap(value interface{}) (bson.M, bool) {
+	switch m := value.(type) {
+	case bson.M:
+		return m, true
+	case map[string]interface{}:
+		return bson.M(m), true
+	default:
+		return nil, false
+	}
+}
+
+// toQuerySlice 将 []interface{} / bson.A / []map[string]interface{} / []bson.M 统一转换为 []interface{}。
+// helper.SearchToMongoDB 和 helper.GetSearchQuery 为 $and/$or 产出 []map[string]interface{}。
+func toQuerySlice(value interface{}) ([]interface{}, bool) {
+	switch v := value.(type) {
+	case []interface{}:
+		return v, true
+	case bson.A:
+		return []interface{}(v), true
+	case []map[string]interface{}:
+		out := make([]interface{}, len(v))
+		for i, item := range v {
+			out[i] = item
+		}
+		return out, true
+	case []bson.M:
+		out := make([]interface{}, len(v))
+		for i, item := range v {
+			out[i] = item
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
 // checkNestedFieldInQuery 递归检查查询条件中是否包含嵌套字段
 func checkNestedFieldInQuery(query interface{}, nestedFields map[string]bool) bool {
-	switch v := query.(type) {
-	case bson.M:
-		for key, value := range v {
-			// 检查 key 本身是否是嵌套字段
-			if nestedFields[key] {
+	if m, ok := toBSONMap(query); ok {
+		for key, value := range m {
+			if nestedFields[key] || strings.HasPrefix(key, "ports.") {
 				return true
 			}
-			// 检查 key 是否以 ports. 开头
-			if strings.HasPrefix(key, "ports.") {
-				return true
-			}
-			// 递归检查值
 			if checkNestedFieldInQuery(value, nestedFields) {
 				return true
 			}
 		}
-	case bson.A:
-		for _, item := range v {
+		return false
+	}
+	if arr, ok := toQuerySlice(query); ok {
+		for _, item := range arr {
 			if checkNestedFieldInQuery(item, nestedFields) {
 				return true
 			}
 		}
-	case bson.D:
-		for _, elem := range v {
-			if nestedFields[elem.Key] {
-				return true
-			}
-			if strings.HasPrefix(elem.Key, "ports.") {
+		return false
+	}
+	if d, ok := query.(bson.D); ok {
+		for _, elem := range d {
+			if nestedFields[elem.Key] || strings.HasPrefix(elem.Key, "ports.") {
 				return true
 			}
 			if checkNestedFieldInQuery(elem.Value, nestedFields) {
-				return true
-			}
-		}
-	case []interface{}:
-		for _, item := range v {
-			if checkNestedFieldInQuery(item, nestedFields) {
-				return true
-			}
-		}
-	case map[string]interface{}:
-		for key, value := range v {
-			if nestedFields[key] {
-				return true
-			}
-			if strings.HasPrefix(key, "ports.") {
-				return true
-			}
-			if checkNestedFieldInQuery(value, nestedFields) {
 				return true
 			}
 		}
@@ -316,49 +329,37 @@ func buildCountPipeline(filter bson.M) mongo.Pipeline {
 // separateFilters 分离顶级字段和嵌套字段的查询条件
 func separateFilters(filter bson.M, topLevelFilter, nestedFilter bson.M, topLevelFields map[string]bool) {
 	for key, value := range filter {
-		if topLevelFields[key] || key == "$and" || key == "$or" {
-			// 处理逻辑运算符
-			if key == "$and" || key == "$or" {
-				topLevelArray := []interface{}{}
-				nestedArray := []interface{}{}
+		if key == "$and" || key == "$or" {
+			topLevelArray := []interface{}{}
+			nestedArray := []interface{}{}
 
-				if arr, ok := value.([]interface{}); ok {
-					for _, item := range arr {
-						if itemMap, ok := item.(bson.M); ok {
-							tempTop := bson.M{}
-							tempNested := bson.M{}
-							separateFilters(itemMap, tempTop, tempNested, topLevelFields)
+			if arr, ok := toQuerySlice(value); ok {
+				for _, item := range arr {
+					itemMap, ok := toBSONMap(item)
+					if !ok {
+						continue
+					}
+					tempTop := bson.M{}
+					tempNested := bson.M{}
+					separateFilters(itemMap, tempTop, tempNested, topLevelFields)
 
-							if len(tempTop) > 0 {
-								topLevelArray = append(topLevelArray, tempTop)
-							}
-							if len(tempNested) > 0 {
-								nestedArray = append(nestedArray, tempNested)
-							}
-						} else if itemMap, ok := item.(map[string]interface{}); ok {
-							tempTop := bson.M{}
-							tempNested := bson.M{}
-							separateFilters(bson.M(itemMap), tempTop, tempNested, topLevelFields)
-
-							if len(tempTop) > 0 {
-								topLevelArray = append(topLevelArray, tempTop)
-							}
-							if len(tempNested) > 0 {
-								nestedArray = append(nestedArray, tempNested)
-							}
-						}
+					if len(tempTop) > 0 {
+						topLevelArray = append(topLevelArray, tempTop)
+					}
+					if len(tempNested) > 0 {
+						nestedArray = append(nestedArray, tempNested)
 					}
 				}
-
-				if len(topLevelArray) > 0 {
-					topLevelFilter[key] = topLevelArray
-				}
-				if len(nestedArray) > 0 {
-					nestedFilter[key] = nestedArray
-				}
-			} else {
-				topLevelFilter[key] = value
 			}
+
+			if len(topLevelArray) > 0 {
+				topLevelFilter[key] = topLevelArray
+			}
+			if len(nestedArray) > 0 {
+				nestedFilter[key] = nestedArray
+			}
+		} else if topLevelFields[key] {
+			topLevelFilter[key] = value
 		} else if strings.HasPrefix(key, "ports.") {
 			// 嵌套字段
 			nestedFilter[key] = value
@@ -377,18 +378,18 @@ func expandNestedFilter(filter bson.M) bson.M {
 	for key, value := range filter {
 		if key == "$and" || key == "$or" {
 			// 递归处理逻辑运算符
-			if arr, ok := value.([]interface{}); ok {
-				expandedArr := []interface{}{}
+			if arr, ok := toQuerySlice(value); ok {
+				expandedArr := make([]interface{}, 0, len(arr))
 				for _, item := range arr {
-					if itemMap, ok := item.(bson.M); ok {
+					if itemMap, ok := toBSONMap(item); ok {
 						expandedArr = append(expandedArr, expandNestedFilter(itemMap))
-					} else if itemMap, ok := item.(map[string]interface{}); ok {
-						expandedArr = append(expandedArr, expandNestedFilter(bson.M(itemMap)))
 					} else {
 						expandedArr = append(expandedArr, item)
 					}
 				}
 				expanded[key] = expandedArr
+			} else {
+				expanded[key] = value
 			}
 		} else {
 			// 字段路径保持不变，因为 $unwind 后路径仍然有效

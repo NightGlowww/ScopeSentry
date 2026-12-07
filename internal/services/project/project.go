@@ -433,7 +433,7 @@ func (s *service) DeleteProjects(ctx *gin.Context, ids []string, delA bool) erro
 	}
 	if delA {
 		go func() {
-			s.projectRepo.DeleteProjectAsset(ctx, ids)
+			s.projectRepo.DeleteProjectAsset(context.Background(), ids)
 		}()
 	} else {
 		// 保留资产时把 project 字段清空：否则资产会指向一个已删除的项目（幽灵归属）
@@ -597,9 +597,6 @@ func (s *service) RefreshProjectAssociations(ctx context.Context) error {
 		return err
 	}
 	for _, p := range projects {
-		if len(p.RootDomains) == 0 {
-			continue
-		}
 		id := p.ID.Hex()
 		if err := s.projectRepo.UpdateAssetsProject(ctx, p.RootDomains, id, true); err != nil {
 			logger.Error(fmt.Sprintf("refresh project %s association failed: %v", id, err))

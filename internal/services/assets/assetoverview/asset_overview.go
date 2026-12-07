@@ -76,7 +76,7 @@ func (s *service) Count(ctx context.Context, project string) (*models.AssetOverv
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		out.Vulnerability, errs[5] = s.common.Count(ctx, "vulnerability", bson.M{"status": bson.M{"$ne": 3}})
+		out.Vulnerability, errs[5] = s.common.Count(ctx, "vulnerability", vulnerabilityOverviewFilter(project))
 	}()
 
 	wg.Add(2)
@@ -96,4 +96,12 @@ func (s *service) Count(ctx context.Context, project string) (*models.AssetOverv
 		}
 	}
 	return out, nil
+}
+
+func vulnerabilityOverviewFilter(project string) bson.M {
+	filter := bson.M{"status": bson.M{"$ne": 3}}
+	if project != "" {
+		filter["project"] = project
+	}
+	return filter
 }

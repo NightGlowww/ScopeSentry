@@ -85,24 +85,18 @@ func (s *service) DeleteDataCount(ctx *gin.Context, req *models.DeleteRequest) (
 	} else {
 		return 0, ErrNoValidIDs
 	}
+	var vulHashesToDelete []string
 	if req.Index == "vulnerability" {
 		var vulnerabilities []models.Vulnerability
 		err := s.repo.Find(context.Background(), req.Index, filter, -1, []string{"hash"}, &vulnerabilities)
 		if err != nil {
 			return 0, err
 		}
-		go func() {
-			hashList := []string{}
-			for _, vulnerability := range vulnerabilities {
-				hashList = append(hashList, vulnerability.Hash)
+		for _, vulnerability := range vulnerabilities {
+			if vulnerability.Hash != "" {
+				vulHashesToDelete = append(vulHashesToDelete, vulnerability.Hash)
 			}
-			vulDetailFilter := bson.M{"hash": bson.M{"$in": hashList}}
-			_, err := s.repo.DeleteMany(context.Background(), "vulnerabilityDetail", vulDetailFilter)
-			if err != nil {
-				logger.Error(err.Error())
-				return
-			}
-		}()
+		}
 	}
 
 	var bodyHashesToCheck []string
@@ -133,6 +127,11 @@ func (s *service) DeleteDataCount(ctx *gin.Context, req *models.DeleteRequest) (
 
 	if count == 0 {
 		return 0, ErrNoDocumentsDeleted
+	}
+
+	// 删除漏洞成功后再清理对应的 vulnerabilityDetail，避免主删除失败/0条时误删正文
+	if req.Index == "vulnerability" && len(vulHashesToDelete) > 0 {
+		go s.deleteVulnerabilityDetails(vulHashesToDelete)
 	}
 
 	// 删除资产后，检查并清理不再使用的 HttpBody 数据
@@ -218,6 +217,19 @@ func (s *service) TotalData(ctx context.Context, req *models.SearchRequest) (int
 	if !isValidCollection(req.Index) {
 		return 0, ErrInvalidCollection
 	}
+	searchQuery, useEstimated, err := s.buildTotalDataQuery(req)
+	if err != nil {
+		return 0, err
+	}
+	if useEstimated {
+		// 使用estimatedDocumentCount获取估计的文档数量
+		return s.repo.EstimatedDocumentCount(ctx, req.Index)
+	}
+	filter := bson.M(searchQuery)
+	return s.repo.CountDocuments(ctx, req.Index, filter)
+}
+
+func (s *service) buildTotalDataQuery(req *models.SearchRequest) (map[string]interface{}, bool, error) {
 	var searchQuery map[string]interface{}
 	var err error
 	if req.Index == "asset" {
@@ -226,14 +238,18 @@ func (s *service) TotalData(ctx context.Context, req *models.SearchRequest) (int
 		searchQuery, err = helper.GetSearchQuery(*req)
 	}
 	if err != nil {
-		return 0, err
+		return nil, false, err
+	}
+	if req.Index == "PageMonitoring" {
+		if searchQuery == nil {
+			searchQuery = map[string]interface{}{}
+		}
+		searchQuery["hash"] = map[string]interface{}{"$size": 2}
 	}
 	if len(searchQuery) == 0 {
-		// 使用estimatedDocumentCount获取估计的文档数量
-		return s.repo.EstimatedDocumentCount(ctx, req.Index)
+		return searchQuery, true, nil
 	}
-	filter := bson.M(searchQuery)
-	return s.repo.CountDocuments(ctx, req.Index, filter)
+	return searchQuery, false, nil
 }
 
 // 辅助函数

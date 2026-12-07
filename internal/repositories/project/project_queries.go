@@ -56,72 +56,49 @@ func icpMatchClauses(rootDomains []string) []bson.M {
 	return clauses
 }
 
+// buildAssetMatchQuery 按字段列表构建资产集合的项目关联查询条件。
+// isUpdate=true 时仅清理「本项目」不再命中的关联；rootDomains 为空时直接匹配 {"project": projectID}。
+func buildAssetMatchQuery(fields, rootDomains []string, projectID string, isUpdate bool) bson.M {
+	if rootDomains == nil {
+		rootDomains = []string{}
+	}
+	if isUpdate {
+		if len(rootDomains) == 0 {
+			return bson.M{"project": projectID}
+		}
+		and := make([]bson.M, 0, len(fields)+2)
+		and = append(and, bson.M{"project": projectID})
+		for _, field := range fields {
+			and = append(and, bson.M{field: bson.M{"$nin": rootDomains}})
+		}
+		if icpClauses := icpMatchClauses(rootDomains); len(icpClauses) > 0 {
+			and = append(and, bson.M{"$nor": icpClauses})
+		}
+		return bson.M{"$and": and}
+	}
+	or := make([]bson.M, 0, len(fields))
+	for _, field := range fields {
+		or = append(or, bson.M{field: bson.M{"$in": rootDomains}})
+	}
+	or = append(or, icpMatchClauses(rootDomains)...)
+	return bson.M{"$or": or}
+}
+
 // buildRootDomainQuery 构建 RootDomain 集合的查询条件。
 //
 // isUpdate 分支只清理「本项目」的关联（#242：以前用 project 字段存在就清，
 // 会把其它项目已经关联好的资产一起清掉）。
 // 匹配分支用 $in 精确匹配 + 分片的 ICP 前缀正则（#232）。
 func (r *repository) buildRootDomainQuery(rootDomains []string, projectID string, isUpdate bool) bson.M {
-	icpClauses := icpMatchClauses(rootDomains)
-	if isUpdate {
-		and := []bson.M{
-			{"project": projectID},
-			{"domain": bson.M{"$nin": rootDomains}},
-			{"company": bson.M{"$nin": rootDomains}},
-		}
-		if len(icpClauses) > 0 {
-			and = append(and, bson.M{"$nor": icpClauses})
-		}
-		return bson.M{"$and": and}
-	}
-	or := []bson.M{
-		{"domain": bson.M{"$in": rootDomains}},
-		{"company": bson.M{"$in": rootDomains}},
-	}
-	or = append(or, icpClauses...)
-	return bson.M{"$or": or}
+	return buildAssetMatchQuery([]string{"domain", "company"}, rootDomains, projectID, isUpdate)
 }
 
 // buildAppQuery 构建 app 集合的查询条件（字段：name/bundleID/company/icp）
 func (r *repository) buildAppQuery(rootDomains []string, projectID string, isUpdate bool) bson.M {
-	icpClauses := icpMatchClauses(rootDomains)
-	if isUpdate {
-		and := []bson.M{
-			{"project": projectID},
-			{"company": bson.M{"$nin": rootDomains}},
-		}
-		if len(icpClauses) > 0 {
-			and = append(and, bson.M{"$nor": icpClauses})
-		}
-		return bson.M{"$and": and}
-	}
-	or := []bson.M{
-		{"name": bson.M{"$in": rootDomains}},
-		{"bundleID": bson.M{"$in": rootDomains}},
-		{"company": bson.M{"$in": rootDomains}},
-	}
-	or = append(or, icpClauses...)
-	return bson.M{"$or": or}
+	return buildAssetMatchQuery([]string{"name", "bundleID", "company"}, rootDomains, projectID, isUpdate)
 }
 
-// buildMpQuery 构建 mp 集合的查询条件（字段：name/company/bundleID/icp）
+// buildMpQuery 构建 mp 集合的查询条件（字段：name/bundleID/company/icp）
 func (r *repository) buildMpQuery(rootDomains []string, projectID string, isUpdate bool) bson.M {
-	icpClauses := icpMatchClauses(rootDomains)
-	if isUpdate {
-		and := []bson.M{
-			{"project": projectID},
-			{"name": bson.M{"$nin": rootDomains}},
-			{"company": bson.M{"$nin": rootDomains}},
-			{"bundleID": bson.M{"$nin": rootDomains}},
-		}
-		if len(icpClauses) > 0 {
-			and = append(and, bson.M{"$nor": icpClauses})
-		}
-		return bson.M{"$and": and}
-	}
-	or := []bson.M{
-		{"company": bson.M{"$in": rootDomains}},
-	}
-	or = append(or, icpClauses...)
-	return bson.M{"$or": or}
+	return buildAssetMatchQuery([]string{"name", "bundleID", "company"}, rootDomains, projectID, isUpdate)
 }

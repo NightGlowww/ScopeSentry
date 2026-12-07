@@ -100,6 +100,56 @@ func TestAppAndMpQueriesScopedToProject(t *testing.T) {
 	}
 }
 
+func TestAppAndMpQueriesSymmetricFields(t *testing.T) {
+	r := &repository{}
+	targets := []string{"APP:WeChat", "com.tencent.mm", "腾讯科技", "ICP:粤B2-20090059"}
+	requiredFields := []string{"name", "bundleID", "company", "icp"}
+
+	for name, q := range map[string]interface{}{
+		"app_add":    r.buildAppQuery(targets, "PROJ_1", false),
+		"app_update": r.buildAppQuery(targets, "PROJ_1", true),
+		"mp_add":     r.buildMpQuery(targets, "PROJ_1", false),
+		"mp_update":  r.buildMpQuery(targets, "PROJ_1", true),
+	} {
+		out := queryJSON(q)
+		for _, field := range requiredFields {
+			if !strings.Contains(out, `"`+field+`"`) {
+				t.Fatalf("%s missing field %s in query: %s", name, field, out)
+			}
+		}
+	}
+}
+
+func TestQueriesHandleEmptyRootDomainsSafely(t *testing.T) {
+	r := &repository{}
+	emptyInputs := [][]string{nil, {}}
+
+	for _, rootDomains := range emptyInputs {
+		for name, q := range map[string]interface{}{
+			"root_update": r.buildRootDomainQuery(rootDomains, "PROJ_EMPTY", true),
+			"app_update":  r.buildAppQuery(rootDomains, "PROJ_EMPTY", true),
+			"mp_update":   r.buildMpQuery(rootDomains, "PROJ_EMPTY", true),
+		} {
+			out := queryJSON(q)
+			want := `{"project":"PROJ_EMPTY"}`
+			if out != want {
+				t.Fatalf("%s with empty rootDomains=%v: got %s, want %s", name, rootDomains, out, want)
+			}
+		}
+
+		for name, q := range map[string]interface{}{
+			"root_add": r.buildRootDomainQuery(rootDomains, "PROJ_EMPTY", false),
+			"app_add":  r.buildAppQuery(rootDomains, "PROJ_EMPTY", false),
+			"mp_add":   r.buildMpQuery(rootDomains, "PROJ_EMPTY", false),
+		} {
+			out := queryJSON(q)
+			if strings.Contains(out, "null") {
+				t.Fatalf("%s with empty rootDomains=%v must not emit null ($in: nil): %s", name, rootDomains, out)
+			}
+		}
+	}
+}
+
 func itoa(i int) string {
 	if i == 0 {
 		return "0"
