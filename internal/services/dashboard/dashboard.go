@@ -157,9 +157,9 @@ func (s *service) Stats(ctx context.Context, req models.DashboardStatsRequest) (
 		defer wg.Done()
 		// task 的 project 是数组（一个任务可以绑多个项目），{project: x} 命中数组元素
 		count("task", base, &out.Task)
-		// 运行中同样以节点声明为准（与任务列表、console/info 同一口径）。
+		// 运行中同样以节点声明为准（与任务列表、console/info 同一口径），且排除 stoppedByUser=true。
 		// 库里的 status 会落后：2026-12-03 实测差 7 条，卡片显示 1 而实际 8 个在跑。
-		count("task", withRunningSource(base), &out.TaskRunning)
+		count("task", withRunningSource(ctx, base), &out.TaskRunning)
 		count("task", withStatus(base, constants.TaskStatusFinished), &out.TaskFinished)
 	}()
 
@@ -417,16 +417,9 @@ func (s *service) ConsoleInfo(ctx context.Context) (*models.ConsoleInfo, error) 
 	} else {
 		info.TaskCount = count
 	}
-	// 「运行中」以节点声明为准（与任务列表同一个权威源）。
-	//
-	// 2026-12-03 实测：库里 status=1 只有 1 条，而节点声明 8 个在跑 ——
-	// 控制台显示 1、任务页筛选显示 1，与实际差 7 个。列表那边已经把查询改成
-	// `_id ∈ runningTasks OR status=1`，这里必须用同一个口径，否则两个页面又对不上。
-	runningFilter := bson.M{"status": constants.TaskStatusRunning}
-	if ids := runningTaskIDs(ctx); len(ids) > 0 {
-		// 只认节点快照（每 15 秒原子重写），不再与库里 status=1 取并集 —— 见 task.go 的同类注释。
-		runningFilter = bson.M{"_id": bson.M{"$in": ids}}
-	}
+	// 「运行中」以节点声明为准（与任务列表、仪表盘统计、测绘状态同一权威源），
+	// 且统一排除 stoppedByUser=true（用户主动停止但节点尚未退出的任务不得计入）。
+	runningFilter := withRunningSource(ctx, nil)
 	if count, err := s.repo.Count(ctx, "task", runningFilter); err != nil {
 		logger.Warn("console info: running task count unavailable", zap.String("err", err.Error()))
 	} else {
@@ -534,6 +527,9 @@ func dashboardLocation() (*time.Location, string) {
 // 为什么不查库：库里 status=1 会落后（2026-12-03 实测差 7 条），节点自己写的集合才是权威。
 // 拿不到 Redis 时返回空，调用方退回只查 status —— 控制台不该因为 Redis 抖一下就报 500。
 func runningTaskIDs(ctx context.Context) []primitive.ObjectID {
+	if redisdb.Client == nil {
+		return nil
+	}
 	keys, err := redisdb.Client.Keys(ctx, "node:*:runningTasks").Result()
 	if err != nil || len(keys) == 0 {
 		return nil
@@ -558,20 +554,27 @@ func runningTaskIDs(ctx context.Context) []primitive.ObjectID {
 	return out
 }
 
-// withRunningSource 把「运行中」的筛选从 status 字段改成「节点声明 OR status」。
-// 节点声明（Redis 的 node:*:runningTasks）是权威源；Redis 不可用时退回原口径。
-func withRunningSource(base bson.M) bson.M {
-	ids := runningTaskIDs(context.Background())
-	if len(ids) == 0 {
-		return withStatus(base, constants.TaskStatusRunning)
+// buildRunningTaskFilter 构造「运行中任务」的唯一权威过滤条件：
+// 当节点快照非空时只认快照 id，空时退回 status=1；两条路径均排除 stoppedByUser=true。
+func buildRunningTaskFilter(base bson.M, ids []primitive.ObjectID) bson.M {
+	cond := bson.M{
+		"status":        constants.TaskStatusRunning,
+		"stoppedByUser": bson.M{"$ne": true},
 	}
-	merged := bson.M{}
-	for k, v := range base {
-		merged[k] = v
+	if len(ids) > 0 {
+		cond = bson.M{
+			"_id":           bson.M{"$in": ids},
+			"stoppedByUser": bson.M{"$ne": true},
+		}
 	}
-	merged["$or"] = []bson.M{
-		{"_id": bson.M{"$in": ids}},
-		{"status": constants.TaskStatusRunning},
+	if len(base) == 0 {
+		return cond
 	}
-	return merged
+	return bson.M{"$and": bson.A{base, cond}}
+}
+
+// withRunningSource 把「运行中」的筛选固定为节点声明（node:*:runningTasks）唯一权威源，
+// 并排除 stoppedByUser=true；Redis 不可用或快照为空时退回 status=1（同样排除 stoppedByUser=true）。
+func withRunningSource(ctx context.Context, base bson.M) bson.M {
+	return buildRunningTaskFilter(base, runningTaskIDs(ctx))
 }

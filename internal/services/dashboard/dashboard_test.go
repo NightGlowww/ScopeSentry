@@ -4,11 +4,15 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Autumn-27/ScopeSentry/internal/constants"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 // 趋势补零：窗口内每一天都要出现，没有数据的那天是 0，顺序按日期升序。
@@ -287,5 +291,58 @@ func TestTrendRejectsOtherWindows(t *testing.T) {
 	svc := NewService()
 	if _, err := svc.Trend(context.TODO(), models.DashboardTrendRequest{Days: 5}); err != ErrInvalidDays {
 		t.Fatalf("Trend(days=5) err = %v, want ErrInvalidDays", err)
+	}
+}
+
+// 运行中统计必须只认节点声明快照，不与库里 status=1 取 $or 并集，且在两条路径上都排除 stoppedByUser=true。
+func TestBuildRunningTaskFilter(t *testing.T) {
+	id1 := primitive.NewObjectID()
+	id2 := primitive.NewObjectID()
+	wantStopped := bson.M{"$ne": true}
+
+	// 无 project 过滤 + 有节点快照：只认 _id ∈ ids，无 $or，排除 stoppedByUser=true
+	got := buildRunningTaskFilter(nil, []primitive.ObjectID{id1, id2})
+	if _, hasOr := got["$or"]; hasOr {
+		t.Fatalf("running filter must not use $or union: %+v", got)
+	}
+	if _, hasStatus := got["status"]; hasStatus {
+		t.Fatalf("snapshot running filter must not check status=1: %+v", got)
+	}
+	if !reflect.DeepEqual(got["stoppedByUser"], wantStopped) {
+		t.Fatalf("stoppedByUser = %+v, want %+v", got["stoppedByUser"], wantStopped)
+	}
+	inDoc, ok := got["_id"].(bson.M)
+	if !ok || !reflect.DeepEqual(inDoc["$in"], []primitive.ObjectID{id1, id2}) {
+		t.Fatalf("_id = %+v, want $in [%s %s]", got["_id"], id1.Hex(), id2.Hex())
+	}
+
+	// 无 project 过滤 + 快照为空：退回 status=1 且同样排除 stoppedByUser=true
+	fb := buildRunningTaskFilter(bson.M{}, nil)
+	if fb["status"] != constants.TaskStatusRunning {
+		t.Fatalf("fallback status = %v, want %d", fb["status"], constants.TaskStatusRunning)
+	}
+	if !reflect.DeepEqual(fb["stoppedByUser"], wantStopped) {
+		t.Fatalf("fallback stoppedByUser = %+v, want %+v", fb["stoppedByUser"], wantStopped)
+	}
+
+	// 带 project 过滤：用 $and 组合，保留 project 与 running 条件
+	base := bsonProjectFilter("proj-123")
+	withProj := buildRunningTaskFilter(base, []primitive.ObjectID{id1})
+	andParts, ok := withProj["$and"].(bson.A)
+	if !ok || len(andParts) != 2 {
+		t.Fatalf("withProj = %+v, want 2-element $and", withProj)
+	}
+	if !reflect.DeepEqual(andParts[0], base) {
+		t.Fatalf("andParts[0] = %+v, want %+v", andParts[0], base)
+	}
+	cond, ok := andParts[1].(bson.M)
+	if !ok || !reflect.DeepEqual(cond["stoppedByUser"], wantStopped) {
+		t.Fatalf("andParts[1] = %+v, want stoppedByUser!=$true", andParts[1])
+	}
+
+	// Redis 未初始化时 withRunningSource 安全退回 fallback，不 panic
+	safe := withRunningSource(context.Background(), base)
+	if _, ok := safe["$and"]; !ok {
+		t.Fatalf("withRunningSource(base) without redis = %+v, want $and", safe)
 	}
 }

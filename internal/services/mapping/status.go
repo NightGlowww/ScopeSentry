@@ -10,12 +10,14 @@ package mapping
 
 import (
 	"context"
-	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
+	"errors"
 	"sort"
 	"time"
 
+	"github.com/Autumn-27/ScopeSentry/internal/constants"
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	redisc "github.com/Autumn-27/ScopeSentry/internal/database/redis"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/rootdomain"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -68,6 +70,9 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	if sampleLimit > 20 {
 		sampleLimit = 20
 	}
+	if mongodb.DB == nil {
+		return nil, errors.New("mongodb is not initialized")
+	}
 	sub := mongodb.DB.Collection("subdomain")
 	task := mongodb.DB.Collection("task")
 
@@ -110,27 +115,13 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	lowYieldFilter["endTime"] = bson.M{"$gte": cutoffWindow}
 	lowYield24h, _ := task.CountDocuments(ctx, lowYieldFilter)
 	pending, _ := task.CountDocuments(ctx, bson.M{"status": 0})
-	// 运行中必须按节点声明统计（与任务列表、控制台同一权威源）。
-	// 2026-12-03 实测：节点 7 个在跑、库里 status=1 只有 2 条，这里会显示 2。
-	// 运行中以**节点声明为唯一来源**，不要跟库里的 status=1 取并集。
-	// 2026-12-04 实测：库里积了 16 条 status=1（节点早已结束、状态没回写），
-	// 并集算出 running=16，而节点集合里只有 8 个 —— 界面比现实多一倍。
-	// 集合为空时才退回库统计（避免节点刚重启、集合还没建立时显示 0）。
-	var running int64
-	if ids := nodetasks.AllRunningIDs(ctx, redisc.Client); len(ids) > 0 {
-		seen := map[string]struct{}{}
-		for _, hex := range ids {
-			if _, dup := seen[hex]; dup {
-				continue
-			}
-			if _, perr := primitive.ObjectIDFromHex(hex); perr == nil {
-				seen[hex] = struct{}{}
-			}
-		}
-		running = int64(len(seen))
-	} else {
-		running, _ = task.CountDocuments(ctx, bson.M{"status": 1})
+	// 运行中以节点声明为唯一来源，并在 Mongo 侧排除 stoppedByUser=true（与 ConsoleInfo / GetDashboardStats 同一口径）。
+	// 集合为空时退回库统计（status=1 且 stoppedByUser!=true）。
+	var ids []string
+	if redisc.Client != nil {
+		ids = nodetasks.AllRunningIDs(ctx, redisc.Client)
 	}
+	running, _ := task.CountDocuments(ctx, buildRunningCountFilter(ids))
 
 	var st Status
 	st.Roots.InLibrary = len(rawRoots)
@@ -159,6 +150,34 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 		st.Samples = st.Samples[:sampleLimit]
 	}
 	return &st, nil
+}
+
+func parseObjectIDs(ids []string) []primitive.ObjectID {
+	seen := make(map[string]struct{}, len(ids))
+	oids := make([]primitive.ObjectID, 0, len(ids))
+	for _, hex := range ids {
+		if _, dup := seen[hex]; dup {
+			continue
+		}
+		if oid, err := primitive.ObjectIDFromHex(hex); err == nil {
+			seen[hex] = struct{}{}
+			oids = append(oids, oid)
+		}
+	}
+	return oids
+}
+
+func buildRunningCountFilter(ids []string) bson.M {
+	if oids := parseObjectIDs(ids); len(oids) > 0 {
+		return bson.M{
+			"_id":           bson.M{"$in": oids},
+			"stoppedByUser": bson.M{"$ne": true},
+		}
+	}
+	return bson.M{
+		"status":        constants.TaskStatusRunning,
+		"stoppedByUser": bson.M{"$ne": true},
+	}
 }
 
 func round1(v float64) float64 {

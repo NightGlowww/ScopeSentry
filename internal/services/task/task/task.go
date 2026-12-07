@@ -122,6 +122,25 @@ type ListOptions struct {
 // 产出维度的名字与 stats 键的对应放在 taskstats 包里（那边同时负责写快照），
 // 避免「写快照用一套键、筛选用另一套键」这种漂移。
 
+// applyRunningStatusFilter 把「运行中」筛选条件收口到节点声明快照 + 排除 stoppedByUser=true。
+// 节点集合为空时保留 status=1 兜底，但同样排除 stoppedByUser=true。
+func applyRunningStatusFilter(filter bson.M, runningIDs map[string]struct{}) {
+	filter["stoppedByUser"] = bson.M{"$ne": true}
+	if len(runningIDs) == 0 {
+		return
+	}
+	in := make([]primitive.ObjectID, 0, len(runningIDs))
+	for hex := range runningIDs {
+		if oid, err := primitive.ObjectIDFromHex(hex); err == nil {
+			in = append(in, oid)
+		}
+	}
+	if len(in) > 0 {
+		delete(filter, "status")
+		filter["_id"] = bson.M{"$in": in}
+	}
+}
+
 func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int, opt ListOptions) ([]models.Task, int64, error) {
 	status, node, bindProject, sortSpec := opt.Status, opt.Node, opt.BindProject, opt.Sort
 	filter := bson.M{}
@@ -139,28 +158,9 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 	if status != nil && *status >= 0 {
 		filter["status"] = *status
 	}
-	// 「运行中」这个筛选必须按节点声明来查，不能只查库里的 status。
-	//
-	// 2026-12-03 实测：节点声明 8 个在跑，库里 status=1 只有 1 条 ——
-	// 只把列表行的 status 覆盖掉是不够的：过滤和计数都发生在数据库侧，
-	// 用户点「运行中」标签只会看到 1 条。所以状态过滤要改写成
-	// `_id ∈ 运行中集合 OR status = 1`，让查询本身跟着权威源走。
+	// 「运行中」这个筛选必须按节点声明来查，不能只查库里的 status，并排除 stoppedByUser=true。
 	if status != nil && *status == constants.TaskStatusRunning {
-		if ids := s.taskRepo.NodeRunningIDs(ctx); len(ids) > 0 {
-			in := make([]primitive.ObjectID, 0, len(ids))
-			for hex := range ids {
-				if oid, err := primitive.ObjectIDFromHex(hex); err == nil {
-					in = append(in, oid)
-				}
-			}
-			if len(in) > 0 {
-				delete(filter, "status")
-				// 只认节点声明的 id，不再与库里 status=1 取并集。
-				// 2026-12-04：runningTasks 已改成每 15 秒全量快照（原子 RENAME），集合本身可信；
-				// 再并上库里的 status=1 只会把陈旧行算进来，导致列表比测绘状态多 1-2 个。
-				filter["_id"] = bson.M{"$in": in}
-			}
-		}
+		applyRunningStatusFilter(filter, s.taskRepo.NodeRunningIDs(ctx))
 	}
 
 	// 产出口径（对齐 ARL-Next 1.5.2 的 asset_yield / asset_types）：
