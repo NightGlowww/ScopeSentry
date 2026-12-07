@@ -103,15 +103,29 @@ func bsonInt(v interface{}) int {
 	}
 }
 
-// taskProgress 读任务当前进度（0-100）。拿不到就按 0 处理：宁可判失败也不要把没跑完的标成完成。
-func taskProgress(ctx context.Context, task *mongo.Collection, id primitive.ObjectID) int {
+// taskMeta 读任务当前进度（0-100）与原始任务名。拿不到进度就按 0 处理：宁可判失败也不要把没跑完的标成完成。
+func taskMeta(ctx context.Context, task *mongo.Collection, id primitive.ObjectID) (int, string) {
+	if task == nil {
+		return 0, ""
+	}
 	var row struct {
-		Progress int `bson:"progress"`
+		Progress int    `bson:"progress"`
+		Name     string `bson:"name"`
 	}
-	if err := task.FindOne(ctx, bson.M{"_id": id}, options.FindOne().SetProjection(bson.M{"progress": 1})).Decode(&row); err != nil {
-		return 0
+	if err := task.FindOne(ctx, bson.M{"_id": id}, options.FindOne().SetProjection(bson.M{"progress": 1, "name": 1})).Decode(&row); err != nil {
+		return 0, ""
 	}
-	return row.Progress
+	return row.Progress, row.Name
+}
+
+// resolveZombieTaskInfo 整理僵尸任务终态所需的任务名：通知使用任务名（空则回退任务 id），
+// 产出冻结仍以原始任务名为准（空串时 Freeze 安全跳过，避免匹配全库）。
+func resolveZombieTaskInfo(rawName, taskID string) (notifyName, freezeName string) {
+	freezeName = strings.TrimSpace(rawName)
+	if freezeName != "" {
+		return freezeName, freezeName
+	}
+	return taskID, ""
 }
 
 // str 把 bson 解出来的 interface{} 转成字符串（任务名为空时 Freeze 会拒绝统计）。
@@ -481,6 +495,20 @@ func queueMaxAge() time.Duration {
 	return queueCfg.value
 }
 
+// buildExpiredSet 构造排队过期任务的终态写入字段（含 failCode/failParams 以便多语言渲染）。
+func buildExpiredSet(maxAge time.Duration, created, reason string, now time.Time) bson.M {
+	return bson.M{
+		"status":     4,
+		"failReason": reason,
+		"endTime":    ts(now),
+		"failCode":   "queueExpired",
+		"failParams": bson.M{
+			"after":   maxAge.String(),
+			"created": created,
+		},
+	}
+}
+
 // expireStaleQueued 把排队超窗口的任务过期掉，并从节点队列里摘掉对应条目。
 func expireStaleQueued(ctx context.Context, task *mongo.Collection) []string {
 	out := []string{}
@@ -499,7 +527,11 @@ func expireStaleQueued(ctx context.Context, task *mongo.Collection) []string {
 		return out
 	}
 	// 队列里每个节点一张 list，把命中的项摘掉（LREM 需要完整元素值）
-	queueKeys, _ := redis.Client.Keys(ctx, "NodeTask:*").Result()
+	var queueKeys []string
+	if redis.Client != nil {
+		queueKeys, _ = redis.Client.Keys(ctx, "NodeTask:*").Result()
+	}
+	maxAge := queueMaxAge()
 	for _, r := range rows {
 		oid, ok := r["_id"].(primitive.ObjectID)
 		if !ok {
@@ -517,10 +549,11 @@ func expireStaleQueued(ctx context.Context, task *mongo.Collection) []string {
 				}
 			}
 		}
+		created := str(r["creatTime"])
 		reason := fmt.Sprintf("排队超过 %s 仍未开始（创建于 %v），已过期并移出队列；需要的话 retest 即可重新排队",
-			queueMaxAge(), r["creatTime"])
+			maxAge, r["creatTime"])
 		// 终态就要冻结产出快照：否则列表「产出」列对这条任务永远是「—」
-		expiredSet := bson.M{"status": 4, "failReason": reason, "endTime": ts(time.Now())}
+		expiredSet := buildExpiredSet(maxAge, created, reason, time.Now())
 		expiredSet = taskstats.Merge(expiredSet, taskstats.Freeze(ctx, str(r["name"])))
 		if res, uerr := task.UpdateOne(ctx, bson.M{"_id": oid, "status": 0}, bson.M{"$set": expiredSet}); uerr == nil && res.ModifiedCount > 0 {
 			// 只有真的改到了才通知：条件更新没命中时发通知等于报假警
@@ -535,21 +568,32 @@ func expireStaleQueued(ctx context.Context, task *mongo.Collection) []string {
 // phantomAfter 判定幽灵任务所需的静默时长。
 const phantomAfter = 20 * time.Minute
 
+// phantomCandidate 判断运行中任务是否符合「幽灵任务」条件：既不在任何节点执行、也不在队列中，且进度超过 phantomAfter 未更新。
+func phantomCandidate(id string, busy map[string]string, queued map[string]bool, lastWrite, now time.Time) (time.Duration, bool) {
+	if id == "" || queued[id] {
+		return 0, false
+	}
+	if _, running := busy[id]; running {
+		return 0, false
+	}
+	if lastWrite.IsZero() {
+		return 0, false
+	}
+	elapsed := now.Sub(lastWrite)
+	if elapsed < phantomAfter {
+		return elapsed, false
+	}
+	return elapsed, true
+}
+
 // reconcilePhantomRunning 找出「status=1 但没有任何执行者」的任务并标记失败。
 func reconcilePhantomRunning(ctx context.Context, task *mongo.Collection) []string {
 	out := []string{}
 	if redis.Client == nil {
 		return out
 	}
-	// 1) 当前正在跑的 taskId 集合
-	busyIDs := map[string]bool{}
-	if keys, err := redis.Client.Keys(ctx, "node:*:currentTask").Result(); err == nil {
-		for _, k := range keys {
-			if v, err := redis.Client.Get(ctx, k).Result(); err == nil && v != "" {
-				busyIDs[v] = true
-			}
-		}
-	}
+	// 1) 当前正在跑的 taskId 集合（走 nodetasks.Hosts 兼容并发集合 runningTasks 与 CSV currentTask）
+	busy := busyTaskIDs(ctx)
 	// 2) 队列里的 taskId 集合（队列项是 JSON，字段 id 就是任务 id）
 	queuedIDs := map[string]bool{}
 	if keys, err := redis.Client.Keys(ctx, "NodeTask:*").Result(); err == nil {
@@ -579,14 +623,15 @@ func reconcilePhantomRunning(ctx context.Context, task *mongo.Collection) []stri
 		if oid, ok := r["_id"].(primitive.ObjectID); ok {
 			id = oid.Hex()
 		}
-		if id == "" || busyIDs[id] || queuedIDs[id] {
+		if _, running := busy[id]; id == "" || running || queuedIDs[id] {
 			continue
 		}
 		last := lastProgressWrite(ctx, id)
-		if last.IsZero() || now.Sub(last) < phantomAfter {
+		elapsedDur, isPhantom := phantomCandidate(id, busy, queuedIDs, last, now)
+		if !isPhantom {
 			continue
 		}
-		elapsed := now.Sub(last).Round(time.Minute).String()
+		elapsed := elapsedDur.Round(time.Minute).String()
 		progress := bsonInt(r["progress"])
 		reason := fmt.Sprintf("任务标记为运行中，但没有任何节点在跑、也不在队列里，且 %s 没有进度写入；判定为失败，可 retest 重跑", elapsed)
 		if progress >= 100 {
@@ -699,16 +744,16 @@ func reconcileZombieNodes(ctx context.Context, task *mongo.Collection, queued in
 			reason := fmt.Sprintf("节点 %s 心跳停在 %s（超过 %s 未更新，远大于正常重启所需的 ~7 分钟），已自动释放队列；该任务判定为失败，可 retest 重跑",
 				name, upd, StaleAfter)
 			if oid, e := primitive.ObjectIDFromHex(cur); e == nil {
-				// 这里只有任务 id：用 FreezeByID 读名字再冻结（终态路径必须一致）
-				progress := taskProgress(ctx, task, oid)
+				progress, rawTaskName := taskMeta(ctx, task, oid)
+				taskName, freezeName := resolveZombieTaskInfo(rawTaskName, cur)
 				zombieSet := terminalSet(progress, reason, "nodeHeartbeatStale", bson.M{
 					"node":  name,
 					"at":    upd,
 					"after": StaleAfter.String(),
 				}, now)
-				zombieSet = taskstats.Merge(zombieSet, taskstats.FreezeByID(ctx, oid))
+				zombieSet = taskstats.Merge(zombieSet, taskstats.Freeze(ctx, freezeName))
 				if res, uerr := task.UpdateOne(ctx, bson.M{"_id": oid, "status": 1}, bson.M{"$set": zombieSet}); uerr == nil && res.ModifiedCount > 0 {
-					taskstats.NotifyTerminal(name, zombieSet)
+					taskstats.NotifyTerminal(taskName, zombieSet)
 				}
 			}
 			logger.Warn("watchdog: " + reason)
