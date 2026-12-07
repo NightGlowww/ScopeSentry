@@ -1,11 +1,17 @@
 package task
 
 import (
+	"context"
+	"errors"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 
 	"github.com/Autumn-27/ScopeSentry/internal/constants"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
+	taskrepo "github.com/Autumn-27/ScopeSentry/internal/repositories/task/task"
+	nodeSvc "github.com/Autumn-27/ScopeSentry/internal/services/node"
+	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
@@ -132,5 +138,186 @@ func TestBuildAutoResumeUpdate(t *testing.T) {
 	}
 	if _, hasEnd := unsetDoc["endTime"]; !hasEnd {
 		t.Fatalf("$unset must clear endTime: %+v", unsetDoc)
+	}
+}
+
+func TestApplyPendingStatusFilter(t *testing.T) {
+	oid1 := primitive.NewObjectID()
+	oid2 := primitive.NewObjectID()
+	oidExisting := primitive.NewObjectID()
+	wantStopped := bson.M{"$ne": true}
+
+	// 1. 常规 pending 过滤：排除 stoppedByUser=true 和 runningIDs
+	filter := bson.M{"status": constants.TaskStatusPending}
+	applyPendingStatusFilter(filter, map[string]struct{}{
+		oid1.Hex(): {},
+		"bad-hex":  {},
+	})
+	if filter["status"] != constants.TaskStatusPending {
+		t.Fatalf("pending filter must preserve status=0: %+v", filter)
+	}
+	if !reflect.DeepEqual(filter["stoppedByUser"], wantStopped) {
+		t.Fatalf("stoppedByUser = %+v, want %+v", filter["stoppedByUser"], wantStopped)
+	}
+	ninDoc, ok := filter["_id"].(bson.M)
+	if !ok {
+		t.Fatalf("_id = %T, want bson.M", filter["_id"])
+	}
+	ninIDs, ok := ninDoc["$nin"].([]primitive.ObjectID)
+	if !ok || !reflect.DeepEqual(ninIDs, []primitive.ObjectID{oid1}) {
+		t.Fatalf("_id.$nin = %+v, want [%s]", ninDoc["$nin"], oid1.Hex())
+	}
+
+	// 2. 已有 _id.$nin 时合并而不覆盖
+	merged := bson.M{"_id": bson.M{"$nin": []primitive.ObjectID{oidExisting}}}
+	applyPendingStatusFilter(merged, map[string]struct{}{oid2.Hex(): {}})
+	mergedIDs := merged["_id"].(bson.M)["$nin"].([]primitive.ObjectID)
+	if !reflect.DeepEqual(mergedIDs, []primitive.ObjectID{oidExisting, oid2}) {
+		t.Fatalf("merged _id.$nin = %+v, want [%s %s]", mergedIDs, oidExisting.Hex(), oid2.Hex())
+	}
+
+	// 3. 已有 _id.$in 时保留 $in 并补充 $nin
+	withIn := bson.M{"_id": bson.M{"$in": []primitive.ObjectID{oidExisting}}}
+	applyPendingStatusFilter(withIn, map[string]struct{}{oid1.Hex(): {}})
+	inMap := withIn["_id"].(bson.M)
+	if _, hasIn := inMap["$in"]; !hasIn {
+		t.Fatalf("must preserve existing _id.$in: %+v", withIn)
+	}
+	if !reflect.DeepEqual(inMap["$nin"], []primitive.ObjectID{oid1}) {
+		t.Fatalf("must add _id.$nin alongside $in: %+v", withIn)
+	}
+
+	// 4. runningIDs 为空时仍排除 stoppedByUser=true 且不设空 $nin
+	empty := bson.M{"status": constants.TaskStatusPending}
+	applyPendingStatusFilter(empty, nil)
+	if !reflect.DeepEqual(empty["stoppedByUser"], wantStopped) {
+		t.Fatalf("stoppedByUser = %+v, want %+v", empty["stoppedByUser"], wantStopped)
+	}
+	if _, hasID := empty["_id"]; hasID {
+		t.Fatalf("empty runningIDs must not set _id: %+v", empty)
+	}
+}
+
+func TestEffectiveTaskStatus(t *testing.T) {
+	oid := primitive.NewObjectID()
+	running := map[string]struct{}{oid.Hex(): {}}
+
+	// 历史终态任务即使带有脏 stoppedByUser=true，也不能被翻回 Paused
+	if got := effectiveTaskStatus(models.Task{ID: oid, Status: constants.TaskStatusFinished, StoppedByUser: true}, running); got != constants.TaskStatusFinished {
+		t.Fatalf("finished+stoppedByUser = %d, want Finished(%d)", got, constants.TaskStatusFinished)
+	}
+	if got := effectiveTaskStatus(models.Task{ID: oid, Status: constants.TaskStatusFailed, StoppedByUser: true}, running); got != constants.TaskStatusFailed {
+		t.Fatalf("failed+stoppedByUser = %d, want Failed(%d)", got, constants.TaskStatusFailed)
+	}
+	// 非终态且 stoppedByUser=true 显示为 Paused
+	if got := effectiveTaskStatus(models.Task{ID: oid, Status: constants.TaskStatusRunning, StoppedByUser: true}, running); got != constants.TaskStatusPaused {
+		t.Fatalf("running+stoppedByUser = %d, want Paused(%d)", got, constants.TaskStatusPaused)
+	}
+	// pending 但节点正在跑 -> Running
+	if got := effectiveTaskStatus(models.Task{ID: oid, Status: constants.TaskStatusPending}, running); got != constants.TaskStatusRunning {
+		t.Fatalf("pending+runningSet = %d, want Running(%d)", got, constants.TaskStatusRunning)
+	}
+}
+
+func TestBuildRetestUpdate(t *testing.T) {
+	now := "2026-12-08 02:00:00"
+	upd := buildRetestUpdate(now)
+
+	setDoc, ok := upd["$set"].(bson.M)
+	if !ok {
+		t.Fatalf("$set missing: %+v", upd)
+	}
+	if setDoc["status"] != constants.TaskStatusRunning ||
+		setDoc["progress"] != 0 ||
+		setDoc["creatTime"] != now ||
+		setDoc["startedAt"] != now ||
+		setDoc["endTime"] != "" {
+		t.Fatalf("unexpected $set: %+v", setDoc)
+	}
+
+	unsetDoc, ok := upd["$unset"].(bson.M)
+	if !ok {
+		t.Fatalf("$unset missing: %+v", upd)
+	}
+	for _, key := range []string{
+		"stoppedByUser", "failReason", "failCode", "failParams",
+		"reconcileNote", "autoResumeCount", "stats", "statsFrozenAt",
+	} {
+		if _, exists := unsetDoc[key]; !exists {
+			t.Fatalf("$unset missing %q: %+v", key, unsetDoc)
+		}
+	}
+}
+
+func TestBuildStopTaskFilter(t *testing.T) {
+	oid := primitive.NewObjectID()
+	filter := buildStopTaskFilter(oid)
+	if filter["_id"] != oid {
+		t.Fatalf("_id = %v, want %v", filter["_id"], oid)
+	}
+	statusCond, ok := filter["status"].(bson.M)
+	if !ok {
+		t.Fatalf("status condition = %T, want bson.M", filter["status"])
+	}
+	wantStatuses := []int{constants.TaskStatusPending, constants.TaskStatusRunning, constants.TaskStatusPaused}
+	if !reflect.DeepEqual(statusCond["$in"], wantStatuses) {
+		t.Fatalf("status.$in = %+v, want %+v", statusCond["$in"], wantStatuses)
+	}
+}
+
+func TestDeleteAssetsByTaskNamesNilDB(t *testing.T) {
+	if err := deleteAssetsByTaskNames(context.Background(), nil, nil); err != nil {
+		t.Fatalf("empty names with nil DB should return nil, got %v", err)
+	}
+	if err := deleteAssetsByTaskNames(context.Background(), nil, []string{"demo"}); err == nil {
+		t.Fatalf("non-empty names with nil DB must return error")
+	}
+}
+
+type stubTaskRepoForStop struct {
+	taskrepo.Repository
+	updateErr  error
+	lastFilter bson.M
+}
+
+func (s *stubTaskRepoForStop) RemoveQueuedNodeTasks(ctx context.Context, taskID string) (int64, error) {
+	return 0, nil
+}
+
+func (s *stubTaskRepoForStop) CollectProgressSnapshot(ctx context.Context, taskID string) ([]models.TaskProgressSnapshot, error) {
+	return nil, nil
+}
+
+func (s *stubTaskRepoForStop) UpdateOne(ctx context.Context, filter bson.M, update bson.M) error {
+	s.lastFilter = filter
+	return s.updateErr
+}
+
+type stubNodeSvcForStop struct {
+	nodeSvc.Service
+}
+
+func (s *stubNodeSvcForStop) RefreshConfig(ctx context.Context, msg models.Message) error {
+	return nil
+}
+
+func TestStopTasksPropagatesUpdateOneError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/api/task/stop", nil)
+
+	wantErr := errors.New("mongo write failed")
+	repo := &stubTaskRepoForStop{updateErr: wantErr}
+	svc := &service{
+		taskRepo:    repo,
+		nodeService: &stubNodeSvcForStop{},
+	}
+	oid := primitive.NewObjectID()
+	err := svc.StopTasks(c, []string{oid.Hex()})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("StopTasks error = %v, want %v", err, wantErr)
+	}
+	if !reflect.DeepEqual(repo.lastFilter, buildStopTaskFilter(oid)) {
+		t.Fatalf("UpdateOne filter = %+v, want %+v", repo.lastFilter, buildStopTaskFilter(oid))
 	}
 }

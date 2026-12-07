@@ -11,6 +11,7 @@ package mapping
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -49,6 +50,9 @@ func Candidates(ctx context.Context, limit, days int) ([]Candidate, error) {
 	}
 	if limit > 500 {
 		limit = 500
+	}
+	if mongodb.DB == nil {
+		return nil, errors.New("mongodb is not initialized")
 	}
 	sub := mongodb.DB.Collection("subdomain")
 	task := mongodb.DB.Collection("task")
@@ -95,7 +99,7 @@ func Candidates(ctx context.Context, limit, days int) ([]Candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	scanned, _ := rootdomain.Normalize(targets)
+	scanned := rootdomain.NormalizeTargets(targets)
 
 	// 资产覆盖：按 host 聚合后归并到根域，用于算「已知资产/已知子域」比值。
 	//
@@ -107,17 +111,20 @@ func Candidates(ctx context.Context, limit, days int) ([]Candidate, error) {
 		{"$match": bson.M{"host": bson.M{"$nin": []interface{}{nil, ""}}}},
 		{"$group": bson.M{"_id": "$host", "n": bson.M{"$sum": 1}}},
 	})
-	if aerr == nil {
-		var docs []struct {
-			ID string `bson:"_id"`
-			N  int    `bson:"n"`
-		}
-		if aerr = arows.All(ctx, &docs); aerr == nil {
-			for _, d := range docs {
-				if root, ok := rootdomain.Root(d.ID); ok {
-					assets[root] += d.N
-				}
-			}
+	if aerr != nil {
+		return nil, aerr
+	}
+	defer arows.Close(ctx)
+	var docs []struct {
+		ID string `bson:"_id"`
+		N  int    `bson:"n"`
+	}
+	if aerr = arows.All(ctx, &docs); aerr != nil {
+		return nil, aerr
+	}
+	for _, d := range docs {
+		if root, ok := rootdomain.Root(d.ID); ok {
+			assets[root] += d.N
 		}
 	}
 

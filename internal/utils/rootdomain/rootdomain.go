@@ -16,6 +16,7 @@ package rootdomain
 
 import (
 	"net"
+	"net/url"
 	"strings"
 
 	"golang.org/x/net/publicsuffix"
@@ -38,6 +39,76 @@ func Normalize(raw []interface{}) (map[string]struct{}, int) {
 		dirty++
 	}
 	return out, dirty
+}
+
+// NormalizeTargets 把 task.target 原始值列表归一到可注册域集合。
+// 与 Normalize 的区别在于：task.target 常包含多行目标、空白分隔或带协议/端口/路径的 URL。
+func NormalizeTargets(raw []interface{}) map[string]struct{} {
+	out := make(map[string]struct{}, len(raw))
+	for _, v := range raw {
+		s, ok := v.(string)
+		if !ok {
+			continue
+		}
+		for _, root := range ExtractTargets(s) {
+			out[root] = struct{}{}
+		}
+	}
+	return out
+}
+
+// ExtractTargets 从单个 task.target 字符串中拆分并归一所有合法可注册域（去重并保持首次出现顺序）。
+func ExtractTargets(raw string) []string {
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(fields))
+	out := make([]string, 0, len(fields))
+	for _, token := range fields {
+		host := extractTargetHost(token)
+		if host == "" {
+			continue
+		}
+		root, ok := Root(host)
+		if !ok {
+			continue
+		}
+		if _, dup := seen[root]; dup {
+			continue
+		}
+		seen[root] = struct{}{}
+		out = append(out, root)
+	}
+	return out
+}
+
+func extractTargetHost(token string) string {
+	s := strings.TrimSpace(token)
+	if s == "" {
+		return ""
+	}
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	if u, err := url.Parse(s); err == nil {
+		if h := u.Hostname(); h != "" {
+			return h
+		}
+	}
+	if idx := strings.Index(s, "://"); idx >= 0 {
+		s = s[idx+3:]
+	}
+	if idx := strings.IndexAny(s, "/?#"); idx >= 0 {
+		s = s[:idx]
+	}
+	if idx := strings.LastIndex(s, "@"); idx >= 0 {
+		s = s[idx+1:]
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		return h
+	}
+	return strings.Trim(s, "[]")
 }
 
 // Root 归一单个域名。第二个返回值为 false 表示它不是根域（脏值 / IP / 单标签）。

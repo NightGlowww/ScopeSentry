@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Autumn-27/ScopeSentry/internal/constants"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/rootdomain"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
@@ -25,6 +26,36 @@ func TestStatusOfFailsFastWithoutDB(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatalf("StatusOf 没有在 ctx 到期后返回，仪表盘会被拖住")
+	}
+}
+
+func TestCandidatesFailsFastWithoutDB(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := Candidates(ctx, 10, 3); err == nil {
+		t.Fatalf("Candidates without mongodb.DB should return error")
+	}
+}
+
+func TestNormalizeTargetsMatchesMultiTargetAndURLTasks(t *testing.T) {
+	// task.target 常包含多行目标和 URL+端口，NormalizeTargets 必须提取出所有根域；
+	// 同时 subdomain.rootDomain 仍走严格的 Normalize，二者口径保持分离。
+	taskTargets := []interface{}{
+		"https://portal.alpha.com:8443/login\nhttp://admin.beta.co.uk/api",
+		"sub.gamma.org:443",
+	}
+	scanned := rootdomain.NormalizeTargets(taskTargets)
+	for _, want := range []string{"alpha.com", "beta.co.uk", "gamma.org"} {
+		if _, ok := scanned[want]; !ok {
+			t.Fatalf("NormalizeTargets missing %q in %v", want, scanned)
+		}
+	}
+
+	strictSet, _ := rootdomain.Normalize(taskTargets)
+	for _, want := range []string{"alpha.com", "beta.co.uk", "gamma.org"} {
+		if _, ok := strictSet[want]; ok {
+			t.Fatalf("strict Normalize unexpectedly matched %q from multi-line/URL target: %v", want, strictSet)
+		}
 	}
 }
 

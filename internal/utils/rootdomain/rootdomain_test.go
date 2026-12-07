@@ -47,6 +47,49 @@ func TestRootRejectsJunk(t *testing.T) {
 	}
 }
 
+func TestExtractTargets(t *testing.T) {
+	raw := "https://user:pass@sub.example.com:8443/login?next=/home#top\n" +
+		"http://a.b.example.co.uk/path\r\n" +
+		"  qaa.priceline.com:443  qab.priceline.com\t00.azurewebsites.net/app\n" +
+		"10.0.0.1:8080 [2606:4700::1111]:443 localhost /only-path :8080\n" +
+		"https://Example.COM."
+	got := ExtractTargets(raw)
+	want := []string{"example.com", "example.co.uk", "priceline.com", "azurewebsites.net"}
+	if len(got) != len(want) {
+		t.Fatalf("ExtractTargets() = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("ExtractTargets()[%d] = %q, want %q (full=%v)", i, got[i], want[i], got)
+		}
+	}
+
+	if empty := ExtractTargets("   \n\t  "); len(empty) != 0 {
+		t.Fatalf("whitespace-only input should return empty, got %v", empty)
+	}
+}
+
+func TestNormalizeTargets(t *testing.T) {
+	raw := []interface{}{
+		"https://api.alpha.com:8443/v1\nhttp://beta.co.uk/health",
+		"gamma.org:443   sub.alpha.com",
+		"001.herokuapp.com/app",
+		"10.0.0.1:80",
+		"invalid-single-label",
+		nil,
+		123,
+	}
+	set := NormalizeTargets(raw)
+	for _, want := range []string{"alpha.com", "beta.co.uk", "gamma.org", "herokuapp.com"} {
+		if _, ok := set[want]; !ok {
+			t.Fatalf("缺少目标根域 %q，实际 %v", want, keys(set))
+		}
+	}
+	if len(set) != 4 {
+		t.Fatalf("期望 4 个目标根域，实际 %d: %v", len(set), keys(set))
+	}
+}
+
 func keys(m map[string]struct{}) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

@@ -36,6 +36,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
@@ -122,6 +123,16 @@ type ListOptions struct {
 // 产出维度的名字与 stats 键的对应放在 taskstats 包里（那边同时负责写快照），
 // 避免「写快照用一套键、筛选用另一套键」这种漂移。
 
+func parseObjectIDSet(ids map[string]struct{}) []primitive.ObjectID {
+	out := make([]primitive.ObjectID, 0, len(ids))
+	for hex := range ids {
+		if oid, err := primitive.ObjectIDFromHex(hex); err == nil {
+			out = append(out, oid)
+		}
+	}
+	return out
+}
+
 // applyRunningStatusFilter 把「运行中」筛选条件收口到节点声明快照 + 排除 stoppedByUser=true。
 // 节点集合为空时保留 status=1 兜底，但同样排除 stoppedByUser=true。
 func applyRunningStatusFilter(filter bson.M, runningIDs map[string]struct{}) {
@@ -129,16 +140,54 @@ func applyRunningStatusFilter(filter bson.M, runningIDs map[string]struct{}) {
 	if len(runningIDs) == 0 {
 		return
 	}
-	in := make([]primitive.ObjectID, 0, len(runningIDs))
-	for hex := range runningIDs {
-		if oid, err := primitive.ObjectIDFromHex(hex); err == nil {
-			in = append(in, oid)
-		}
-	}
+	in := parseObjectIDSet(runningIDs)
 	if len(in) > 0 {
 		delete(filter, "status")
 		filter["_id"] = bson.M{"$in": in}
 	}
+}
+
+// applyPendingStatusFilter 把「待开始」筛选条件收口到未手动停止且不在节点运行集合中的任务。
+func applyPendingStatusFilter(filter bson.M, runningIDs map[string]struct{}) {
+	filter["stoppedByUser"] = bson.M{"$ne": true}
+	nin := parseObjectIDSet(runningIDs)
+	if len(nin) == 0 {
+		return
+	}
+	if existing, ok := filter["_id"]; ok {
+		if m, isMap := existing.(bson.M); isMap {
+			if prev, hasNin := m["$nin"].([]primitive.ObjectID); hasNin {
+				merged := make([]primitive.ObjectID, 0, len(prev)+len(nin))
+				merged = append(merged, prev...)
+				merged = append(merged, nin...)
+				m["$nin"] = merged
+				return
+			}
+			if _, hasNin := m["$nin"]; !hasNin {
+				m["$nin"] = nin
+				return
+			}
+		}
+		andList, _ := filter["$and"].([]bson.M)
+		filter["$and"] = append(andList, bson.M{"_id": bson.M{"$nin": nin}})
+		return
+	}
+	filter["_id"] = bson.M{"$nin": nin}
+}
+
+func effectiveTaskStatus(t models.Task, runningIDs map[string]struct{}) int {
+	if t.StoppedByUser {
+		if t.Status != constants.TaskStatusFinished && t.Status != constants.TaskStatusFailed {
+			return constants.TaskStatusPaused
+		}
+		return t.Status
+	}
+	if t.Status == constants.TaskStatusPending && len(runningIDs) > 0 {
+		if _, isRunning := runningIDs[t.ID.Hex()]; isRunning {
+			return constants.TaskStatusRunning
+		}
+	}
+	return t.Status
 }
 
 func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int, opt ListOptions) ([]models.Task, int64, error) {
@@ -161,6 +210,8 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 	// 「运行中」这个筛选必须按节点声明来查，不能只查库里的 status，并排除 stoppedByUser=true。
 	if status != nil && *status == constants.TaskStatusRunning {
 		applyRunningStatusFilter(filter, s.taskRepo.NodeRunningIDs(ctx))
+	} else if status != nil && *status == constants.TaskStatusPending {
+		applyPendingStatusFilter(filter, s.taskRepo.NodeRunningIDs(ctx))
 	}
 
 	// 产出口径（对齐 ARL-Next 1.5.2 的 asset_yield / asset_types）：
@@ -192,7 +243,11 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 		default:
 			return nil, 0, fmt.Errorf("%w: %s（支持 has_asset/no_asset）", taskstats.ErrUnsupportedDim, opt.AssetYield)
 		}
-		filter["$and"] = and
+		if prevAnd, ok := filter["$and"].([]bson.M); ok && len(prevAnd) > 0 {
+			filter["$and"] = append(prevAnd, and...)
+		} else {
+			filter["$and"] = and
+		}
 	}
 
 	// 计算总数
@@ -281,14 +336,7 @@ func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int,
 		// 2026-12-03 实测：停止 10 分钟后库里 status=1、节点集合里还有它，界面一直显示在跑。
 		// 用户点过停止 → 展示为「已暂停」，即使节点还在收尾（模块不响应取消，见 node-patches/README）。
 		// 库里 status 可能仍是 1：停止接口写 2，但可能被并发写回；读路径以这个粘性标记为准。
-		if tasks[i].StoppedByUser {
-			tasks[i].Status = constants.TaskStatusPaused
-		}
-		if !tasks[i].StoppedByUser && tasks[i].Status == constants.TaskStatusPending && len(runningIDs) > 0 {
-			if _, isRunning := runningIDs[tasks[i].ID.Hex()]; isRunning {
-				tasks[i].Status = constants.TaskStatusRunning
-			}
-		}
+		tasks[i].Status = effectiveTaskStatus(tasks[i], runningIDs)
 		st := tasks[i].Status
 		// 排队信息只给「待开始」：status=1 是节点已经领走后的运行态，
 		// 它可能仍在 NodeTask:<node> 里留着一条旧消息（重投/恢复都会留），
@@ -524,53 +572,29 @@ func (s *service) DeleteTasks(ctx *gin.Context, ids []string, delA bool) error {
 			}
 		}
 		if len(objIDs) > 0 {
+			reqCtx := ctx.Request.Context()
 			// 仅查询 name 字段
 			opts := options.Find().SetProjection(bson.M{"name": 1})
-			tasks, err := s.taskRepo.Find(ctx.Request.Context(), bson.M{"_id": bson.M{"$in": objIDs}}, opts)
-			if err == nil {
-				nameSet := make(map[string]struct{})
-				for _, t := range tasks {
-					if t.Name != "" {
-						nameSet[t.Name] = struct{}{}
-					}
+			tasks, err := s.taskRepo.Find(reqCtx, bson.M{"_id": bson.M{"$in": objIDs}}, opts)
+			if err != nil {
+				return err
+			}
+			nameSet := make(map[string]struct{})
+			for _, t := range tasks {
+				if t.Name != "" {
+					nameSet[t.Name] = struct{}{}
 				}
-				if len(nameSet) > 0 {
-					var names []string
-					for n := range nameSet {
-						names = append(names, n)
-					}
-					// 广播到所有节点进行后续清理（兼容原 refresh_config 行为）
-					_ = s.nodeService.RefreshConfig(ctx, models.Message{Name: "all", Type: "delete_task", Content: strings.Join(ids, ",")})
+			}
+			if len(nameSet) > 0 {
+				var names []string
+				for n := range nameSet {
+					names = append(names, n)
+				}
+				// 广播到所有节点进行后续清理（兼容原 refresh_config 行为）
+				_ = s.nodeService.RefreshConfig(ctx, models.Message{Name: "all", Type: "delete_task", Content: strings.Join(ids, ",")})
 
-					// 按 taskName 删除各资产集合数据
-					// 注意：部分集合中 taskName 为数组字段，$in 也能匹配
-					collections := []string{"asset", "DirScanResult", "SensitiveResult", "SubdomainTakerResult", "UrlScan", "crawler", "subdomain", "PageMonitoring", "app", "RootDomain", "mp", "IPAsset"}
-					filter := bson.M{"taskName": bson.M{"$in": names}}
-					db := mongodb.DB
-
-					// vulnerabilityDetail 无 taskName 字段，只能按 vulnerability 的 hash 级联删。
-					// 必须先取 hash 再删主表，否则留下永久孤儿明细（2026-11-19 实测）。
-					hashCursor, herr := db.Collection("vulnerability").Find(ctx.Request.Context(), filter, options.Find().SetProjection(bson.M{"hash": 1}))
-					if herr == nil {
-						var hashes []interface{}
-						for hashCursor.Next(ctx.Request.Context()) {
-							var doc struct {
-								Hash string `bson:"hash"`
-							}
-							if err := hashCursor.Decode(&doc); err == nil && doc.Hash != "" {
-								hashes = append(hashes, doc.Hash)
-							}
-						}
-						_ = hashCursor.Close(ctx.Request.Context())
-						if len(hashes) > 0 {
-							_, _ = db.Collection("vulnerabilityDetail").DeleteMany(ctx.Request.Context(), bson.M{"hash": bson.M{"$in": hashes}})
-						}
-					}
-					_, _ = db.Collection("vulnerability").DeleteMany(ctx.Request.Context(), filter)
-
-					for _, coll := range collections {
-						_, _ = db.Collection(coll).DeleteMany(ctx.Request.Context(), filter)
-					}
+				if err := deleteAssetsByTaskNames(reqCtx, mongodb.DB, names); err != nil {
+					return err
 				}
 			}
 		}
@@ -595,6 +619,95 @@ func (s *service) DeleteTasks(ctx *gin.Context, ids []string, delA bool) error {
 	return nil
 }
 
+func deleteAssetsByTaskNames(ctx context.Context, db *mongo.Database, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if db == nil {
+		return fmt.Errorf("mongodb is not initialized")
+	}
+
+	// 按 taskName 删除各资产集合数据
+	// 注意：部分集合中 taskName 为数组字段，$in 也能匹配
+	collections := []string{"asset", "DirScanResult", "SensitiveResult", "SubdomainTakerResult", "UrlScan", "crawler", "subdomain", "PageMonitoring", "app", "RootDomain", "mp", "IPAsset"}
+	filter := bson.M{"taskName": bson.M{"$in": names}}
+
+	// vulnerabilityDetail 无 taskName 字段，只能按 vulnerability 的 hash 级联删。
+	// 必须先取 hash 再删主表，否则留下永久孤儿明细（2026-11-19 实测）。
+	hashCursor, herr := db.Collection("vulnerability").Find(ctx, filter, options.Find().SetProjection(bson.M{"hash": 1}))
+	if herr != nil {
+		return fmt.Errorf("find vulnerability hashes: %w", herr)
+	}
+	var hashes []interface{}
+	for hashCursor.Next(ctx) {
+		var doc struct {
+			Hash string `bson:"hash"`
+		}
+		if derr := hashCursor.Decode(&doc); derr != nil {
+			_ = hashCursor.Close(ctx)
+			return fmt.Errorf("decode vulnerability hash: %w", derr)
+		}
+		if doc.Hash != "" {
+			hashes = append(hashes, doc.Hash)
+		}
+	}
+	if cerr := hashCursor.Err(); cerr != nil {
+		_ = hashCursor.Close(ctx)
+		return fmt.Errorf("iterate vulnerability hashes: %w", cerr)
+	}
+	if cerr := hashCursor.Close(ctx); cerr != nil {
+		return fmt.Errorf("close vulnerability hash cursor: %w", cerr)
+	}
+	if len(hashes) > 0 {
+		if _, derr := db.Collection("vulnerabilityDetail").DeleteMany(ctx, bson.M{"hash": bson.M{"$in": hashes}}); derr != nil {
+			return fmt.Errorf("delete vulnerabilityDetail: %w", derr)
+		}
+	}
+	if _, derr := db.Collection("vulnerability").DeleteMany(ctx, filter); derr != nil {
+		return fmt.Errorf("delete vulnerability: %w", derr)
+	}
+
+	for _, coll := range collections {
+		if _, derr := db.Collection(coll).DeleteMany(ctx, filter); derr != nil {
+			return fmt.Errorf("delete %s: %w", coll, derr)
+		}
+	}
+	return nil
+}
+
+func buildRetestUpdate(now string) bson.M {
+	return bson.M{
+		"$set": bson.M{
+			"progress":  0,
+			"creatTime": now,
+			"startedAt": now,
+			"endTime":   "",
+			"status":    constants.TaskStatusRunning,
+		},
+		"$unset": bson.M{
+			"stoppedByUser":   "",
+			"failReason":      "",
+			"failCode":        "",
+			"failParams":      "",
+			"reconcileNote":   "",
+			"autoResumeCount": "",
+			"stats":           "",
+			"statsFrozenAt":   "",
+		},
+	}
+}
+
+func buildStopTaskFilter(oid primitive.ObjectID) bson.M {
+	return bson.M{
+		"_id": oid,
+		"status": bson.M{"$in": []int{
+			constants.TaskStatusPending,
+			constants.TaskStatusRunning,
+			constants.TaskStatusPaused,
+		}},
+	}
+}
+
 // RetestTask 重新测试任务
 func (s *service) RetestTask(ctx context.Context, id string) error {
 	// 获取任务
@@ -616,12 +729,7 @@ func (s *service) RetestTask(ctx context.Context, id string) error {
 	}
 
 	// 更新任务状态
-	update := bson.M{"$set": bson.M{
-		"progress":  0,
-		"creatTime": helper.GetNowTimeString(),
-		"endTime":   "",
-		"status":    1,
-	}}
+	update := buildRetestUpdate(helper.GetNowTimeString())
 	if err := s.taskRepo.UpdateOne(ctx, bson.M{"_id": objectID}, update); err != nil {
 		return err
 	}
@@ -650,9 +758,12 @@ func (s *service) StopTasks(ctx *gin.Context, ids []string) error {
 			// 随后 SweepStaleTasks 看到「运行中但没进展」就自动重投，
 			// 于是用户点了停止，任务过一会儿又自己排队（2026-11-27 实测）。
 			// 所有自动状态机都必须让这个标记优先。
-			_ = s.taskRepo.UpdateOne(ctx, bson.M{"_id": oid}, bson.M{"$set": bson.M{
-				"status": 2, "stoppedByUser": true,
-			}})
+			if err := s.taskRepo.UpdateOne(ctx, buildStopTaskFilter(oid), bson.M{"$set": bson.M{
+				"status":        constants.TaskStatusPaused,
+				"stoppedByUser": true,
+			}}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

@@ -86,7 +86,7 @@ func StatusOf(ctx context.Context, sampleLimit int) (*Status, error) {
 	}
 
 	normalized, dirty := rootdomain.Normalize(rawRoots)
-	scannedSet, _ := rootdomain.Normalize(targets)
+	scannedSet := rootdomain.NormalizeTargets(targets)
 	never := make([]string, 0, len(normalized))
 	for r := range normalized {
 		if _, ok := scannedSet[r]; !ok {
