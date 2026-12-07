@@ -12,13 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Autumn-27/ScopeSentry/internal/constants"
+	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
+	rootdomainrepo "github.com/Autumn-27/ScopeSentry/internal/repositories/assets/root_domain"
 	pocrepo "github.com/Autumn-27/ScopeSentry/internal/repositories/poc"
 	"github.com/Autumn-27/ScopeSentry/internal/repositories/resultset"
 	"github.com/Autumn-27/ScopeSentry/internal/repositories/task/task"
 	"github.com/Autumn-27/ScopeSentry/internal/services/assets/asset"
-	"github.com/Autumn-27/ScopeSentry/internal/services/assets/root_domain"
 	"github.com/Autumn-27/ScopeSentry/internal/services/assets/subdomain"
 	"github.com/Autumn-27/ScopeSentry/internal/services/assets/url"
 	"github.com/Autumn-27/ScopeSentry/internal/services/dictionary"
@@ -26,11 +27,13 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/services/project"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/scanprofile"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/taskpolicy"
+	"github.com/Autumn-27/ScopeSentry/internal/services/task/taskstats"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/diskguard"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/helper"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/memguard"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo/options"
 	"os"
 	"regexp"
 	"strconv"
@@ -49,11 +52,77 @@ type Service interface {
 	ParameterParser(ctx context.Context, parameters models.Parameters) (models.Parameters, error)
 }
 
+type rootDomainTargetService interface {
+	GetTaskTarget(ctx context.Context, query models.SearchRequest) (string, error)
+	GetTaskTargetByIDs(ctx context.Context, ids []string) (string, error)
+}
+
+// rootDomainTargetAdapter 直接读 RootDomain 仓库而不引入 services/assets/root_domain，
+// 避免把 internal/bootstrap（init 阶段强连 Mongo）带入 task/common 的离线单测图。
+type rootDomainTargetAdapter struct{}
+
+func (rootDomainTargetAdapter) GetTaskTarget(ctx context.Context, query models.SearchRequest) (string, error) {
+	if mongodb.DB == nil {
+		return "", errors.New("mongodb is not initialized")
+	}
+	query.Index = "RootDomain"
+	searchQuery, err := helper.GetSearchQuery(query)
+	if err != nil {
+		return "", err
+	}
+	opts := options.Find().SetProjection(bson.M{"domain": 1})
+	if query.PageSize != 0 {
+		opts = opts.SetLimit(int64(query.PageSize))
+	}
+	rootDomains, err := rootdomainrepo.NewRepository().FindWithPagination(ctx, bson.M(searchQuery), opts)
+	if err != nil {
+		return "", err
+	}
+	var builder strings.Builder
+	for i, rd := range rootDomains {
+		builder.WriteString(rd.Domain)
+		if i != len(rootDomains)-1 {
+			builder.WriteString("\n")
+		}
+	}
+	return builder.String(), nil
+}
+
+func (rootDomainTargetAdapter) GetTaskTargetByIDs(ctx context.Context, ids []string) (string, error) {
+	if len(ids) == 0 {
+		return "", nil
+	}
+	if mongodb.DB == nil {
+		return "", errors.New("mongodb is not initialized")
+	}
+	objectIDs := make([]primitive.ObjectID, 0, len(ids))
+	for _, id := range ids {
+		oid, err := primitive.ObjectIDFromHex(id)
+		if err != nil {
+			return "", err
+		}
+		objectIDs = append(objectIDs, oid)
+	}
+	opts := options.Find().SetProjection(bson.M{"domain": 1})
+	rootDomains, err := rootdomainrepo.NewRepository().FindWithPagination(ctx, bson.M{"_id": bson.M{"$in": objectIDs}}, opts)
+	if err != nil {
+		return "", err
+	}
+	var builder strings.Builder
+	for i, rd := range rootDomains {
+		builder.WriteString(rd.Domain)
+		if i != len(rootDomains)-1 {
+			builder.WriteString("\n")
+		}
+	}
+	return builder.String(), nil
+}
+
 type service struct {
 	taskRepo          task.Repository
 	projectService    project.Service
 	assetService      asset.Service
-	rootDomainService root_domain.Service
+	rootDomainService rootDomainTargetService
 	subdomainService  subdomain.Service
 	urlService        url.Service
 	nodeService       node.Service
@@ -71,7 +140,7 @@ func NewService() Service {
 		taskRepo:          task.NewRepository(),
 		projectService:    project.NewService(),
 		assetService:      asset.NewService(),
-		rootDomainService: root_domain.NewService(),
+		rootDomainService: rootDomainTargetAdapter{},
 		subdomainService:  subdomain.NewService(),
 		urlService:        url.NewService(),
 		nodeService:       node.NewService(),
@@ -222,33 +291,51 @@ func (s *service) CreateTaskScanResume(ctx context.Context, task models.Task, id
 // 如果只 return 错误，库里会留下一条 status=0 的僵尸任务，永远等不到执行
 // （2026-12-04 实测：前缀上限拒绝入队后积了 30+ 条 status=0，最老的挂了 5 小时）。
 func (s *service) rejectTask(ctx context.Context, task models.Task, reason string) {
-	if task.ID.IsZero() {
+	if task.ID.IsZero() || s.taskRepo == nil {
 		return
 	}
-	_ = s.taskRepo.UpdateOne(ctx, bson.M{"_id": task.ID}, bson.M{"$set": bson.M{
+	set := bson.M{
 		"status":     constants.TaskStatusFailed,
+		"endTime":    helper.GetNowTimeString(),
 		"failReason": reason,
 		"failCode":   "queueRejected",
-	}})
+	}
+	if mongodb.DB != nil {
+		set = taskstats.Merge(set, taskstats.Freeze(ctx, task.Name))
+	}
+	if err := s.taskRepo.UpdateOne(ctx, bson.M{"_id": task.ID}, bson.M{"$set": set}); err != nil {
+		logger.Warn(fmt.Sprintf("rejectTask update %s failed: %v", task.ID.Hex(), err))
+		return
+	}
+	taskstats.NotifyTerminal(task.Name, set)
 }
 func (s *service) createScan(ctx context.Context, task models.Task, id string, stopToStart bool, resume bool) (int64, error) {
 	logger.Info(fmt.Sprintf("CreateTaskScan task:%v %v resume=%v", id, task.Name, resume))
+	task.ID, _ = primitive.ObjectIDFromHex(id)
 	if err := diskguard.Check("/"); err != nil {
 		logger.Warn(fmt.Sprintf("CreateTaskScan rejected task %s: %v", id, err))
+		if !resume {
+			s.rejectTask(ctx, task, err.Error())
+		}
 		return 0, err
 	}
 	// 内存闸：2026-11-19 事故中两个 nuclei 并发把主机打到 swap 抖动 4.5 小时；
 	// 磁盘闸之外的第二道防线，主机可用内存不足时不再叠加扫描负载。
 	if err := memguard.Check(); err != nil {
 		logger.Warn(fmt.Sprintf("CreateTaskScan rejected task %s: %v", id, err))
+		if !resume {
+			s.rejectTask(ctx, task, err.Error())
+		}
 		return 0, err
 	}
-	task.ID, _ = primitive.ObjectIDFromHex(id)
 	task.IsStart = stopToStart
 	if task.AllNode {
 		// 选择自动加入后 获取所有节点
 		allNode, err := s.nodeService.GetNodeData(ctx, false)
 		if err != nil {
+			if !resume {
+				s.rejectTask(ctx, task, err.Error())
+			}
 			return 0, err
 		}
 		var nameMap = make(map[string]struct{})
@@ -270,7 +357,11 @@ func (s *service) createScan(ctx context.Context, task models.Task, id string, s
 	// 任务留在库里 status=0，界面上看着「建好了」，实际上从来没进过任何队列。
 	// 这类「假成功」比报错难查得多，所以在这里直接返回错误，让创建接口把原因说出来。
 	if len(task.Node) == 0 {
-		return 0, fmt.Errorf("没有可用节点，任务未派发：allNode=%v node=%v（请检查节点是否在线）", task.AllNode, task.Node)
+		err := fmt.Errorf("没有可用节点，任务未派发：allNode=%v node=%v（请检查节点是否在线）", task.AllNode, task.Node)
+		if !resume {
+			s.rejectTask(ctx, task, err.Error())
+		}
+		return 0, err
 	}
 
 	// 如果是暂停之后再开始的，则不需要删除缓存和填入目标
@@ -278,20 +369,32 @@ func (s *service) createScan(ctx context.Context, task models.Task, id string, s
 		// 删除缓存
 		err := s.taskRepo.ClearTaskCache(ctx, id)
 		if err != nil {
+			if !resume {
+				s.rejectTask(ctx, task, err.Error())
+			}
 			return 0, err
 		}
 		// 生成原始target
 		targets, err := helper.GetTargetList(task.Target, task.Ignore)
 		if err != nil {
+			if !resume {
+				s.rejectTask(ctx, task, err.Error())
+			}
 			return 0, err
 		}
 		err = s.taskRepo.PushTaskInfoList(ctx, id, targets)
 		if err != nil {
+			if !resume {
+				s.rejectTask(ctx, task, err.Error())
+			}
 			return 0, err
 		}
 	}
 	template, err := s.GetScanTemplate(ctx, &task)
 	if err != nil {
+		if !resume {
+			s.rejectTask(ctx, task, err.Error())
+		}
 		return 0, err
 	}
 	// 背压：节点一次只跑一个任务，队列堆太深只会让后面的任务一直「排队中」。
@@ -334,14 +437,18 @@ func (s *service) createScan(ctx context.Context, task models.Task, id string, s
 		}
 	}
 
+	pushed := 0
+	var lastPushErr error
 	for _, n := range task.Node {
 		// 「继续跑」不是新增负载：它本来就该在这台节点上，跳过配额检查直接插队首。
 		if resume {
 			template.Target = ""
 			if lerr := s.taskRepo.LPushNodeTask(ctx, n, template); lerr != nil {
 				logger.Error(fmt.Sprintf("CreateTaskScan resume task:%v error:%v", n, lerr))
+				lastPushErr = lerr
 				continue
 			}
+			pushed++
 			continue
 		}
 		// 同前缀占用检查（见上）：队列里已有 maxPerPrefix 个同前缀任务就拒绝
@@ -373,15 +480,29 @@ func (s *service) createScan(ctx context.Context, task models.Task, id string, s
 		if strings.HasPrefix(task.Name, "giant-") {
 			if lerr := s.taskRepo.LPushNodeTask(ctx, n, template); lerr != nil {
 				logger.Error(fmt.Sprintf("CreateTaskScan task:%v giant push error:%v", n, lerr))
+				lastPushErr = lerr
 				continue
 			}
+			pushed++
 			continue
 		}
 		err := s.taskRepo.RPushNodeTask(ctx, n, template)
 		if err != nil {
 			logger.Error(fmt.Sprintf("CreateTaskScan task:%v error:%v", n, err))
+			lastPushErr = err
 			continue
 		}
+		pushed++
+	}
+	if pushed == 0 {
+		if lastPushErr == nil {
+			lastPushErr = errors.New("所有节点入队失败")
+		}
+		err := fmt.Errorf("所有节点入队失败: %w", lastPushErr)
+		if !resume {
+			s.rejectTask(ctx, task, err.Error())
+		}
+		return 0, err
 	}
 	logger.Info(fmt.Sprintf("CreateTaskScan task:%v success", task.ID.Hex()))
 	return 0, nil

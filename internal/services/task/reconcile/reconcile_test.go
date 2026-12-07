@@ -5,6 +5,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Autumn-27/ScopeSentry/internal/failreason"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 // 终态收敛的纯判断：没有进度信号不动；刚写完进度不动；超过宽限期才收尾。
@@ -97,5 +101,127 @@ func TestPromoteOnlyFromPending(t *testing.T) {
 	}
 	if !strings.Contains(s, "promoted=") {
 		t.Fatalf("提升到多少条必须记日志，否则「节点说在跑、库里是待开始」只能靠人去比 Redis")
+	}
+}
+
+func TestDecideOrphanPendingAction(t *testing.T) {
+	cases := []struct {
+		name     string
+		age      time.Duration
+		attempts int
+		live     bool
+		hook     bool
+		want     StaleAction
+	}{
+		{"<30m 跳过（即使重投次数已满）", 29 * time.Minute, maxResumeAttempts, true, true, StaleSkip},
+		{"30m~2h 有存活节点和 hook → 重投", 30 * time.Minute, 0, true, true, StaleResume},
+		{"30m~2h 缺存活节点 → 跳过", 45 * time.Minute, 0, false, true, StaleSkip},
+		{"30m~2h 缺 hook → 跳过", 45 * time.Minute, 0, true, false, StaleSkip},
+		{"30m~2h 重投次数已满 → 收尾", 45 * time.Minute, maxResumeAttempts, true, true, StaleFinalize},
+		{">=2h 直接收尾（即使未重投且有存活节点）", 2 * time.Hour, 0, true, true, StaleFinalize},
+		{">=2h 直接收尾（即使无存活节点）", 3 * time.Hour, 0, false, false, StaleFinalize},
+	}
+	for _, c := range cases {
+		if got := DecideOrphanPendingAction(c.age, c.attempts, c.live, c.hook); got != c.want {
+			t.Fatalf("%s: age=%s attempts=%d live=%v hook=%v got=%v want=%v",
+				c.name, c.age, c.attempts, c.live, c.hook, got, c.want)
+		}
+	}
+}
+
+func TestSelectOrphanPendingActionCap(t *testing.T) {
+	// 前 maxOrphanResumePerTick 条 30m~2h 任务允许重投
+	for i := 0; i < maxOrphanResumePerTick; i++ {
+		if got := selectOrphanPendingAction(45*time.Minute, 0, true, true, i, maxOrphanResumePerTick); got != StaleResume {
+			t.Fatalf("resumed=%d: got=%v want=StaleResume", i, got)
+		}
+	}
+	// 达到单轮上限后，30m~2h 任务必须降级为 StaleSkip，不能继续往 NodeTask 灌流量
+	if got := selectOrphanPendingAction(45*time.Minute, 0, true, true, maxOrphanResumePerTick, maxOrphanResumePerTick); got != StaleSkip {
+		t.Fatalf("at cap: got=%v want=StaleSkip", got)
+	}
+	// >=2h 的老化任务不受重投上限影响，直接收尾
+	if got := selectOrphanPendingAction(2*time.Hour, 0, true, true, maxOrphanResumePerTick, maxOrphanResumePerTick); got != StaleFinalize {
+		t.Fatalf(">=2h at cap: got=%v want=StaleFinalize", got)
+	}
+}
+
+func TestTaskCreatedAt(t *testing.T) {
+	ts := time.Date(2026, 12, 7, 10, 0, 0, 0, time.Local)
+	oid := primitive.NewObjectIDFromTimestamp(ts.Add(-1 * time.Hour))
+
+	parsed := taskCreatedAt("2026-12-07 10:00:00", oid)
+	if !parsed.Equal(ts) {
+		t.Fatalf("parsed=%v want=%v", parsed, ts)
+	}
+	fallback := taskCreatedAt("invalid-time", oid)
+	if !fallback.Equal(oid.Timestamp()) {
+		t.Fatalf("fallback=%v want=%v", fallback, oid.Timestamp())
+	}
+}
+
+func TestResolveStartedAt(t *testing.T) {
+	now := time.Date(2026, 12, 8, 1, 0, 0, 0, time.Local)
+	if got := resolveStartedAt("2026-12-08 00:30:00", now); got != "2026-12-08 00:30:00" {
+		t.Fatalf("local layout got=%q", got)
+	}
+	rfc := time.Date(2026, 12, 8, 0, 45, 0, 0, time.Local).Format(time.RFC3339)
+	if got := resolveStartedAt(rfc, now); got != "2026-12-08 00:45:00" {
+		t.Fatalf("rfc3339 layout got=%q", got)
+	}
+	if got := resolveStartedAt("", now); got != "2026-12-08 01:00:00" {
+		t.Fatalf("empty fallback got=%q", got)
+	}
+	if got := resolveStartedAt("not-a-timestamp", now); got != "2026-12-08 01:00:00" {
+		t.Fatalf("invalid fallback got=%q", got)
+	}
+}
+
+func TestBuildOrphanPendingFinalSetAndFailCodeParity(t *testing.T) {
+	created := time.Date(2026, 12, 7, 22, 0, 0, 0, time.Local)
+	now := time.Date(2026, 12, 8, 0, 30, 0, 0, time.Local)
+	set := buildOrphanPendingFinalSet(created, now, 2)
+
+	if set["status"] != 4 {
+		t.Fatalf("status=%v want 4", set["status"])
+	}
+	if set["endTime"] != "2026-12-08 00:30:00" {
+		t.Fatalf("endTime=%v", set["endTime"])
+	}
+	if set["failCode"] != "staleNoProgress" {
+		t.Fatalf("failCode=%v want staleNoProgress", set["failCode"])
+	}
+	params, _ := set["failParams"].(bson.M)
+	if params["after"] != (2*time.Hour).String() || params["last"] != "2026-12-07 22:00:00" || params["autoResume"] != "2" {
+		t.Fatalf("unexpected failParams: %v", params)
+	}
+	reason, _ := set["failReason"].(string)
+	parsedCode, parsedParams := failreason.Parse(reason)
+	if parsedCode != "staleNoProgress" {
+		t.Fatalf("failreason.Parse(%q) code=%q want staleNoProgress", reason, parsedCode)
+	}
+	if parsedParams["last"] != params["last"] || parsedParams["autoResume"] != params["autoResume"] {
+		t.Fatalf("parsedParams=%v mismatch with %v", parsedParams, params)
+	}
+}
+
+func TestBuildReconciledStaleFailFieldsAndFailCodeParity(t *testing.T) {
+	last := time.Date(2026, 12, 7, 23, 15, 0, 0, time.Local)
+	fields := buildReconciledStaleFailFields(65, last)
+
+	if fields["failCode"] != "reconciledStale" {
+		t.Fatalf("failCode=%v want reconciledStale", fields["failCode"])
+	}
+	params, _ := fields["failParams"].(bson.M)
+	if params["last"] != "2026-12-07 23:15:00" || params["progress"] != "65" {
+		t.Fatalf("unexpected failParams: %v", params)
+	}
+	reason, _ := fields["failReason"].(string)
+	parsedCode, parsedParams := failreason.Parse(reason)
+	if parsedCode != "reconciledStale" {
+		t.Fatalf("failreason.Parse(%q) code=%q want reconciledStale", reason, parsedCode)
+	}
+	if parsedParams["last"] != params["last"] || parsedParams["progress"] != params["progress"] {
+		t.Fatalf("parsedParams=%v mismatch with %v", parsedParams, params)
 	}
 }

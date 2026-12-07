@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -168,6 +169,7 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 		if perr != nil {
 			logger.Error("taskreconcile: promote failed: " + perr.Error())
 		} else if pres.ModifiedCount > 0 {
+			backfillPromotedStartedAt(ctx, col, pending, time.Now())
 			// 提升是「状态与实际不一致」的修复动作，静默会让人以为从没发生过
 			// （2026-12-02：节点声明在跑、库里却是待开始的任务，只能靠这条日志发现）。
 			//
@@ -259,6 +261,12 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 	if ferr != nil {
 		logger.Error("taskreconcile: finalize stale: " + ferr.Error())
 	}
+	orphanResumed, orphanFinalized, oerr := reconcileOrphanPending(ctx, keepSet, anyLive)
+	if oerr != nil {
+		logger.Error("taskreconcile: reconcile orphan pending: " + oerr.Error())
+	}
+	resumed += orphanResumed
+	finalized += orphanFinalized
 
 	if demotedQueued+demotedOrphan+resumed+finalized > 0 {
 		logger.Info(fmt.Sprintf("taskreconcile: queued->pending=%d orphan->pending=%d stale->resumed=%d stale->failed=%d (queued=%d current=%d live=%v)",
@@ -324,6 +332,15 @@ var ResumeHook func(ctx context.Context, id string) error
 // 两个入口（僵尸巡检 / 对账收尾）对「重投几次才判死」必须是同一把尺子。
 const maxResumeAttempts = 3
 
+const (
+	// orphanPendingResumeAfter 零进度待开始孤儿超过 30 分钟才允许尝试重投。
+	orphanPendingResumeAfter = 30 * time.Minute
+	// orphanPendingFinalizeAfter 零进度待开始孤儿超过 2 小时直接按失败收尾。
+	orphanPendingFinalizeAfter = 2 * time.Hour
+	// maxOrphanResumePerTick 每轮对账最多重投 10 条零进度孤儿，避免历史积压瞬间打爆 NodeTask 队列。
+	maxOrphanResumePerTick = 10
+)
+
 // StaleAction 僵死任务的下一步。
 type StaleAction int
 
@@ -355,6 +372,113 @@ func DecideStaleAction(progress, autoResumeCount int, liveNodes, hookReady bool)
 		return StaleSkip
 	}
 	return StaleResume
+}
+
+// DecideOrphanPendingAction 决定「status=0、progress=0、不在队列也不在运行中」的孤儿任务去向。
+//
+// 判据顺序：
+//  1. 创建不足 30 分钟 → StaleSkip（可能刚入队或在调度窗口内）；
+//  2. 创建满 2 小时或已重投满 maxResumeAttempts 次 → StaleFinalize（直接失败收尾，不再重投）；
+//  3. 30 分钟 ~ 2 小时、未满重投上限且有存活节点与重投入口 → StaleResume；否则 StaleSkip。
+func DecideOrphanPendingAction(age time.Duration, autoResumeCount int, liveNodes, hookReady bool) StaleAction {
+	if age < orphanPendingResumeAfter {
+		return StaleSkip
+	}
+	if age >= orphanPendingFinalizeAfter || autoResumeCount >= maxResumeAttempts {
+		return StaleFinalize
+	}
+	if !hookReady || !liveNodes {
+		return StaleSkip
+	}
+	return StaleResume
+}
+
+func selectOrphanPendingAction(age time.Duration, autoResumeCount int, liveNodes, hookReady bool, resumedSoFar, resumeCap int) StaleAction {
+	action := DecideOrphanPendingAction(age, autoResumeCount, liveNodes, hookReady)
+	if action == StaleResume && resumedSoFar >= resumeCap {
+		return StaleSkip
+	}
+	return action
+}
+
+// resolveStartedAt 解析 TaskInfo:start:<id> 的时间戳为 progressTimeLayout；为空或解析失败时回退到 now。
+func resolveStartedAt(raw string, now time.Time) string {
+	s := strings.TrimSpace(raw)
+	if s != "" {
+		if t, err := time.ParseInLocation(progressTimeLayout, s, time.Local); err == nil {
+			return t.Format(progressTimeLayout)
+		}
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			return t.In(time.Local).Format(progressTimeLayout)
+		}
+	}
+	return now.Format(progressTimeLayout)
+}
+
+// backfillPromotedStartedAt 为刚从 status=0 提升到 status=1 且 startedAt 为空的任务回填 startedAt。
+func backfillPromotedStartedAt(ctx context.Context, col *mongo.Collection, ids []primitive.ObjectID, now time.Time) {
+	if len(ids) == 0 {
+		return
+	}
+	emptyFilter := bson.M{
+		"_id": bson.M{"$in": ids},
+		"$or": []bson.M{
+			{"startedAt": bson.M{"$exists": false}},
+			{"startedAt": ""},
+		},
+	}
+	missing := matchingIDs(ctx, col, emptyFilter)
+	for _, id := range missing {
+		raw := ""
+		if redisc.Client != nil {
+			if v, err := redisc.Client.Get(ctx, "TaskInfo:start:"+id.Hex()).Result(); err == nil {
+				raw = v
+			}
+		}
+		startedAt := resolveStartedAt(raw, now)
+		_, _ = col.UpdateOne(ctx, bson.M{
+			"_id": id,
+			"$or": []bson.M{
+				{"startedAt": bson.M{"$exists": false}},
+				{"startedAt": ""},
+			},
+		}, bson.M{"$set": bson.M{"startedAt": startedAt}})
+	}
+}
+
+func taskCreatedAt(creatTime string, id primitive.ObjectID) time.Time {
+	if ts := strings.TrimSpace(creatTime); ts != "" {
+		if t, err := time.ParseInLocation(progressTimeLayout, ts, time.Local); err == nil {
+			return t
+		}
+	}
+	return id.Timestamp()
+}
+
+func buildOrphanPendingFinalSet(createdAt, now time.Time, autoResumeCount int) bson.M {
+	last := createdAt.Format(progressTimeLayout)
+	return bson.M{
+		"status":     4,
+		"endTime":    now.Format(progressTimeLayout),
+		"failReason": fmt.Sprintf("超过 %s 无进展，且不在任何节点队列里（最后活动 %s）；已自动重投 %d 次仍未跑起来", orphanPendingFinalizeAfter, last, autoResumeCount),
+		"failCode":   "staleNoProgress",
+		"failParams": bson.M{
+			"after":      orphanPendingFinalizeAfter.String(),
+			"last":       last,
+			"autoResume": strconv.Itoa(autoResumeCount),
+		},
+	}
+}
+
+func buildReconciledStaleFailFields(progress int, lastEnd time.Time) bson.M {
+	return bson.M{
+		"failReason": StaleFinalizeReason(progress, lastEnd),
+		"failCode":   "reconciledStale",
+		"failParams": bson.M{
+			"last":     lastEnd.Format(progressTimeLayout),
+			"progress": strconv.Itoa(progress),
+		},
+	}
 }
 
 // nodeStaleAfter 节点心跳停更多久算离线。与 watchdog.StaleAfter 取同一个数：
@@ -526,7 +650,9 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 			unset["failCode"] = ""
 			unset["failParams"] = ""
 		} else {
-			finalSet["failReason"] = StaleFinalizeReason(row.Progress, lastEnd)
+			for k, v := range buildReconciledStaleFailFields(row.Progress, lastEnd) {
+				finalSet[k] = v
+			}
 		}
 		finalSet = taskstats.Merge(finalSet, taskstats.Freeze(ctx, row.Name))
 		update := bson.M{"$set": finalSet}
@@ -543,6 +669,76 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 			// 真的改到了才通知（条件更新没命中时发通知等于报假警）
 			taskstats.NotifyTerminal(row.Name, finalSet)
 			finalized++
+		}
+	}
+	return resumed, finalized, cur.Err()
+}
+
+// reconcileOrphanPending 处理「status=0、progress=0、非用户停止、既不在队列也不在运行中」的孤儿任务：
+// 30m~2h 内在单轮上限（maxOrphanResumePerTick）内尝试重投；超过 2h 或重投次数用尽直接按失败收尾。
+func reconcileOrphanPending(ctx context.Context, keep map[primitive.ObjectID]struct{}, liveNodes bool) (int, int, error) {
+	col := mongodb.DB.Collection("task")
+	cur, err := col.Find(ctx, bson.M{
+		"status":        0,
+		"progress":      0,
+		"stoppedByUser": bson.M{"$ne": true},
+	}, options.Find().SetProjection(bson.M{
+		"_id": 1, "name": 1, "creatTime": 1, "autoResumeCount": 1,
+	}))
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = cur.Close(ctx) }()
+
+	now := time.Now()
+	resumed, finalized := 0, 0
+	for cur.Next(ctx) {
+		var row struct {
+			ID              primitive.ObjectID `bson:"_id"`
+			Name            string             `bson:"name"`
+			CreatTime       string             `bson:"creatTime"`
+			AutoResumeCount int                `bson:"autoResumeCount"`
+		}
+		if derr := cur.Decode(&row); derr != nil {
+			continue
+		}
+		if _, busy := keep[row.ID]; busy {
+			continue
+		}
+		if progressFresh(ctx, row.ID) {
+			continue
+		}
+		createdAt := taskCreatedAt(row.CreatTime, row.ID)
+		age := now.Sub(createdAt)
+		switch selectOrphanPendingAction(age, row.AutoResumeCount, liveNodes, ResumeHook != nil, resumed, maxOrphanResumePerTick) {
+		case StaleSkip:
+			continue
+		case StaleResume:
+			if rerr := ResumeHook(ctx, row.ID.Hex()); rerr != nil {
+				logger.Warn(fmt.Sprintf("taskreconcile: resume orphan pending deferred: %s (%v)", row.Name, rerr))
+				continue
+			}
+			logger.Info(fmt.Sprintf("taskreconcile: orphan pending resumed: %s (%s) age=%s attempts=%d",
+				row.Name, row.ID.Hex(), age.Round(time.Second), row.AutoResumeCount+1))
+			resumed++
+			continue
+		case StaleFinalize:
+			finalSet := buildOrphanPendingFinalSet(createdAt, now, row.AutoResumeCount)
+			finalSet = taskstats.Merge(finalSet, taskstats.Freeze(ctx, row.Name))
+			res, uerr := col.UpdateOne(ctx, bson.M{
+				"_id":           row.ID,
+				"status":        0,
+				"progress":      0,
+				"stoppedByUser": bson.M{"$ne": true},
+			}, bson.M{"$set": finalSet})
+			if uerr != nil {
+				logger.Error("taskreconcile: finalize orphan pending failed: " + uerr.Error())
+				continue
+			}
+			if res.ModifiedCount > 0 {
+				taskstats.NotifyTerminal(row.Name, finalSet)
+				finalized++
+			}
 		}
 	}
 	return resumed, finalized, cur.Err()
