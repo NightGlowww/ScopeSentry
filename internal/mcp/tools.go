@@ -15,6 +15,7 @@ import (
 	systemhandler "github.com/Autumn-27/ScopeSentry/internal/api/handlers/system"
 	"github.com/Autumn-27/ScopeSentry/internal/config"
 	"github.com/Autumn-27/ScopeSentry/internal/constants"
+	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
 	auditrepo "github.com/Autumn-27/ScopeSentry/internal/repositories/audit"
@@ -210,50 +211,63 @@ func truncateRunes(s string, limit int) string {
 	return string(r[:limit])
 }
 
-var d = &deps{
-	projectService:       project.NewService(),
-	taskService:          task.NewService(),
-	schedulerService:     scheduler.NewService(),
-	taskCommonService:    taskCommon.NewService(),
-	templateService:      template.NewService(),
-	assetService:         asset.NewService(),
-	rootDomainService:    root_domain.NewService(),
-	subdomainService:     subdomain.NewService(),
-	appService:           app.NewService(),
-	mpService:            mp.NewService(),
-	urlService:           url.NewService(),
-	sensitiveService:     sensitive.NewService(),
-	dirscanService:       dirscan.NewService(),
-	crawlerService:       crawler.NewService(),
-	vulnService:          vulnerability.NewService(),
-	ipService:            ip.NewService(),
-	pageMonService:       page_monitoring.NewService(),
-	commonService:        assetCommon.NewService(),
-	nodeService:          node.NewService(),
-	pluginService:        plugin.NewService(),
-	pocService:           poc.NewService(),
-	fingerprintService:   fingerprint.NewService(),
-	dictService:          dictionary.NewManageService(),
-	portDictService:      dictionary.NewPortService(),
-	dashboardService:     dashboard.NewService(),
-	policyService:        policy.NewService(),
-	sensitiveRuleService: sensitive_rule.NewService(),
-	exportService:        export.NewService(),
-	backupService:        backup.NewService(),
-	assetGroupService:    assetgroup.NewService(),
-	statisticsService:    statisticssvc.NewService(),
-	// icp 服务是进程内单例（与 HTTP handler 共用），构造只建仓库句柄，不碰库
-	icpService:        icp.DefaultService(),
-	nucleiService:     nucleiresultsvc.NewService(),
-	wihService:        wihsvc.NewService(),
-	statFingerService: statfingersvc.NewService(),
-	githubResultRepo:  githubrepo.NewResultRepository(),
-	githubTaskRepo:    githubrepo.NewTaskRepository(),
-	githubService:     githubsvc.DefaultService(),
-	auditRepo:         auditrepo.NewRepository(),
+var d = &deps{}
+
+func init() {
+	if mongodb.DB != nil {
+		d = defaultDeps()
+	}
+}
+
+func defaultDeps() *deps {
+	return &deps{
+		projectService:       project.NewService(),
+		taskService:          task.NewService(),
+		schedulerService:     scheduler.NewService(),
+		taskCommonService:    taskCommon.NewService(),
+		templateService:      template.NewService(),
+		assetService:         asset.NewService(),
+		rootDomainService:    root_domain.NewService(),
+		subdomainService:     subdomain.NewService(),
+		appService:           app.NewService(),
+		mpService:            mp.NewService(),
+		urlService:           url.NewService(),
+		sensitiveService:     sensitive.NewService(),
+		dirscanService:       dirscan.NewService(),
+		crawlerService:       crawler.NewService(),
+		vulnService:          vulnerability.NewService(),
+		ipService:            ip.NewService(),
+		pageMonService:       page_monitoring.NewService(),
+		commonService:        assetCommon.NewService(),
+		nodeService:          node.NewService(),
+		pluginService:        plugin.NewService(),
+		pocService:           poc.NewService(),
+		fingerprintService:   fingerprint.NewService(),
+		dictService:          dictionary.NewManageService(),
+		portDictService:      dictionary.NewPortService(),
+		dashboardService:     dashboard.NewService(),
+		policyService:        policy.NewService(),
+		sensitiveRuleService: sensitive_rule.NewService(),
+		exportService:        export.NewService(),
+		backupService:        backup.NewService(),
+		assetGroupService:    assetgroup.NewService(),
+		statisticsService:    statisticssvc.NewService(),
+		// icp 服务是进程内单例（与 HTTP handler 共用），构造只建仓库句柄，不碰库
+		icpService:        icp.DefaultService(),
+		nucleiService:     nucleiresultsvc.NewService(),
+		wihService:        wihsvc.NewService(),
+		statFingerService: statfingersvc.NewService(),
+		githubResultRepo:  githubrepo.NewResultRepository(),
+		githubTaskRepo:    githubrepo.NewTaskRepository(),
+		githubService:     githubsvc.DefaultService(),
+		auditRepo:         auditrepo.NewRepository(),
+	}
 }
 
 func registerTools(server *mcp.Server, allowedTools map[string]bool) {
+	if (d == nil || d.projectService == nil) && mongodb.DB != nil {
+		d = defaultDeps()
+	}
 	names := make([]string, 0, 32)
 
 	addTool(server, allowedTools, &names, &mcp.Tool{

@@ -110,7 +110,7 @@ func NewScheduler() *Scheduler {
 	return &Scheduler{
 		scheduler:      gocron.NewScheduler(loc),
 		db:             mongodb.DB,
-		jobsCollection: mongodb.DB.Collection("scheduled"),
+		jobsCollection: mongodb.CollectionOrNil("scheduled"),
 		logger:         logger.Logger,
 		jobs:           make(map[string]*gocron.Job),
 		handlers:       make(map[string]JobHandler),

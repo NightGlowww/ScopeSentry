@@ -184,7 +184,7 @@ type repository struct {
 func NewRepository() Repository {
 	r := &repository{
 		redisClient: redis.Client,
-		collection:  mongodb.DB.Collection("plugins"),
+		collection:  mongodb.CollectionOrNil("plugins"),
 	}
 	// mongodb.DB 在降级启动/单测里可能为 nil，取集合会 panic
 	if mongodb.DB != nil {

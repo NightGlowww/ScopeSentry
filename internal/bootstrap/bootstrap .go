@@ -7,6 +7,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	"go.mongodb.org/mongo-driver/bson"
 	"log"
+	"testing"
 	"time"
 )
 
@@ -76,6 +77,9 @@ func init() {
 	// 例如：初始化缓存、加载插件、启动定时任务等
 	err := ExecuteStartupEvents()
 	if err != nil {
+		if testing.Testing() && mongodb.DB == nil {
+			return
+		}
 		log.Fatalf("Error during startup events: %v", err)
 		return
 	}

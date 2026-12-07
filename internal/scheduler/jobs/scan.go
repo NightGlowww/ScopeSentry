@@ -37,12 +37,14 @@ var CommonService common.Service
 
 func init() {
 	ScanSvc = &scanService{
-		collection:               mongodb.DB.Collection("ScheduledTasks"),
-		pageMonitoringCollection: mongodb.DB.Collection("PageMonitoring"),
+		collection:               mongodb.CollectionOrNil("ScheduledTasks"),
+		pageMonitoringCollection: mongodb.CollectionOrNil("PageMonitoring"),
 	}
-	taskCommonService = taskCommon.NewService()
-	NodeService = node.NewService()
-	CommonService = common.NewService()
+	if mongodb.DB != nil {
+		taskCommonService = taskCommon.NewService()
+		NodeService = node.NewService()
+		CommonService = common.NewService()
+	}
 }
 
 func Scan(params string, nextTime string) error {

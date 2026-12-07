@@ -8,6 +8,8 @@
 package options
 
 import (
+	"sync"
+
 	"github.com/Autumn-27/ScopeSentry/internal/config"
 	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
 	sasRedis "github.com/Autumn-27/ScopeSentry/internal/database/redis"
@@ -37,9 +39,17 @@ type PluginOption struct {
 	PluginHash         string
 }
 
-var PluginOptionInit PluginOption
+var (
+	PluginOptionInit PluginOption
+	pluginInitMu     sync.Mutex
+)
 
-func init() {
+func ensurePluginOptionInit() {
+	pluginInitMu.Lock()
+	defer pluginInitMu.Unlock()
+	if PluginOptionInit.DB != nil || mongodb.DB == nil {
+		return
+	}
 	PluginOptionInit = PluginOption{
 		DB:                 mongodb.DB,
 		RedisClinet:        sasRedis.Client,
@@ -53,7 +63,12 @@ func init() {
 	}
 }
 
+func init() {
+	ensurePluginOptionInit()
+}
+
 func NewOption(hash string) PluginOption {
+	ensurePluginOptionInit()
 	return PluginOption{
 		DB:                 PluginOptionInit.DB,
 		RedisClinet:        PluginOptionInit.RedisClinet,

@@ -25,7 +25,9 @@ import (
 
 func init() {
 	GlobalPluginManager = NewPluginManager()
-	InstallPlugin()
+	if mongodb.DB != nil {
+		InstallPlugin()
+	}
 }
 
 func LoadPlugin(code string, plgHash string) (interfaces.Plugin, error) {
