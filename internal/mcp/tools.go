@@ -1701,7 +1701,7 @@ func buildTemplateFromModules(ctx context.Context, input createScanTemplateInput
 type createScanTaskInput struct {
 	Name           string              `json:"name" jsonschema:"任务名称，必填，不可重复"`
 	Target         string              `json:"target,omitempty" jsonschema:"扫描目标，targetSource 为 general 时必填，多行或逗号分隔"`
-	Node           []string            `json:"node" jsonschema:"执行扫描的节点名称列表，必填"`
+	Node           []string            `json:"node,omitempty" jsonschema:"执行扫描的节点名称列表；allNode 为 true 时可省略"`
 	Template       string              `json:"template,omitempty" jsonschema:"扫描模板 ObjectID，必填才能执行扫描"`
 	AllNode        bool                `json:"allNode,omitempty" jsonschema:"是否自动加入全部在线节点"`
 	Ignore         string              `json:"ignore,omitempty" jsonschema:"忽略目标列表，格式同 target"`
@@ -1726,11 +1726,18 @@ type createScanTaskInput struct {
 }
 
 func createScanTask(ctx context.Context, _ *mcp.CallToolRequest, input createScanTaskInput) (*mcp.CallToolResult, any, error) {
-	if input.Name == "" || len(input.Node) == 0 {
-		return errorResult("name 和 node 不能为空", nil)
+	name := strings.TrimSpace(input.Name)
+	nodes := make([]string, 0, len(input.Node))
+	for _, n := range input.Node {
+		if trimmed := strings.TrimSpace(n); trimmed != "" {
+			nodes = append(nodes, trimmed)
+		}
+	}
+	if name == "" || (len(nodes) == 0 && !input.AllNode) {
+		return errorResult("name 不能为空，且 node 不能为空（除非 allNode=true）", nil)
 	}
 	c := ginContext(ctx)
-	exists, err := d.taskService.CheckTaskNameExists(c, input.Name)
+	exists, err := d.taskService.CheckTaskNameExists(c, name)
 	if err != nil {
 		return errorResult("检查任务名失败", err)
 	}
@@ -1743,24 +1750,31 @@ func createScanTask(ctx context.Context, _ *mcp.CallToolRequest, input createSca
 		targetSource = "general"
 	}
 
-	// 结果集当目标：把 items 拼成 target。两者同时给会说不清以谁为准，直接拒绝。
+	// 结果集当目标：
+	// - 一次性任务：把 items 拼成 target，并同时保留 ResultSetID 落库；
+	// - 计划任务：只校验结果集存在并写入 ResultSetID，不要把 target 冻结成创建瞬间的 items，
+	//   否则 common.Insert 里 `if task.Target == ""` 会跳过每轮对 ResultSetID 的动态重读。
+	// 两者同时给会说不清以谁为准，直接拒绝。
 	target := input.Target
-	if id := strings.TrimSpace(input.ResultSetID); id != "" {
+	resultSetID := strings.TrimSpace(input.ResultSetID)
+	if resultSetID != "" {
 		if strings.TrimSpace(target) != "" {
 			return errorResult("resultSetId 与 target 不能同时给：想用结果集就别再传 target", nil)
 		}
-		rs, rsErr := resultSetRepo().GetByID(ctx, id)
+		rs, rsErr := resultSetRepo().GetByID(ctx, resultSetID)
 		if rsErr != nil {
 			return errorResult("结果集不存在或 ID 非法", rsErr)
 		}
-		target = strings.Join(rs.Items, "\n")
+		if !input.ScheduledTasks {
+			target = strings.Join(rs.Items, "\n")
+		}
 		targetSource = "general"
 	}
 
 	taskModel := &models.Task{
-		Name:           input.Name,
+		Name:           name,
 		Target:         target,
-		Node:           input.Node,
+		Node:           nodes,
 		Template:       input.Template,
 		AllNode:        input.AllNode,
 		Ignore:         input.Ignore,
@@ -1771,6 +1785,7 @@ func createScanTask(ctx context.Context, _ *mcp.CallToolRequest, input createSca
 		TargetNumber:   input.TargetNumber,
 		TargetIds:      input.TargetIds,
 		BindProject:    input.BindProject,
+		ResultSetID:    resultSetID,
 		ScheduledTasks: input.ScheduledTasks,
 		Hour:           input.Hour,
 		Minute:         input.Minute,
@@ -2977,29 +2992,49 @@ func deleteProjects(ctx context.Context, _ *mcp.CallToolRequest, input deletePro
 	if d.projectService == nil {
 		return errorResult("项目服务未初始化", nil)
 	}
+	seen := make(map[string]struct{}, len(input.IDs))
 	ids := make([]string, 0, len(input.IDs))
-	for _, id := range input.IDs {
-		if strings.TrimSpace(id) != "" {
-			ids = append(ids, id)
+	for _, raw := range input.IDs {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
 		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
 	}
 	if len(ids) == 0 {
 		return errorResult("ids 不能为空", nil)
 	}
+	// 用 FindByID 逐个确认项目存在（不走 GetProjectContent：老项目可能没有 ProjectTargetData 记录，
+	// 读 target 报 ErrNoDocuments 会把存在的项目误判成不存在）。
 	// 一条都不存在时不能回 ok：删掉 0 个却报成功，是最容易被 Agent 当真的假成功（同 delete_scan_policies）。
-	found := 0
+	hits := make([]string, 0, len(ids))
+	missing := make([]string, 0)
 	for _, id := range ids {
-		if prj, _ := d.projectService.GetProjectContent(ginContext(ctx), id); prj != nil {
-			found++
+		prj, err := d.projectService.FindByID(ctx, id)
+		if err != nil {
+			return errorResult("查询项目失败", err)
 		}
+		if prj == nil {
+			missing = append(missing, id)
+			continue
+		}
+		hits = append(hits, id)
 	}
-	if found == 0 {
+	if len(hits) == 0 {
 		return errorResult("项目不存在: "+strings.Join(ids, ","), nil)
 	}
-	if err := d.projectService.DeleteProjects(ginContext(ctx), ids, input.DeleteAssets); err != nil {
+	if err := d.projectService.DeleteProjects(ginContext(ctx), hits, input.DeleteAssets); err != nil {
 		return errorResult("删除项目失败", err)
 	}
-	return jsonToolResult(ginH{"ok": true, "deleted": len(ids), "deleteAssets": input.DeleteAssets})
+	out := ginH{"ok": true, "deleted": len(hits), "deleteAssets": input.DeleteAssets}
+	if len(missing) > 0 {
+		out["missing"] = missing
+	}
+	return jsonToolResult(out)
 }
 
 type deleteScanTemplatesInput struct {

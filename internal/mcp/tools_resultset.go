@@ -17,7 +17,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func resultSetRepo() resultset.Repository { return resultset.NewRepository() }
+var newResultSetRepo = func() resultset.Repository { return resultset.NewRepository() }
+
+func resultSetRepo() resultset.Repository { return newResultSetRepo() }
 
 // normalizeResultSetItems 去空、去重、保留顺序。重复目标会让任务里出现重复扫描。
 func normalizeResultSetItems(raw []string) []string {

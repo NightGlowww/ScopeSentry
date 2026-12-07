@@ -8,10 +8,12 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/Autumn-27/ScopeSentry/internal/models"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 const updateProjectToolDesc = `修改项目（对应 POST /api/project/update）。只传要改的字段，其余保持不变。
@@ -62,7 +64,11 @@ func updateProject(ctx context.Context, _ *mcp.CallToolRequest, input updateProj
 	// 等于把项目的目标清单清空（2026-11-30 实测：改一次 tag，target 就没了）。
 	curTarget, terr := d.projectService.GetTarget(c, id)
 	if terr != nil {
-		return errorResult("读取项目目标失败", terr)
+		if !errors.Is(terr, mongo.ErrNoDocuments) {
+			return errorResult("读取项目目标失败", terr)
+		}
+		// 老项目可能还没有 ProjectTargetData 记录，按空目标处理（与 SyncTargets 口径一致）
+		curTarget = ""
 	}
 	// 以库里的现有值为底，只覆盖调用方明确给出的字段：
 	// REST 的 update 是整条替换，直接把它当成「局部更新」用会静默清空别的字段。
@@ -79,6 +85,9 @@ func updateProject(ctx context.Context, _ *mcp.CallToolRequest, input updateProj
 		Duplicates:     cur.Duplicates,
 		Ignore:         cur.Ignore,
 		Template:       cur.Template,
+		Tp:             cur.Tp,
+		RootDomains:    cur.RootDomains,
+		AssetCount:     cur.AssetCount,
 	}
 	if input.Name != nil {
 		req.Name = strings.TrimSpace(*input.Name)

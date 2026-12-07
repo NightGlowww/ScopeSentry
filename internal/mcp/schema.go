@@ -141,7 +141,7 @@ PortScan, PortFingerprint, AssetMapping, AssetHandle, URLScan, WebCrawler,
 URLSecurity, DirScan, VulnerabilityScan, PassiveScan`
 
 // createScanTaskToolDesc 扫描任务创建说明（与 Web 端 /api/task/add 及 common.Insert 逻辑一致）
-const createScanTaskToolDesc = `创建扫描任务。必填 name、node；template 为扫描模板 ObjectID（list_scan_templates 获取）。
+const createScanTaskToolDesc = `创建扫描任务。必填 name、node（allNode=true 时可不填 node）；template 为扫描模板 ObjectID（list_scan_templates 获取）。
 
 【目标来源 targetSource】决定任务目标如何解析（对应 internal/services/task/common/common.go）:
 - general: 直接使用 target 字段（多行/逗号分隔域名、IP、URL）
