@@ -427,6 +427,9 @@ func (r *repository) SCard(ctx context.Context, key string) (int64, error) {
 
 // Get 获取Redis键的值
 func (r *repository) Get(ctx context.Context, key string) (string, error) {
+	if r.redisClient == nil {
+		return "", nil
+	}
 	result, err := r.redisClient.Get(ctx, key).Result()
 	if err != nil {
 		if err == redisdriver.Nil {
@@ -656,11 +659,51 @@ func (r *repository) CountQueuedByPrefix(ctx context.Context, node, prefix strin
 	return n, nil
 }
 
+// parseDurationTime 解析任务开始/结束时间（兼容标准本地格式与 ISO-8601）。
+func parseDurationTime(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, false
+	}
+	const layout = "2006-01-02 15:04:05"
+	if t, err := time.ParseInLocation(layout, raw, time.Local); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t, true
+	}
+	if t, err := time.ParseInLocation("2006-01-02T15:04:05", raw, time.Local); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
+// resolveDurationMinutes 计算任务真实执行耗时（分钟）：
+// 优先 startedAt，缺失时用 Redis TaskInfo:start:<id>，最后才退回 creatTime（含排队）。
+func resolveDurationMinutes(startedAt, redisStart, creatTime, endTime string) (float64, bool) {
+	end, ok := parseDurationTime(endTime)
+	if !ok {
+		return 0, false
+	}
+	var start time.Time
+	var startOK bool
+	if strings.TrimSpace(startedAt) != "" {
+		start, startOK = parseDurationTime(startedAt)
+	} else if s, ok := parseDurationTime(redisStart); ok {
+		start, startOK = s, true
+	} else {
+		start, startOK = parseDurationTime(creatTime)
+	}
+	if !startOK || !end.After(start) {
+		return 0, false
+	}
+	return end.Sub(start).Minutes(), true
+}
+
 // RecentTaskDurationSamples 最近 limit 个已完成任务的耗时，按重/轻/未知分堆。
 //
-// 耗时口径与 RecentTaskDurationsMinutes 完全一致（startedAt 缺失时退回 creatTime），
-// 只是多带一个 heavyModules 标记 —— 排队 ETA 要按这条分堆取中位，否则
-// 「6 条纯资产测绘任务」会被 nuclei 任务的中位数乘出「2.1 天」。
+// 耗时口径优先 startedAt，缺失时读节点写入的 TaskInfo:start:<id>，最后退回 creatTime，
+// 按 heavyModules 分堆取中位，避免轻任务被重任务拉偏。
 func (r *repository) RecentTaskDurationSamples(ctx context.Context, limit int64) (heavy, light, unknown []float64) {
 	if limit <= 0 || limit > 50 {
 		limit = 10
@@ -669,32 +712,36 @@ func (r *repository) RecentTaskDurationSamples(ctx context.Context, limit int64)
 		bson.M{"status": 3, "endTime": bson.M{"$ne": ""}},
 		options.Find().SetSort(bson.D{{Key: "endTime", Value: -1}}).
 			SetLimit(limit).
-			SetProjection(bson.M{"startedAt": 1, "creatTime": 1, "endTime": 1, "heavyModules": 1}))
+			SetProjection(bson.M{"_id": 1, "startedAt": 1, "creatTime": 1, "endTime": 1, "heavyModules": 1}))
 	if err != nil {
 		return nil, nil, nil
 	}
 	defer cur.Close(ctx)
-	const layout = "2006-01-02 15:04:05"
+	client := r.redisClient
+	if client == nil {
+		client = redis.Client
+	}
 	for cur.Next(ctx) {
 		var row struct {
-			StartedAt    string `bson:"startedAt"`
-			CreatTime    string `bson:"creatTime"`
-			EndTime      string `bson:"endTime"`
-			HeavyModules *bool  `bson:"heavyModules"`
+			ID           primitive.ObjectID `bson:"_id"`
+			StartedAt    string             `bson:"startedAt"`
+			CreatTime    string             `bson:"creatTime"`
+			EndTime      string             `bson:"endTime"`
+			HeavyModules *bool              `bson:"heavyModules"`
 		}
 		if cur.Decode(&row) != nil {
 			continue
 		}
-		startRaw := row.StartedAt
-		if startRaw == "" {
-			startRaw = row.CreatTime
+		redisStart := ""
+		if strings.TrimSpace(row.StartedAt) == "" && client != nil && !row.ID.IsZero() {
+			if v, gerr := client.Get(ctx, "TaskInfo:start:"+row.ID.Hex()).Result(); gerr == nil {
+				redisStart = v
+			}
 		}
-		start, err1 := time.ParseInLocation(layout, startRaw, time.Local)
-		end, err2 := time.ParseInLocation(layout, row.EndTime, time.Local)
-		if err1 != nil || err2 != nil || !end.After(start) {
+		m, ok := resolveDurationMinutes(row.StartedAt, redisStart, row.CreatTime, row.EndTime)
+		if !ok {
 			continue
 		}
-		m := end.Sub(start).Minutes()
 		switch {
 		case row.HeavyModules == nil:
 			unknown = append(unknown, m)

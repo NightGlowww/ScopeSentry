@@ -1202,23 +1202,26 @@ func (s *service) ProcessTaskProgress(ctx context.Context, task models.Task) err
 			// 每轮都被翻成运行中——实测 29 条任务在待开始/运行中之间反复跳。
 			// 现在：状态保持不变，只有「全部目标完成」才改成已完成；
 			// 待开始→运行中的唯一入口是节点声明 currentTask（见 reconcile 包）。
-			status := task.Status
-			update := bson.M{"$set": bson.M{"progress": progress, "status": status}}
-			if completedTargets >= expectedTargets {
-				status = constants.TaskStatusFinished
-				if lastEnd == "" {
-					lastEnd = helper.GetNowTimeString()
+			redisStart := ""
+			if task.StartedAt == "" && (progress > 0 || completedTargets >= expectedTargets) {
+				if v, gerr := s.taskRepo.Get(ctx, "TaskInfo:start:"+taskID); gerr == nil {
+					redisStart = v
 				}
-				update = bson.M{"$set": bson.M{
-					"progress": 100,
-					"status":   status,
-					"endTime":  lastEnd,
-				}}
-				s.snapshotTaskProgress(ctx, taskID)
-				go func() { _ = s.pluginService.RunTaskEnd(task) }()
 			}
-			if err := s.taskRepo.UpdateOne(ctx, bson.M{"_id": task.ID}, update); err != nil {
+			set, isTerminal := buildProgressSummaryUpdate(task, progress, completedTargets, expectedTargets, lastEnd, redisStart, helper.GetNowTimeString())
+			if isTerminal {
+				set = taskstats.Merge(set, taskstats.Freeze(ctx, task.Name))
+			}
+			if err := s.taskRepo.UpdateOne(ctx, bson.M{"_id": task.ID}, bson.M{"$set": set}); err != nil {
 				return fmt.Errorf("failed to update task progress from redis hashes: %w", err)
+			}
+			if isTerminal {
+				taskstats.NotifyTerminal(task.Name, set)
+				s.snapshotTaskProgress(ctx, taskID)
+				if req, ok := tasksync.AutoBindRequest(task); ok {
+					go s.autoSyncToProject(req)
+				}
+				go func() { _ = s.pluginService.RunTaskEnd(task) }()
 			}
 		} else {
 			// 完全没有进度数据：保持 0，交给 SweepStaleTasks 处理僵尸任务
@@ -1230,6 +1233,48 @@ func (s *service) ProcessTaskProgress(ctx context.Context, task models.Task) err
 	}
 
 	return nil
+}
+
+// buildProgressSummaryUpdate 构造 ProgressSummary 分支的更新文档：
+// progress > 0（含一次性完成）且 startedAt 为空时，优先用 Redis TaskInfo:start:<id> 回填，缺失退回 now；
+// 全部目标完成时收口为 Finished 并补齐 endTime。
+func buildProgressSummaryUpdate(task models.Task, progress, completedTargets, expectedTargets int, lastEnd, redisStart, now string) (bson.M, bool) {
+	isTerminal := completedTargets >= expectedTargets
+	set := bson.M{
+		"progress": progress,
+		"status":   task.Status,
+	}
+	if task.StartedAt == "" && (progress > 0 || isTerminal) {
+		startAt := strings.TrimSpace(redisStart)
+		if startAt == "" {
+			startAt = now
+		}
+		set["startedAt"] = startAt
+	}
+	if isTerminal {
+		endTime := strings.TrimSpace(lastEnd)
+		if endTime == "" {
+			endTime = now
+		}
+		set["progress"] = 100
+		set["status"] = constants.TaskStatusFinished
+		set["endTime"] = endTime
+	}
+	return set, isTerminal
+}
+
+// buildAutoResumeUpdate 构造僵尸任务自动重投成功后的更新：
+// 原因记入 reconcileNote 并清空 failReason，避免把恢复说明当成失败原因。
+func buildAutoResumeUpdate(reason string) bson.M {
+	return bson.M{
+		"$set": bson.M{
+			"status":        constants.TaskStatusPending,
+			"reconcileNote": reason,
+			"failReason":    "",
+		},
+		"$inc":   bson.M{"autoResumeCount": 1},
+		"$unset": bson.M{"endTime": ""},
+	}
 }
 
 // GetAllTaskNames 获取所有任务名称，按 id 倒序
@@ -1349,11 +1394,7 @@ func (s *service) SweepStaleTasks(ctx context.Context, staleAfter time.Duration)
 				// 重投后是「排队待跑」，不等于「运行中」——节点真正开始时会用进度把它翻成 running。
 				// 以前这里写 Running，结果每次巡检都把几十条排队任务刷成运行中，
 				// 界面出现「33 个运行中、实际 1 个在跑」（2026-11-25 实测）。
-				if uerr := s.taskRepo.UpdateOne(ctx, bson.M{"_id": task.ID}, bson.M{
-					"$set":   bson.M{"status": constants.TaskStatusPending, "failReason": reason},
-					"$inc":   bson.M{"autoResumeCount": 1},
-					"$unset": bson.M{"endTime": ""},
-				}); uerr != nil {
+				if uerr := s.taskRepo.UpdateOne(ctx, bson.M{"_id": task.ID}, buildAutoResumeUpdate(reason)); uerr != nil {
 					logger.Error(fmt.Sprintf("mark auto-resume %s failed: %v", id, uerr))
 					continue
 				}

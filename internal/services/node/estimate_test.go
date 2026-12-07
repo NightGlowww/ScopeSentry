@@ -43,3 +43,42 @@ func TestEstTaskMinutesNoUsableSample(t *testing.T) {
 		t.Fatalf("全是异常长样本时应返回 0，实际 %v", got)
 	}
 }
+
+func TestEffectiveConcurrentSlots(t *testing.T) {
+	// NodeRuntimes 数量优先于 heartbeat Running 字符串
+	if got := effectiveConcurrentSlots(4, "2"); got != 4 {
+		t.Fatalf("runtimeCount=4, running='2' => %d, want 4", got)
+	}
+	// NodeRuntimes 为空时退回解析 nodeData.Running
+	if got := effectiveConcurrentSlots(0, "3"); got != 3 {
+		t.Fatalf("runtimeCount=0, running='3' => %d, want 3", got)
+	}
+	// 空值、0、负数或非法字符串保底返回 1
+	for _, s := range []string{"", "0", "-2", "bad"} {
+		if got := effectiveConcurrentSlots(0, s); got != 1 {
+			t.Fatalf("runtimeCount=0, running=%q => %d, want 1", s, got)
+		}
+	}
+}
+
+func TestScaleQueueEtaMinutes(t *testing.T) {
+	// 0 分钟保持 0（「未知」）
+	if got := scaleQueueEtaMinutes(0, 4); got != 0 {
+		t.Fatalf("scale(0, 4) = %d, want 0", got)
+	}
+	// 单槽位不缩放
+	if got := scaleQueueEtaMinutes(45, 1); got != 45 {
+		t.Fatalf("scale(45, 1) = %d, want 45", got)
+	}
+	// 多槽位四舍五入缩放：120 / 4 = 30，100 / 3 = 33
+	if got := scaleQueueEtaMinutes(120, 4); got != 30 {
+		t.Fatalf("scale(120, 4) = %d, want 30", got)
+	}
+	if got := scaleQueueEtaMinutes(100, 3); got != 33 {
+		t.Fatalf("scale(100, 3) = %d, want 33", got)
+	}
+	// 正数 ETA 缩放后至少保留 1 分钟，不能变 0
+	if got := scaleQueueEtaMinutes(1, 5); got != 1 {
+		t.Fatalf("scale(1, 5) = %d, want 1", got)
+	}
+}

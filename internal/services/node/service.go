@@ -165,6 +165,8 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 		if online && nodeData.State != "1" {
 			continue
 		}
+		// 先拉一次运行态列表：既用于折算并发槽位下的队列 ETA，也用于填充下方 CurrentTasks。
+		rts := s.nodeRepo.NodeRuntimes(ctx, nodeData.Name)
 		// 队列长度：让界面能看出这个节点积压了多少任务
 		if q, qerr := s.nodeRepo.NodeQueueLen(ctx, nodeData.Name); qerr == nil {
 			nodeData.QueueLen = q
@@ -204,7 +206,8 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 					unknownN = 0
 				}
 				est := eta.EstimateQueue(heavyN, lightN, unknownN, samples.heavy, samples.light, samples.unknown, 1, 1440)
-				nodeData.QueueEtaMinutes = est.Minutes
+				slots := effectiveConcurrentSlots(len(rts), nodeData.Running)
+				nodeData.QueueEtaMinutes = scaleQueueEtaMinutes(est.Minutes, slots)
 				// 口径一起下发：轻任务池当时只有两条 1 分钟的冒烟夹具，中位 1 分钟被当成实测值
 				// 展示，看着像「轻任务只要一分钟」（2026-11-29 线上）。样本条数 + 低可信标记
 				// 一起给，界面才能说「样本不足」而不是把轶事当分布。
@@ -226,7 +229,6 @@ func (s *service) GetNodeData(ctx context.Context, online bool) ([]models.NodeDa
 		// 并发节点上「在跑什么」是列表：单值字段只报第一个（兼容），currentTasks 报全量。
 		// 卡死判定取最「不活跃」的那个：只要有一个任务没进度，就该报警，
 		// 而不是被另一个正常推进的任务掩过去（这正是 11-29 队列卡住的那次）。
-		rts := s.nodeRepo.NodeRuntimes(ctx, nodeData.Name)
 		if len(rts) > 0 {
 			rt := rts[0]
 			nodeData.CurrentTaskID = rt.TaskID
