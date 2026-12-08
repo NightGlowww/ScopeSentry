@@ -43,6 +43,11 @@ import { applyPolicyApi, getPolicyListApi } from '@/api/policy'
 import type { ScanPolicyApplyResult, ScanPolicyConfig } from '@/api/policy/types'
 import { POLICY_MAX_PAGE_SIZE, applyPolicyToTaskForm, policyFieldLabelKey } from '@/utils/policy'
 import type { PolicyConflict } from '@/utils/policy'
+import {
+  buildInitialProjectState,
+  flattenProjectOptions,
+  type ProjectTreeNode
+} from '@/utils/projectTask'
 const { t } = useI18n()
 // 策略为空时引导去策略页；用 router 而不是改 hash，避免 keep-alive 下弹窗残留
 const router = useRouter()
@@ -60,6 +65,9 @@ const props = defineProps<{
   // 从「结果集」页直接建任务时预置来源与选中的结果集（2026-11-30）
   presetTargetSource?: string
   presetResultSetId?: string
+  // 项目优先扫描：从项目页/项目详情页直接发起扫描时预置归属项目
+  initialProjectId?: string
+  initialProjectName?: string
 }>()
 
 interface RuleForm {
@@ -345,7 +353,7 @@ const taskData = reactive({
   hour: 1,
   minute: 30,
   week: 1,
-  bindProject: null,
+  bindProject: '' as string,
   // 扫描档位：'' = 按模板；'recon' = 只做资产测绘（后端跳过 nuclei 与目录扫描）
   scanProfile: '',
   // 用结果集当目标：与 target 互斥，服务端会把 items 拼成 target（2026-11-30）
@@ -395,6 +403,7 @@ const loadTaskData = async (id) => {
   taskData.minute = res.data.minute
   taskData.week = res.data.week
   taskData.cycleType = res.data.cycleType
+  taskData.bindProject = res.data.bindProject || ''
 }
 
 const loadScheduleData = async (id) => {
@@ -414,6 +423,7 @@ const loadScheduleData = async (id) => {
   taskData.minute = res.data.minute
   taskData.week = res.data.week
   taskData.cycleType = res.data.cycleType
+  taskData.bindProject = res.data.bindProject || ''
   // 计划任务文档里同样存了 policyId（ScheduledTasks 存的就是 models.Task），一并回显
   policyId.value = res.data.policyId || ''
   taskData.scanProfile = res.data.scanProfile || ''
@@ -426,8 +436,8 @@ const policyId = ref('')
 // 等于「看得见、点得动、不生效」）。提交时把 taskData.scanProfile 传给 addTaskApi 即可。
 
 watch(
-  () => props.taskid, // 监听 props.taskid 的变化
-  async (newId) => {
+  () => [props.taskid, props.initialProjectId, props.initialProjectName] as const,
+  async ([newId, initProjId, initProjName]) => {
     if (newId) {
       // 如果传入了 ID，则加载已有数据
       if (props.schedule) {
@@ -443,13 +453,26 @@ watch(
       } else {
         taskData.scheduledTasks = false
       }
-      taskData.name = ''
       taskData.target = ''
       taskData.ignore = ''
       taskData.node = []
       taskData.allNode = true
       taskData.duplicates = 'None'
       taskData.template = ''
+      if (initProjId) {
+        const init = buildInitialProjectState(initProjId, initProjName)
+        taskData.targetSource = init.targetSource
+        taskData.project = init.project
+        taskData.bindProject = init.bindProject
+        taskData.name = init.name
+      } else {
+        taskData.name = ''
+        if (!props.presetTargetSource) {
+          taskData.targetSource = 'general'
+          taskData.project = []
+          taskData.bindProject = ''
+        }
+      }
     }
   },
   { immediate: true } // 确保组件挂载时立即触发
@@ -532,17 +555,36 @@ if (props.presetResultSetId) {
   // 强制拉一次，否则下拉里只有一个裸 id（label 由列表拼出来）
   loadResultSets(true)
 }
-interface Project {
-  value: string
-  label: string
-  children?: Project[]
-}
-const projectList = reactive<Project[]>([])
+watch(
+  () => [taskData.targetSource, taskData.project] as const,
+  ([src, proj]) => {
+    if (src === 'project') {
+      if (Array.isArray(proj) && proj.length === 1) {
+        taskData.bindProject = proj[0]
+      } else {
+        taskData.bindProject = ''
+      }
+    }
+  },
+  { deep: true }
+)
+
+const projectList = reactive<ProjectTreeNode[]>([])
+const projectOptions = computed(() => flattenProjectOptions(projectList))
 const getProjectList = async () => {
-  const res = await getProjectAllApi()
-  res.data.list.forEach((item: Project) => {
-    projectList.push(item)
-  })
+  try {
+    const res = await getProjectAllApi()
+    projectList.length = 0
+    ;(res?.data?.list || []).forEach((item: ProjectTreeNode) => {
+      projectList.push({
+        label: item.label,
+        value: item.value || `parent-${item.label}`,
+        children: item.children || []
+      })
+    })
+  } catch {
+    // 项目列表获取失败时不阻断表单
+  }
 }
 getProjectList()
 
@@ -734,15 +776,32 @@ loadPolicies()
         :rows="5"
       />
     </ElFormItem>
-    <!-- <ElFormItem :label="t('task.bindProject')" v-if="taskData.targetSource != 'project'">
-      <ElTreeSelect
+    <ElFormItem :label="t('task.bindProject')" v-if="taskData.targetSource != 'project'">
+      <ElSelect
         v-model="taskData.bindProject"
-        :data="projectList"
-        :placeholder="t('project.project')"
+        :placeholder="t('task.bindProjectPlaceholder')"
+        clearable
         filterable
-        show-checkbox
-      />
-    </ElFormItem> -->
+        :value-on-clear="''"
+        style="width: 50%"
+      >
+        <ElOption
+          v-for="item in projectOptions"
+          :key="item.value"
+          :label="item.label"
+          :value="item.value"
+        >
+          <span>{{ item.label }}</span>
+          <span
+            v-if="item.tag"
+            style="float: right; color: var(--el-text-color-secondary); font-size: 12px"
+          >
+            {{ item.tag }}
+          </span>
+        </ElOption>
+      </ElSelect>
+      <div class="rs-tip">{{ t('task.bindProjectHint') }}</div>
+    </ElFormItem>
     <ElRow>
       <ElCol :span="12">
         <ElFormItem :label="t('task.nodeSelect')" prop="node">

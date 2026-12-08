@@ -1461,7 +1461,19 @@ export default {
     syncToProject: '同步到项目',
     syncToExisting: '已有项目',
     createNewProject: '创建项目',
-    selectProject: '选择项目'
+    selectProject: '选择项目',
+    bindProjectPlaceholder: '留空则按根域名自动匹配已有项目',
+    bindProjectHint: '选择任务归属的项目；留空时系统会根据目标根域名自动匹配唯一命中的已有项目。',
+    projectAll: '全部项目',
+    unassignedProject: '未归属项目',
+    filterByProjectPlaceholder: '按项目筛选',
+    filterByProject: '项目：{p}',
+    assignToProject: '归属到项目',
+    assignProjectTitle: '批量归属任务到项目',
+    assignProjectTip: '将选中的 {n} 个任务归属到指定项目；选择「解除项目归属」或清空将移除项目归属。',
+    assignProjectPlaceholder: '请选择目标项目（留空为解除归属）',
+    unassignProject: '解除项目归属（置空）',
+    assignProjectSuccess: '已更新 {n} 个任务的项目归属'
   },
   scanTemplate: {
     TargetHandler: '目标处理',
@@ -1732,7 +1744,8 @@ export default {
     CreatTime: '创建时间',
     msgProjectTag: '请输入项目TAG',
     aggregation: '聚合',
-    overview: '概况'
+    overview: '概况',
+    newScan: '新建扫描'
   },
   poc: {
     importDone: '导入完成：共 {total} 个，更新 {update}，无变化 {repeat}，失败 {failed}',
@@ -2573,6 +2586,7 @@ export default {
     nextRun: '下次 {time}',
     editProject: '编辑项目',
     deleteProject: '删除项目',
+    scanProject: '扫描此项目',
     scopeLabel: '扫描范围',
     rootDomainCount: '{n} 个根域名',
     moreCount: '+{n} 个',

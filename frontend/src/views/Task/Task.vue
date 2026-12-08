@@ -37,7 +37,8 @@ import {
   retestTaskApi,
   stopTaskApi,
   starTaskApi,
-  syancProjectApi
+  syancProjectApi,
+  assignTaskProjectApi
 } from '@/api/task'
 import { Dialog } from '@/components/Dialog'
 import { BaseButton } from '@/components/Button'
@@ -50,6 +51,11 @@ import { getNodeDataApi } from '@/api/node'
 import { exportTaskApi } from '@/api/export'
 import { moduleStageLabel } from '@/utils/scanModules'
 import { failReasonText } from '@/utils/failReason'
+import {
+  buildProjectNameMap,
+  flattenProjectOptions,
+  type ProjectTreeNode
+} from '@/utils/projectTask'
 
 import { deleteTaskByFilterApi } from '@/api/task'
 const { push } = useRouter()
@@ -70,6 +76,11 @@ const readPersisted = (key: string): string => {
   return sessionStorage.getItem(key) ?? ''
 }
 const statusFilter = ref<number>(Number(readPersisted(STATUS_KEY) || -1))
+// 按节点筛选：多节点时排查「某个节点跑了什么」只能翻列表
+const NODE_KEY = 'task:node'
+// 按项目筛选：''=全部，'__unassigned__'=未归属项目，其余为项目 ID
+const PROJECT_KEY = 'task:project'
+const projectFilter = ref<string>(readPersisted(PROJECT_KEY) || '')
 // 产出口径（对齐 ARL-Next 1.5.2）：回答「哪些任务真的扫出了东西 / 哪些白跑了一趟」。
 // 只按终态冻结的 stats 快照筛，口径与「产出」列一致。
 const YIELD_KEY = 'task-yield-filter'
@@ -86,12 +97,21 @@ watch(yieldDims, () => {
   if (yieldFilter.value) getList()
 })
 const restoredFilter = ref<boolean>(
-  !!readPersisted(STATUS_KEY) || Number(readPersisted(STATUS_KEY) || -1) >= 0
+  !!readPersisted(STATUS_KEY) ||
+    Number(readPersisted(STATUS_KEY) || -1) >= 0 ||
+    !!readPersisted(PROJECT_KEY) ||
+    !!readPersisted(NODE_KEY)
 )
 // 下拉一改就重新查询：之前只有点「搜索」才生效，用户会以为筛选没反应
 watch(statusFilter, (v) => {
   localStorage.setItem(STATUS_KEY, String(v ?? -1))
   sessionStorage.setItem(STATUS_KEY, String(v ?? -1))
+  currentPage.value = 1
+  getList()
+})
+watch(projectFilter, (v) => {
+  localStorage.setItem(PROJECT_KEY, v || '')
+  sessionStorage.setItem(PROJECT_KEY, v || '')
   currentPage.value = 1
   getList()
 })
@@ -160,11 +180,26 @@ const taskColums = reactive<TableColumn[]>([
     // 「这个任务归档到哪个项目」只能点进详情才知道（2026-11-28 投影修好后补上这一列）
     field: 'bindProject',
     label: t('project.project'),
-    width: 140,
-    showOverflowTooltip: true,
+    width: 160,
+    showOverflowTooltip: false,
     formatter: (_row: any, _col: TableColumn, cellValue: string) => {
-      if (!cellValue) return '-'
-      return projectNameMap.value[cellValue] || cellValue
+      if (!cellValue) return h('span', { class: 'task-project-empty' }, '-')
+      const label = projectNameMap.value[cellValue] || cellValue
+      return h(
+        ElTag,
+        {
+          type: 'primary',
+          effect: 'plain',
+          size: 'small',
+          class: 'task-project-badge',
+          title: label,
+          onClick: (e: MouseEvent) => {
+            e.stopPropagation()
+            push(`/project-management/project-detail?id=${encodeURIComponent(cellValue)}`)
+          }
+        },
+        () => label
+      )
     }
   },
   {
@@ -669,8 +704,6 @@ const progressTaskName = ref('')
 const queuedTotal = ref(0)
 // 节点下拉选项：从节点接口拿，避免任务里的节点名写错
 const nodeOptions = ref<string[]>([])
-// 按节点筛选：多节点时排查「某个节点跑了什么」只能翻列表
-const NODE_KEY = 'task:node'
 const nodeFilter = ref(readPersisted(NODE_KEY) || '')
 watch(nodeFilter, (v) => {
   localStorage.setItem(NODE_KEY, v || '')
@@ -679,10 +712,24 @@ watch(nodeFilter, (v) => {
   getList()
 })
 // 空状态区分「还没有任务」和「当前筛选没结果」——否则筛完看到"还没有扫描任务"+新建按钮很误导
-const hasTaskFilter = computed(() => !!search.value.trim() || statusFilter.value >= 0)
+const hasTaskFilter = computed(
+  () =>
+    !!search.value.trim() ||
+    statusFilter.value >= 0 ||
+    !!projectFilter.value ||
+    !!nodeFilter.value ||
+    !!yieldFilter.value
+)
 const taskFilterSummary = computed(() => {
   const parts: string[] = []
   if (search.value.trim()) parts.push(t('task.filterByName', { q: search.value.trim() }))
+  if (projectFilter.value) {
+    const pLabel =
+      projectFilter.value === '__unassigned__'
+        ? t('task.unassignedProject')
+        : projectNameMap.value[projectFilter.value] || projectFilter.value
+    parts.push(t('task.filterByProject', { p: pLabel }))
+  }
   if (statusFilter.value >= 0) {
     const map: Record<number, string> = {
       1: t('task.statusRunning'),
@@ -699,11 +746,18 @@ const taskFilterSummary = computed(() => {
 const clearTaskFilters = () => {
   search.value = ''
   statusFilter.value = -1
+  projectFilter.value = ''
+  nodeFilter.value = ''
+  yieldFilter.value = ''
   localStorage.removeItem(STATUS_KEY)
+  localStorage.removeItem(PROJECT_KEY)
   localStorage.removeItem(NODE_KEY)
   restoredFilter.value = false
   sessionStorage.removeItem(SEARCH_KEY)
   sessionStorage.removeItem(STATUS_KEY)
+  sessionStorage.removeItem(PROJECT_KEY)
+  sessionStorage.removeItem(NODE_KEY)
+  sessionStorage.removeItem(YIELD_KEY)
   currentPage.value = 1
   getList()
 }
@@ -818,7 +872,7 @@ const { tableRegister, tableState, tableMethods } = useTable({
       pageSize.value,
       statusFilter.value >= 0 ? statusFilter.value : undefined,
       nodeFilter.value || undefined,
-      undefined,
+      projectFilter.value || undefined,
       sortState.value || undefined,
       yieldFilter.value || undefined,
       yieldDims.value.length ? yieldDims.value : undefined
@@ -1036,18 +1090,13 @@ const startTaskSelect = async () => {
     getList()
   }
 }
-interface Project {
-  value: string
-  label: string
-  children?: Project[]
-}
-const projectList = reactive<Project[]>([])
+const projectList = reactive<ProjectTreeNode[]>([])
 const getProjectList = async () => {
   const res = await getProjectAllApi()
   // 这个函数每次打开「同步到项目」弹窗都会调一次，之前只 push 不清理，
   // 重复打开会在下拉里堆出重复项（2026-11-28 顺手修）
   projectList.length = 0
-  res.data.list.forEach((item: Project) => {
+  res.data.list.forEach((item: ProjectTreeNode) => {
     projectList.push({
       label: item.label,
       value: item.value || `parent-${item.label}`, // 避免空字符串
@@ -1057,18 +1106,40 @@ const getProjectList = async () => {
 }
 
 // bindProject 存的是项目 ObjectID；列表要显示名字就得把树拍平成 id→name
-const projectNameMap = computed<Record<string, string>>(() => {
-  const map: Record<string, string> = {}
-  const walk = (nodes: any[]) => {
-    for (const n of nodes || []) {
-      if (!n) continue
-      if (n.value && !String(n.value).startsWith('parent-')) map[String(n.value)] = n.label
-      if (n.children?.length) walk(n.children)
-    }
+const projectNameMap = computed<Record<string, string>>(() => buildProjectNameMap(projectList))
+
+const projectOptions = computed(() => flattenProjectOptions(projectList))
+
+const assignDialogVisible = ref(false)
+const assignProjectId = ref('')
+const assignTaskIds = ref<string[]>([])
+const assignLoading = ref(false)
+const openAssignProjectDialog = async () => {
+  const selectedIds = selectedRows.value.map((row: any) => row.id).filter(Boolean)
+  if (!selectedIds.length) {
+    ElMessage.warning(t('common.disabledNeedTask'))
+    return
   }
-  walk(projectList as any[])
-  return map
-})
+  assignTaskIds.value = selectedIds
+  assignProjectId.value = ''
+  assignDialogVisible.value = true
+  getProjectList().catch(() => {})
+}
+const submitAssignProject = async () => {
+  if (!assignTaskIds.value.length) return
+  assignLoading.value = true
+  try {
+    const res: any = await assignTaskProjectApi(assignTaskIds.value, assignProjectId.value || '')
+    const updated = Number(res?.data?.updated ?? assignTaskIds.value.length)
+    ElMessage.success(t('task.assignProjectSuccess', { n: updated }))
+    assignDialogVisible.value = false
+    await getList()
+  } catch (e: any) {
+    ElMessage.error(e?.message || t('common.operateFailed'))
+  } finally {
+    assignLoading.value = false
+  }
+}
 
 const confirmSyncToProjectSelect = async () => {
   const option = ref<'existing' | 'new'>('existing') // 选项：已有 or 新建
@@ -1288,6 +1359,18 @@ const setMaxHeight = () => {
          四个筛选各占内容宽 260px 就把一行撑满、把「搜索」挤到第二行。这里用普通 flex 容器。 -->
     <div class="task-filters">
       <ElSelect
+        v-model="projectFilter"
+        class="task-filters__item"
+        :placeholder="t('task.filterByProjectPlaceholder')"
+        clearable
+        filterable
+        :value-on-clear="''"
+      >
+        <ElOption :label="t('task.projectAll')" value="" />
+        <ElOption :label="t('task.unassignedProject')" value="__unassigned__" />
+        <ElOption v-for="p in projectOptions" :key="p.value" :label="p.label" :value="p.value" />
+      </ElSelect>
+      <ElSelect
         v-model="nodeFilter"
         class="task-filters__item"
         :placeholder="t('task.filterByNode')"
@@ -1400,6 +1483,18 @@ const setMaxHeight = () => {
               {{ t('task.syncToProject') }}
             </BaseButton>
           </DisableHint>
+          <DisableHint :disabled="noTaskSelected" :reason="t('common.disabledNeedTask')">
+            <BaseButton
+              type="primary"
+              plain
+              :loading="assignLoading"
+              :disabled="noTaskSelected"
+              :title="noTaskSelected ? t('common.disabledNeedTask') : undefined"
+              @click="openAssignProjectDialog"
+            >
+              {{ t('task.assignToProject') }}
+            </BaseButton>
+          </DisableHint>
         </div>
       </ElCol>
     </ElRow>
@@ -1501,6 +1596,36 @@ const setMaxHeight = () => {
       tp="scan"
       :targetIds="[]"
     />
+  </Dialog>
+  <Dialog
+    v-model="assignDialogVisible"
+    :title="t('task.assignProjectTitle')"
+    center
+    style="border-radius: 15px; box-shadow: 5px 5px 10px rgba(0, 0, 0, 0.3)"
+    width="480px"
+  >
+    <div class="xlsx-export-body">
+      <div class="xlsx-export-tip">{{
+        t('task.assignProjectTip', { n: assignTaskIds.length })
+      }}</div>
+      <ElSelect
+        v-model="assignProjectId"
+        :placeholder="t('task.assignProjectPlaceholder')"
+        clearable
+        filterable
+        :value-on-clear="''"
+        style="width: 100%"
+      >
+        <ElOption :label="t('task.unassignProject')" value="" />
+        <ElOption v-for="p in projectOptions" :key="p.value" :label="p.label" :value="p.value" />
+      </ElSelect>
+    </div>
+    <template #footer>
+      <ElButton @click="assignDialogVisible = false">{{ t('common.cancel') }}</ElButton>
+      <ElButton type="primary" :loading="assignLoading" @click="submitAssignProject">{{
+        t('common.ok')
+      }}</ElButton>
+    </template>
   </Dialog>
   <Dialog
     v-model="xlsxDialogVisible"
@@ -1702,6 +1827,18 @@ const setMaxHeight = () => {
 .task-time-dur {
   font-size: 11px;
   color: var(--el-text-color-secondary);
+}
+.task-project-badge {
+  max-width: 100%;
+  cursor: pointer;
+}
+.task-project-badge .el-tag__content {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-project-empty {
+  color: var(--el-text-color-placeholder);
 }
 </style>
 

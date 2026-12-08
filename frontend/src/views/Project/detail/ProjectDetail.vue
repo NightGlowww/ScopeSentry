@@ -11,9 +11,10 @@ import {
   ElMessageBox,
   ElPopover,
 } from 'element-plus'
-import { Edit, Delete } from '@element-plus/icons-vue'
+import { Edit, Delete, VideoPlay } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import AddProject from '../components/AddProject.vue'
+import AddTask from '../../Task/components/AddTask.vue'
 import { deleteProjectApi } from '@/api/project'
 import Dashboard from './components/Dashboard.vue'
 import Subdomain from './components/Subdomain.vue'
@@ -38,6 +39,8 @@ const counts = ref<any>(null)
 const fmtNum = (n?: number) => (n ?? 0).toLocaleString()
 const router = useRouter()
 const editVisible = ref(false)
+const scanVisible = ref(false)
+const tasksRef = ref<InstanceType<typeof Tasks> | null>(null)
 const refresh = async () => {
   if (!projectId) return
   try {
@@ -54,6 +57,13 @@ const refresh = async () => {
 const closeEdit = () => {
   editVisible.value = false
   refresh()
+}
+const closeScan = () => {
+  scanVisible.value = false
+}
+const onScanCreated = () => {
+  refresh()
+  tasksRef.value?.load?.()
 }
 const onDelete = async () => {
   try {
@@ -94,6 +104,9 @@ onMounted(refresh)
           </span>
         </div>
         <div class="head-actions">
+          <ElButton size="small" type="primary" :icon="VideoPlay" @click="scanVisible = true">{{
+            tp('scanProject')
+          }}</ElButton>
           <ElButton size="small" :icon="Edit" @click="editVisible = true">{{
             tp('editProject')
           }}</ElButton>
@@ -173,6 +186,20 @@ onMounted(refresh)
         :schedule="true"
       />
     </ElDialog>
+    <ElDialog v-model="scanVisible" :title="tp('scanProject')" width="820px">
+      <AddTask
+        v-if="scanVisible"
+        :closeDialog="closeScan"
+        :getList="onScanCreated"
+        :create="true"
+        :schedule="false"
+        taskid=""
+        tp="scan"
+        :targetIds="[]"
+        :initialProjectId="projectId"
+        :initialProjectName="info?.name || ''"
+      />
+    </ElDialog>
     <ElTabs type="border-card">
       <ElTabPane :label="t('project.overview')"><Dashboard /></ElTabPane>
       <ElTabPane :label="t('subdomain.subdomainName')"><Subdomain /></ElTabPane>
@@ -181,7 +208,7 @@ onMounted(refresh)
       <!-- 漏洞页签：项目页要能直接回答「这个项目有哪些洞」（2026-11-27 反馈） -->
       <ElTabPane :label="t('assetOverview.vulnerability')"><Vulns /></ElTabPane>
       <!-- 任务页签：项目不能只是资产聚合，它得能回答「这个项目跑过哪些任务、结果如何」 -->
-      <ElTabPane :label="tp('tasksTab')"><Tasks /></ElTabPane>
+      <ElTabPane :label="tp('tasksTab')"><Tasks ref="tasksRef" /></ElTabPane>
     </ElTabs>
   </div>
 </template>
