@@ -11,6 +11,7 @@ import {
   ElDialog,
   ElInput,
   ElMessage,
+  ElPagination,
   ElTable,
   ElTableColumn,
   ElTag
@@ -36,6 +37,8 @@ const projectId = String(query.id || '')
 const loading = ref(false)
 const rows = ref<any[]>([])
 const total = ref(0)
+const currentPage = ref(1)
+const pageSize = ref(20)
 const loadError = ref('')
 
 const statusMap: Record<number, { key: string; type: any }> = {
@@ -57,9 +60,29 @@ const load = async () => {
   loading.value = true
   loadError.value = ''
   try {
-    const res = await getTaskDataApi('', 1, 100, undefined, undefined, projectId)
+    const res = await getTaskDataApi(
+      '',
+      currentPage.value,
+      pageSize.value,
+      undefined,
+      undefined,
+      projectId
+    )
     rows.value = res.data?.list || []
     total.value = res.data?.total || 0
+    if (rows.value.length === 0 && currentPage.value > 1 && total.value > 0) {
+      currentPage.value -= 1
+      const retryRes = await getTaskDataApi(
+        '',
+        currentPage.value,
+        pageSize.value,
+        undefined,
+        undefined,
+        projectId
+      )
+      rows.value = retryRes.data?.list || []
+      total.value = retryRes.data?.total || 0
+    }
   } catch (e: any) {
     // 失败要说出来：空表格会被当成「这个项目确实没有任务」
     loadError.value = e?.message || t('loadFailed')
@@ -67,7 +90,17 @@ const load = async () => {
     loading.value = false
   }
 }
+const onPageChange = (page: number) => {
+  currentPage.value = page
+  load()
+}
+const onSizeChange = (size: number) => {
+  pageSize.value = size
+  currentPage.value = 1
+  load()
+}
 onMounted(load)
+defineExpose({ load })
 
 // 任务详情弹窗
 // 「往这个项目里加一批目标」：直接走后端 ingest，不再需要「先建任务再同步到项目」。
@@ -233,8 +266,19 @@ const columns: TableColumn[] = [
       :columns="columns"
       :data="rows"
       :loading="loading"
-      :pagination="{ total, pageSize: 100, currentPage: 1 }"
+      :pagination="{ total, pageSize, currentPage }"
       :show-pagination="false"
+    />
+    <ElPagination
+      v-if="total > 0"
+      layout="total, sizes, prev, pager, next"
+      :page-sizes="[20, 50, 100]"
+      :total="total"
+      :page-size="pageSize"
+      :current-page="currentPage"
+      style="margin-top: 12px; justify-content: flex-end"
+      @size-change="onSizeChange"
+      @current-change="onPageChange"
     />
 
     <!-- 项目优先：往这个项目里加一批目标，服务端负责建任务并绑定本项目 -->

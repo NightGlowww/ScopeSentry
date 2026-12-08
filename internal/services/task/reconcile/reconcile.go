@@ -26,6 +26,7 @@ import (
 	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"github.com/Autumn-27/ScopeSentry/internal/services/task/taskstats"
 	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
+	goredis "github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -245,7 +246,7 @@ func RunOnce(ctx context.Context) (int, int, int, error) {
 	//
 	// 正确口径：进度键是「干过多少活」的事实记录，只有判定没人会再接着跑（孤儿/终态）时才清。
 	for _, id := range orphanIDs {
-		_ = redisc.Client.Del(ctx, "TaskInfo:tmp:"+id.Hex(), "TaskInfo:time:"+id.Hex()).Err()
+		cleanupTaskTransientCache(ctx, id.Hex())
 	}
 
 	// 终态收敛：没人在跑、不在队列、且有进度但久无写入的任务 —— 先重投，投不动才收尾。
@@ -491,6 +492,9 @@ const nodeStaleAfter = 15 * time.Minute
 // 也不要让它永远挂在「待开始」里等一个可能再也不会回来的节点。
 func liveNodes(ctx context.Context, names map[string]struct{}) map[string]bool {
 	out := make(map[string]bool, len(names))
+	if redisc.Client == nil {
+		return out
+	}
 	now := time.Now()
 	for name := range names {
 		values, err := redisc.Client.HGetAll(ctx, "node:"+name).Result()
@@ -668,6 +672,7 @@ func finalizeStaleTasks(ctx context.Context, keep map[primitive.ObjectID]struct{
 		if res.ModifiedCount > 0 {
 			// 真的改到了才通知（条件更新没命中时发通知等于报假警）
 			taskstats.NotifyTerminal(row.Name, finalSet)
+			cleanupTaskTransientCache(ctx, row.ID.Hex())
 			finalized++
 		}
 	}
@@ -737,6 +742,7 @@ func reconcileOrphanPending(ctx context.Context, keep map[primitive.ObjectID]str
 			}
 			if res.ModifiedCount > 0 {
 				taskstats.NotifyTerminal(row.Name, finalSet)
+				cleanupTaskTransientCache(ctx, row.ID.Hex())
 				finalized++
 			}
 		}
@@ -755,6 +761,47 @@ func progressFresh(ctx context.Context, id primitive.ObjectID) bool {
 	}
 	n, err := redisc.Client.Exists(ctx, "TaskInfo:time:"+id.Hex()).Result()
 	return err == nil && n > 0
+}
+
+type transientCacheDeleter interface {
+	Del(ctx context.Context, keys ...string) *goredis.IntCmd
+}
+
+// taskTransientCacheKeys 返回节点 TaskEnd 写入的无 TTL 临时进度键。
+// TaskInfo:progress:* 自带 7 天 TTL 且供进度弹窗兜底读取，不在这里删除。
+func taskTransientCacheKeys(taskID string) []string {
+	if taskID == "" {
+		return nil
+	}
+	return []string{
+		"TaskInfo:tmp:" + taskID,
+		"TaskInfo:time:" + taskID,
+	}
+}
+
+func cleanupTaskTransientCacheWith(ctx context.Context, client transientCacheDeleter, taskID string) error {
+	if client == nil {
+		return nil
+	}
+	if rc, ok := client.(*goredis.Client); ok && rc == nil {
+		return nil
+	}
+	keys := taskTransientCacheKeys(taskID)
+	if len(keys) == 0 {
+		return nil
+	}
+	return client.Del(ctx, keys...).Err()
+}
+
+// cleanupTaskTransientCache 在任务进入终态（或判定为孤儿回退）后清理无 TTL 的临时进度键，
+// 防止 TaskInfo:tmp:<id> 与 TaskInfo:time:<id> 在 Redis 中永久泄漏。
+func cleanupTaskTransientCache(ctx context.Context, taskID string) {
+	if redisc.Client == nil {
+		return
+	}
+	if err := cleanupTaskTransientCacheWith(ctx, redisc.Client, taskID); err != nil {
+		logger.Warn(fmt.Sprintf("taskreconcile: cleanup transient cache for %s: %v", taskID, err))
+	}
 }
 
 // shortIDs 把 ObjectID 列表压成「后 4 位、逗号分隔」，用于日志里认任务。

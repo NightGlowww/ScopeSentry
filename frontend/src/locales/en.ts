@@ -1502,7 +1502,19 @@ export default {
     syncToProject: 'Sync To Project',
     syncToExisting: 'Existing projects',
     createNewProject: 'Create New Project',
-    selectProject: 'Select Project'
+    selectProject: 'Select Project',
+    bindProjectPlaceholder: 'Leave empty to auto-match existing project by root domain',
+    bindProjectHint: 'Bind this task to a project; if left empty, the system will auto-match a unique existing project by target root domain.',
+    projectAll: 'All Projects',
+    unassignedProject: 'Unassigned',
+    filterByProjectPlaceholder: 'Filter by project',
+    filterByProject: 'Project: {p}',
+    assignToProject: 'Assign to Project',
+    assignProjectTitle: 'Assign Tasks to Project',
+    assignProjectTip: 'Assign the {n} selected task(s) to a project; choose Unassign or clear to remove project binding.',
+    assignProjectPlaceholder: 'Select target project (leave empty to unassign)',
+    unassignProject: 'Unassign project (clear)',
+    assignProjectSuccess: 'Updated project assignment for {n} task(s)'
   },
   scanTemplate: {
     TargetHandler: 'Target Processing',
@@ -1777,7 +1789,8 @@ export default {
     CreatTime: 'Creat Time',
     msgProjectTag: 'Please enter the project TAG',
     aggregation: 'Aggregation',
-    overview: 'Overview'
+    overview: 'Overview',
+    newScan: 'New Scan'
   },
   poc: {
     importDone: 'Import done: {total} total, {update} updated, {repeat} unchanged, {failed} failed',
@@ -2642,6 +2655,7 @@ export default {
     nextRun: 'Next run {time}',
     editProject: 'Edit Project',
     deleteProject: 'Delete Project',
+    scanProject: 'Scan Project',
     scopeLabel: 'Scan scope',
     rootDomainCount: '{n} root domains',
     moreCount: '+{n} more',

@@ -17,6 +17,8 @@ import { defineProps } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { deleteProjectApi } from '@/api/project'
 import AddProject from './AddProject.vue'
+import AddTask from '../../Task/components/AddTask.vue'
+import { VideoPlay } from '@element-plus/icons-vue'
 import { useIcon } from '@/hooks/web/useIcon'
 import { useRouter } from 'vue-router'
 const { t } = useI18n()
@@ -54,6 +56,20 @@ let ProjectId = ''
 const dialogVisible = ref(false)
 const closeDialog = () => {
   dialogVisible.value = false
+}
+const scanDialogVisible = ref(false)
+const scanProjectId = ref('')
+const scanProjectName = ref('')
+const openScan = (id: string, name: string) => {
+  scanProjectId.value = id
+  scanProjectName.value = name || ''
+  scanDialogVisible.value = true
+}
+const closeScanDialog = () => {
+  scanDialogVisible.value = false
+}
+const onScanCreated = () => {
+  props.getProjectTag(currentPage.value, pageSize.value)
 }
 const edit = async (id: string) => {
   ProjectId = id
@@ -99,6 +115,8 @@ const handleCommand = (command: string | number | object) => {
     edit(command['id'])
   } else if (command['type'] == 'del') {
     del(command['id'])
+  } else if (command['type'] == 'scan') {
+    openScan(command['id'], command['name'])
   } else {
     action(command['id'])
   }
@@ -191,10 +209,10 @@ const action = (id: string) => {
       }"
     >
       <template #content="row">
-        <ElDropdown trigger="contextmenu" @command="handleCommand">
+        <ElDropdown class="project-card-dropdown" trigger="contextmenu" @command="handleCommand">
           <!-- 卡片一直是 cursor-pointer 却没有 @click：左键点下去什么都不发生，
                只有右键才出菜单，用户视角就是「项目管理点不进去、没有功能」（2026-11-27 反馈） -->
-          <div class="flex cursor-pointer" @click="action(row.id)">
+          <div class="flex cursor-pointer project-card-row" @click="action(row.id)">
             <ElCheckbox :value="row.id" class="pr-16px" v-if="multipleSelection" @click.stop />
             <div class="pr-16px">
               <template v-if="row.logo != ''">
@@ -205,7 +223,7 @@ const action = (id: string) => {
               </template>
             </div>
             <div class="card-text">
-              <div class="name">{{ row.name }}</div>
+              <div class="name" :title="row.name">{{ row.name }}</div>
               <div class="assets-info">
                 {{ t('project.totalAssets') }}{{ t('common.labelSep') }}{{ row.AssetCount }}
               </div>
@@ -227,6 +245,9 @@ const action = (id: string) => {
           </div>
           <template #dropdown>
             <ElDropdownMenu>
+              <ElDropdownItem :icon="VideoPlay" :command="{ type: 'scan', id: row.id, name: row.name }">{{
+                t('project.newScan')
+              }}</ElDropdownItem>
               <ElDropdownItem :icon="editIcon" :command="{ type: 'edit', id: row.id }">{{
                 t('common.edit')
               }}</ElDropdownItem>
@@ -271,6 +292,25 @@ const action = (id: string) => {
       :schedule="false"
     />
   </Dialog>
+  <Dialog
+    v-model="scanDialogVisible"
+    :title="t('project.newScan')"
+    center
+    style="border-radius: 15px; box-shadow: 5px 5px 10px rgba(0, 0, 0, 0.3)"
+  >
+    <AddTask
+      v-if="scanDialogVisible"
+      :closeDialog="closeScanDialog"
+      :getList="onScanCreated"
+      :create="true"
+      :schedule="false"
+      taskid=""
+      tp="scan"
+      :targetIds="[]"
+      :initialProjectId="scanProjectId"
+      :initialProjectName="scanProjectName"
+    />
+  </Dialog>
 </template>
 <style>
 .avatar {
@@ -290,15 +330,31 @@ const action = (id: string) => {
   font-weight: 600;
 }
 /* 文本块要能收缩：flex 子项默认 min-width:auto，长项目名会把整行撑出去 */
+.project-card-dropdown {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+}
+.project-card-dropdown .el-tooltip__trigger {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.project-card-row {
+  width: 100%;
+  min-width: 0;
+}
 .card-text {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 0%;
+  overflow: hidden;
 }
 
 .name {
   margin-bottom: 6px;
   font-weight: 700;
   font-size: 16px;
+  min-width: 0;
   /* artex-own-infra 这种长名字在 210px 里会折成两行，改成省略号 */
   white-space: nowrap;
   overflow: hidden;

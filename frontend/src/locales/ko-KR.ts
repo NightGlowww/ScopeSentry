@@ -1494,7 +1494,19 @@ export default {
     progressEmptyHint:
       '아직 진행 기록이 없습니다: 노드가 작업을 가져가면 모듈별 시작/종료 시각을 기록합니다',
     exportXlsxRangeHint:
-      '기간은 선택 사항입니다: 비워 두면 이 작업의 전체 산출물을, 지정하면 해당 기간의 기록만 내보냅니다'
+      '기간은 선택 사항입니다: 비워 두면 이 작업의 전체 산출물을, 지정하면 해당 기간의 기록만 내보냅니다',
+    bindProjectPlaceholder: '비워 두면 루트 도메인으로 기존 프로젝트에 자동 연결됩니다',
+    bindProjectHint: '작업을 연결할 프로젝트를 선택하세요. 비워 두면 대상 루트 도메인이 단일 프로젝트와 일치할 때 자동 연결됩니다.',
+    projectAll: '전체 프로젝트',
+    unassignedProject: '미배정 프로젝트',
+    filterByProjectPlaceholder: '프로젝트별 필터',
+    filterByProject: '프로젝트: {p}',
+    assignToProject: '프로젝트에 배정',
+    assignProjectTitle: '작업을 프로젝트에 일괄 배정',
+    assignProjectTip: '선택한 작업 {n}개를 프로젝트에 배정합니다. 배정 해제를 선택하거나 비우면 프로젝트 연결이 해제됩니다.',
+    assignProjectPlaceholder: '대상 프로젝트를 선택하세요 (비우면 배정 해제)',
+    unassignProject: '프로젝트 배정 해제 (비우기)',
+    assignProjectSuccess: '작업 {n}개의 프로젝트 배정을 업데이트했습니다'
   },
   scanTemplate: {
     TargetHandler: '대상 처리',
@@ -1766,7 +1778,8 @@ export default {
     CreatTime: '생성 시간',
     msgProjectTag: '프로젝트 태그를 입력하세요.',
     aggregation: '집계',
-    overview: '개요'
+    overview: '개요',
+    newScan: '새 스캔'
   },
   poc: {
     importDone: '가져오기 완료: 총 {total}개, 업데이트 {update}, 변경 없음 {repeat}, 실패 {failed}',
@@ -2615,6 +2628,7 @@ export default {
     nextRun: '다음 실행 {time}',
     editProject: '프로젝트 편집',
     deleteProject: '프로젝트 삭제',
+    scanProject: '프로젝트 스캔',
     scopeLabel: '스캔 범위',
     rootDomainCount: '루트 도메인 {n}개',
     moreCount: '+{n}개',

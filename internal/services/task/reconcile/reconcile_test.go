@@ -1,12 +1,17 @@
 package reconcile
 
 import (
+	"context"
+	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	redisc "github.com/Autumn-27/ScopeSentry/internal/database/redis"
 	"github.com/Autumn-27/ScopeSentry/internal/failreason"
+	goredis "github.com/redis/go-redis/v9"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
@@ -223,5 +228,89 @@ func TestBuildReconciledStaleFailFieldsAndFailCodeParity(t *testing.T) {
 	}
 	if parsedParams["last"] != params["last"] || parsedParams["progress"] != params["progress"] {
 		t.Fatalf("parsedParams=%v mismatch with %v", parsedParams, params)
+	}
+}
+
+type fakeTransientDeleter struct {
+	calls [][]string
+	err   error
+}
+
+func (f *fakeTransientDeleter) Del(_ context.Context, keys ...string) *goredis.IntCmd {
+	cp := append([]string(nil), keys...)
+	f.calls = append(f.calls, cp)
+	return goredis.NewIntResult(int64(len(keys)), f.err)
+}
+
+func TestCleanupTaskTransientCacheWith_NilAndEmptySafe(t *testing.T) {
+	ctx := context.Background()
+	if err := cleanupTaskTransientCacheWith(ctx, nil, "6b180fb9bca012448b02654d"); err != nil {
+		t.Fatalf("nil interface returned error: %v", err)
+	}
+	var typedNil *goredis.Client
+	if err := cleanupTaskTransientCacheWith(ctx, typedNil, "6b180fb9bca012448b02654d"); err != nil {
+		t.Fatalf("typed nil client returned error: %v", err)
+	}
+	fake := &fakeTransientDeleter{}
+	if err := cleanupTaskTransientCacheWith(ctx, fake, ""); err != nil {
+		t.Fatalf("empty taskID returned error: %v", err)
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("empty taskID should not call Del, got %v", fake.calls)
+	}
+
+	prev := redisc.Client
+	redisc.Client = nil
+	t.Cleanup(func() { redisc.Client = prev })
+	cleanupTaskTransientCache(ctx, "6b180fb9bca012448b02654d")
+}
+
+func TestCleanupTaskTransientCacheWith_DeletesTmpAndTimeOnly(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeTransientDeleter{}
+	if err := cleanupTaskTransientCacheWith(ctx, fake, "task123"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := [][]string{{"TaskInfo:tmp:task123", "TaskInfo:time:task123"}}
+	if !reflect.DeepEqual(fake.calls, want) {
+		t.Fatalf("Del calls = %v, want %v", fake.calls, want)
+	}
+
+	errFake := &fakeTransientDeleter{err: errors.New("redis down")}
+	if err := cleanupTaskTransientCacheWith(ctx, errFake, "task123"); err == nil {
+		t.Fatal("expected error from Del to be returned")
+	}
+}
+
+func TestNilRedisGuardsInReconcile(t *testing.T) {
+	prev := redisc.Client
+	redisc.Client = nil
+	t.Cleanup(func() { redisc.Client = prev })
+
+	ctx := context.Background()
+	if progressFresh(ctx, primitive.NewObjectID()) {
+		t.Fatal("progressFresh should return false when redis client is nil")
+	}
+	gotLive := liveNodes(ctx, map[string]struct{}{"node-a": {}})
+	if len(gotLive) != 0 {
+		t.Fatalf("liveNodes should be empty when redis client is nil, got %v", gotLive)
+	}
+	q, o, f, err := RunOnce(ctx)
+	if err != nil || q != 0 || o != 0 || f != 0 {
+		t.Fatalf("RunOnce with nil redis = (%d, %d, %d, %v), want (0, 0, 0, nil)", q, o, f, err)
+	}
+}
+
+func TestTerminalFinalizeCleansTransientCacheInvariant(t *testing.T) {
+	src, err := os.ReadFile("reconcile.go")
+	if err != nil {
+		t.Fatalf("read reconcile.go: %v", err)
+	}
+	s := string(src)
+	if got := strings.Count(s, "cleanupTaskTransientCache(ctx,"); got < 3 {
+		t.Fatalf("expected cleanupTaskTransientCache in orphan demote, finalizeStaleTasks, and reconcileOrphanPending, got %d", got)
+	}
+	if strings.Contains(s, `redisc.Client.Del(ctx, "TaskInfo:tmp:"`) {
+		t.Fatal("direct Del of TaskInfo:tmp should go through cleanupTaskTransientCache helper")
 	}
 }
