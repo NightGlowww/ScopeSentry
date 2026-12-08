@@ -774,6 +774,116 @@ console.log(JSON.stringify({{ dry: dryOut.result, apply: applyOut.result, store:
         finally:
             os.unlink(db_path)
 
+    def test_include_matched_huntdeck_programs_and_dedup_guard(self):
+        ap = cp.build_arg_parser()
+        default_args = ap.parse_args([])
+        self.assertFalse(default_args.include_matched_huntdeck_programs)
+        enabled_args = ap.parse_args(["--include-matched-huntdeck-programs"])
+        self.assertTrue(enabled_args.include_matched_huntdeck_programs)
+
+        existing_projects = [
+            {
+                "_id": "6afb1e2ee3460b716c5723fa",
+                "name": "etoro-2026-11",
+                "tag": "custom",
+                "root_domains": ["etoro.com"],
+                "AssetCount": 10,
+            }
+        ]
+        huntdeck_programs = {
+            # 1) 命中历史任务的 HuntDeck DB program（应被提升建项目并绑定 map-auto/giant）
+            ("hackerone", "acme"): {
+                "platform": "hackerone",
+                "slug": "acme",
+                "name": "Acme Corp",
+                "tag": "hackerone",
+                "root_domains": ["acme.com", "acme.io"],
+            },
+            # 2) 与已有项目 etoro-2026-11 共享 etoro.com -> 去重护栏必须跳过，保证 etoro.com 不变歧义
+            ("bugcrowd", "etoro"): {
+                "platform": "bugcrowd",
+                "slug": "etoro",
+                "name": "eToro",
+                "tag": "bugcrowd",
+                "root_domains": ["etoro.com", "etoro-labs.com"],
+            },
+            # 3) 与已有项目同名（大小写不同） -> 去重护栏必须跳过
+            ("intigriti", "etoro-dupe"): {
+                "platform": "intigriti",
+                "slug": "etoro-dupe",
+                "name": "ETORO-2026-11",
+                "tag": "intigriti",
+                "root_domains": ["etoro-eu.com"],
+            },
+            # 4) 零任务 program -> 不应被创建
+            ("yeswehack", "zero-tasks-prog"): {
+                "platform": "yeswehack",
+                "slug": "zero-tasks-prog",
+                "name": "Zero Tasks Prog",
+                "tag": "yeswehack",
+                "root_domains": ["zerotasks.org"],
+            },
+        }
+        tasks = [
+            {"_id": "m_acme", "name": "map-auto-1732800001-0", "bindProject": "", "target": "sub.acme.com"},
+            {"_id": "g_acme", "name": "giant-1732800002-0", "bindProject": "", "target": "acme.io"},
+            {"_id": "m_etoro_new", "name": "map-auto-1732800003-0", "bindProject": "", "target": "etoro-labs.com"},
+            {"_id": "m_etoro_name", "name": "map-auto-1732800004-0", "bindProject": "", "target": "etoro-eu.com"},
+            {"_id": "m_etoro_orig", "name": "map-auto-1732800005-0", "bindProject": "", "target": "www.etoro.com"},
+        ]
+
+        plan = cp.build_consolidation_plan(
+            existing_projects,
+            [],
+            tasks,
+            huntdeck_programs=huntdeck_programs,
+            include_zero_asset_programs=False,
+            include_matched_huntdeck_programs=True,
+            id_generator=_seq_id_gen(),
+        )
+
+        # 只创建 Acme Corp（跳过 eToro / ETORO-2026-11 / Zero Tasks Prog）
+        self.assertEqual([p["name"] for p in plan.created_projects], ["Acme Corp"])
+        acme_pid = plan.created_projects[0]["id"]
+        self.assertEqual(plan.created_projects[0]["tag"], "hackerone")
+        self.assertEqual(plan.created_projects[0]["root_domains"], ["acme.com", "acme.io"])
+        self.assertEqual(
+            plan.targets_to_upsert,
+            [{"id": acme_pid, "target": "acme.com\nacme.io"}],
+        )
+
+        # etoro.com 保持无歧义归属 etoro-2026-11
+        self.assertEqual(plan.unambiguous_root_to_project["etoro.com"], "6afb1e2ee3460b716c5723fa")
+        self.assertNotIn("etoro.com", plan.ambiguous_roots)
+
+        bind_map = {b["id"]: b["bindProject"] for b in plan.task_bindings}
+        self.assertEqual(bind_map["m_acme"], acme_pid)
+        self.assertEqual(bind_map["g_acme"], acme_pid)
+        self.assertEqual(bind_map["m_etoro_orig"], "6afb1e2ee3460b716c5723fa")
+        self.assertNotIn("m_etoro_new", bind_map)
+        self.assertNotIn("m_etoro_name", bind_map)
+
+        self.assertEqual(plan.task_stats["bound_map"], 2)
+        self.assertEqual(plan.task_stats["bound_giant"], 1)
+        self.assertEqual(plan.task_stats["unmatched"], 2)
+        self.assertEqual(plan.huntdeck_extra_stats["promoted_projects"], 1)
+        self.assertEqual(plan.huntdeck_extra_stats["skipped_dedup"], 2)
+
+        # 幂等重跑：Acme Corp 已存在且任务已绑定，第二轮不再创建/修改
+        projects_after = [dict(p, _id=p["id"]) for p in plan.all_projects_after]
+        tasks_after = [dict(t, bindProject=bind_map.get(t["_id"], t["bindProject"])) for t in tasks]
+        plan2 = cp.build_consolidation_plan(
+            projects_after,
+            plan.targets_to_upsert,
+            tasks_after,
+            huntdeck_programs=huntdeck_programs,
+            include_zero_asset_programs=False,
+            include_matched_huntdeck_programs=True,
+            id_generator=_seq_id_gen(),
+        )
+        self.assertEqual(plan2.created_projects, [])
+        self.assertEqual(plan2.task_bindings, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
