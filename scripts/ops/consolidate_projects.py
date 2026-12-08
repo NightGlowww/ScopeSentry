@@ -30,6 +30,7 @@
 import argparse
 import dataclasses
 import datetime
+import io
 import ipaddress
 import json
 import os
@@ -39,6 +40,8 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 import urllib.parse
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
@@ -354,7 +357,43 @@ def load_huntdeck_programs_from_sqlite(db_path: str) -> Dict[Tuple[str, str], Di
             if c_id and row[c_id] is not None:
                 by_id[str(row[c_id])] = key
 
-        # 如果存在独立的 scopes / targets / program_scopes 子表，也一并只读合并
+        # 优先支持 HuntDeck 生产 schema: programs + scope_targets + scope_entries
+        if "scope_targets" in tables:
+            st_cols = {r["name"] for r in cur.execute("PRAGMA table_info(scope_targets)").fetchall()}
+            st_pid = _pick_col(st_cols, ("program_id", "pid"))
+            st_seid = _pick_col(st_cols, ("scope_entry_id", "entry_id"))
+            st_fields = [c for c in ("apex", "host", "value", "target", "domain") if c in {x.lower() for x in st_cols}]
+            if st_pid and st_fields:
+                col_map = {x.lower(): x for x in st_cols}
+                select_cols = ", ".join(f"st.{col_map[f]}" for f in st_fields)
+                sql = f"SELECT st.{st_pid} AS __pid, {select_cols} FROM scope_targets st"
+                if "scope_entries" in tables and st_seid:
+                    se_cols = {r["name"].lower() for r in cur.execute("PRAGMA table_info(scope_entries)").fetchall()}
+                    se_id = "id" if "id" in se_cols else None
+                    if se_id:
+                        sql += f" JOIN scope_entries se ON st.{st_seid} = se.{se_id}"
+                        where_parts = []
+                        if "in_scope" in se_cols:
+                            where_parts.append("se.in_scope = 1")
+                        if "removed_at" in se_cols:
+                            where_parts.append("se.removed_at IS NULL")
+                        if where_parts:
+                            sql += " WHERE " + " AND ".join(where_parts)
+                for srow in cur.execute(sql).fetchall():
+                    key = by_id.get(str(srow["__pid"]))
+                    if not key or key not in programs:
+                        continue
+                    existing = set(programs[key]["root_domains"])
+                    for f in st_fields:
+                        val = srow[col_map[f]]
+                        if not val:
+                            continue
+                        for rd in _parse_domain_blob(val):
+                            if rd not in existing:
+                                existing.add(rd)
+                                programs[key]["root_domains"].append(rd)
+
+        # 兼容其他独立 scopes / targets / program_scopes 子表
         for sub_tbl in ("scopes", "targets", "program_scopes", "assets"):
             if sub_tbl not in tables:
                 continue
@@ -385,7 +424,7 @@ import glob, json, os, sqlite3, sys
 
 db_path = os.environ.get("HUNTDECK_DB") or sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else ""
 if not db_path:
-    for root in ("/app", "/data", "/var/lib/huntdeck", "/opt"):
+    for root in ("/data", "/app", "/var/lib/huntdeck", "/opt"):
         if not os.path.isdir(root):
             continue
         for pat in ("*.db", "*.sqlite", "*.sqlite3"):
@@ -405,10 +444,90 @@ cur = conn.cursor()
 tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
 out = []
 if "programs" in tables:
+    scope_by_pid = {}
+    if "scope_targets" in tables and "scope_entries" in tables:
+        sql = (
+            "SELECT st.program_id, st.apex, st.host, st.value "
+            "FROM scope_targets st JOIN scope_entries se ON st.scope_entry_id = se.id "
+            "WHERE se.in_scope = 1 AND se.removed_at IS NULL"
+        )
+        try:
+            for r in cur.execute(sql).fetchall():
+                pid = str(r["program_id"])
+                vals = [r["apex"], r["host"], r["value"]]
+                scope_by_pid.setdefault(pid, []).extend([v for v in vals if v])
+        except Exception:
+            pass
     for r in cur.execute("SELECT * FROM programs").fetchall():
-        out.append({k: r[k] for k in r.keys()})
+        d = {k: r[k] for k in r.keys()}
+        if "id" in d and str(d["id"]) in scope_by_pid:
+            d["root_domains"] = scope_by_pid[str(d["id"])]
+        out.append(d)
 print("HUNTDECK_JSON=" + json.dumps({"db_path": db_path, "programs": out}, default=str))
 """
+
+
+def _copy_huntdeck_db_from_container(
+    container: str,
+    db_path: Optional[str] = None,
+    ssh_host: Optional[str] = None,
+    use_sudo: bool = False,
+) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """当容器内无 python3 时，通过 docker cp 复制 /data/huntdeck.db（含 -wal/-shm）到临时目录后只读解析。"""
+    container_db = db_path or "/data/huntdeck.db"
+    prefix = (["sudo", "-n"] if use_sudo else []) + ["docker"]
+    with tempfile.TemporaryDirectory() as tmpdir:
+        local_db = os.path.join(tmpdir, os.path.basename(container_db) or "huntdeck.db")
+        if not ssh_host:
+            cp_main = subprocess.run(
+                prefix + ["cp", f"{container}:{container_db}", local_db],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if cp_main.returncode != 0 or not os.path.exists(local_db):
+                print(
+                    f"[warn] HuntDeck docker cp failed ({container}:{container_db}): {(cp_main.stderr or cp_main.stdout).strip()[:200]}",
+                    file=sys.stderr,
+                )
+                return {}
+            for ext in ("-wal", "-shm"):
+                subprocess.run(
+                    prefix + ["cp", f"{container}:{container_db}{ext}", local_db + ext],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+        else:
+            # 远端通过 docker cp ... - 输出 tar 流，在本地临时目录解包，不在远端留临时文件
+            for ext in ("", "-wal", "-shm"):
+                src = f"{container}:{container_db}{ext}"
+                remote_cmd = " ".join(shlex.quote(x) for x in (prefix + ["cp", src, "-"]))
+                p = subprocess.run(
+                    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=25", ssh_host, remote_cmd],
+                    capture_output=True,
+                    timeout=60,
+                )
+                if p.returncode != 0 or not p.stdout:
+                    if ext == "":
+                        err = (p.stderr or b"").decode("utf-8", errors="replace").strip()[:200]
+                        print(f"[warn] HuntDeck remote docker cp failed ({src}): {err}", file=sys.stderr)
+                        return {}
+                    continue
+                try:
+                    with tarfile.open(fileobj=io.BytesIO(p.stdout), mode="r|*") as tf:
+                        for member in tf:
+                            if member.isfile():
+                                fh = tf.extractfile(member)
+                                if fh is not None:
+                                    with open(local_db + ext, "wb") as out_f:
+                                        out_f.write(fh.read())
+                                    break
+                except (tarfile.TarError, OSError):
+                    if ext == "":
+                        return {}
+
+        return load_huntdeck_programs_from_sqlite(local_db)
 
 
 def load_huntdeck_programs_from_container(
@@ -417,7 +536,7 @@ def load_huntdeck_programs_from_container(
     ssh_host: Optional[str] = None,
     use_sudo: bool = False,
 ) -> Dict[Tuple[str, str], Dict[str, Any]]:
-    """通过 docker exec 只读探测 HuntDeck 容器内的 programs 表。"""
+    """通过 docker exec 只读探测 HuntDeck 容器内的 programs 表；无 python3 时回退 docker cp。"""
     docker_cmd = (["sudo", "-n"] if use_sudo else []) + [
         "docker",
         "exec",
@@ -433,13 +552,13 @@ def load_huntdeck_programs_from_container(
     else:
         cmd = docker_cmd
 
-    p = subprocess.run(cmd, input=_CONTAINER_SQLITE_PROBE, capture_output=True, text=True, timeout=60)
+    try:
+        p = subprocess.run(cmd, input=_CONTAINER_SQLITE_PROBE, capture_output=True, text=True, timeout=60)
+    except OSError:
+        return _copy_huntdeck_db_from_container(container, db_path=db_path, ssh_host=ssh_host, use_sudo=use_sudo)
+
     if p.returncode != 0:
-        print(
-            f"[warn] HuntDeck container inspection failed ({container}): {(p.stderr or p.stdout).strip()[:200]}",
-            file=sys.stderr,
-        )
-        return {}
+        return _copy_huntdeck_db_from_container(container, db_path=db_path, ssh_host=ssh_host, use_sudo=use_sudo)
 
     payload = None
     for line in (p.stdout or "").splitlines():
@@ -510,6 +629,7 @@ class ConsolidationPlan:
     ambiguous_roots: List[str]
     valid_project_ids: List[str]
     all_projects_after: List[Dict[str, Any]]
+    huntdeck_extra_stats: Dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
 def _doc_id(doc: Dict[str, Any]) -> str:
@@ -550,13 +670,35 @@ def _find_explicit_project(prefix: str, target_name: str, valid_projects: List[D
     return None
 
 
+def _lookup_huntdeck_program(
+    platform: str,
+    slug: str,
+    huntdeck_programs: Dict[Tuple[str, str], Dict[str, Any]],
+) -> Tuple[Optional[Tuple[str, str]], Dict[str, Any]]:
+    """按 (platform, slug) 精确匹配；若任务 slug 在约 32 字符处被截断，则在同 platform 下做唯一前缀匹配。"""
+    exact = huntdeck_programs.get((platform, slug))
+    if exact is not None:
+        return (platform, slug), exact
+    if len(slug) >= 24:
+        matches = [
+            (k, meta)
+            for k, meta in huntdeck_programs.items()
+            if k[0] == platform and k[1].startswith(slug)
+        ]
+        if len(matches) == 1:
+            return matches[0]
+    return None, {}
+
+
 def _match_existing_huntdeck_project(
     platform: str,
     slug: str,
     canonical_name: str,
     valid_projects: List[Dict[str, Any]],
+    canonical_slug: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    names_l = {s.lower() for s in (slug, canonical_name, f"{platform}-{slug}") if s}
+    slugs = [s for s in (slug, canonical_slug) if s]
+    names_l = {s.lower() for s in ([canonical_name] + slugs + [f"{platform}-{s}" for s in slugs]) if s}
     # 1) 同 tag 且同 name（幂等重跑时最精确命中）
     for p in valid_projects:
         ptag = str(p.get("tag") or "").strip().lower()
@@ -564,10 +706,11 @@ def _match_existing_huntdeck_project(
         if ptag == platform and pname in names_l:
             return p
     # 2) tag 为空但 name 精确等于 slug 或 <platform>-<slug>
+    bare_l = {s.lower() for s in (slugs + [f"{platform}-{s}" for s in slugs])}
     for p in valid_projects:
         ptag = str(p.get("tag") or "").strip().lower()
         pname = str(p.get("name") or "").strip().lower()
-        if not ptag and pname in {slug.lower(), f"{platform}-{slug}".lower()}:
+        if not ptag and pname in bare_l:
             return p
     return None
 
@@ -655,16 +798,22 @@ def build_consolidation_plan(
     updated_projects: List[Dict[str, Any]] = []
     targets_to_upsert: List[Dict[str, str]] = []
     prog_to_pid: Dict[Tuple[str, str], str] = {}
+    matched_db_keys: Set[Tuple[str, str]] = set()
 
     for key in all_prog_keys:
         platform, slug = key
-        meta = huntdeck_programs.get(key) or {}
-        canonical_name = str(meta.get("name") or slug).strip() or slug
+        db_key, meta = _lookup_huntdeck_program(platform, slug, huntdeck_programs)
+        if db_key is not None:
+            matched_db_keys.add(db_key)
+        canonical_slug = str(meta.get("slug") or slug).strip().lower() or slug
+        canonical_name = str(meta.get("name") or canonical_slug).strip() or canonical_slug
         merged_roots = sorted(
             set(_merge_ordered_unique(hd_roots_by_prog.get(key, []), meta.get("root_domains") or []))
         )
 
-        existing = _match_existing_huntdeck_project(platform, slug, canonical_name, valid_projects)
+        existing = _match_existing_huntdeck_project(
+            platform, slug, canonical_name, valid_projects, canonical_slug=canonical_slug
+        )
         if existing is not None:
             pid = existing["id"]
             prog_to_pid[key] = pid
@@ -761,6 +910,8 @@ def build_consolidation_plan(
         "unmatched": 0,
     }
 
+    unmatched_tasks_detail: List[Tuple[str, List[str]]] = []
+
     for t in tasks:
         tid = _doc_id(t)
         tname = str(t.get("name") or "")
@@ -821,6 +972,7 @@ def build_consolidation_plan(
                 continue
             else:
                 task_stats["unmatched"] += 1
+                unmatched_tasks_detail.append((tname_l, task_roots))
                 if cur_bind in garbage_pid_set:
                     task_bindings.append({"id": tid, "bindProject": ""})
                     task_stats["cleared_garbage"] += 1
@@ -829,6 +981,46 @@ def build_consolidation_plan(
         if new_pid and category:
             task_bindings.append({"id": tid, "bindProject": new_pid})
             task_stats[category] += 1
+
+    # 统计未匹配任务（map-auto / giant / other）能命中多少尚未建项目的 HuntDeck DB program（仅报告，不自动建空壳）
+    huntdeck_extra_stats: Dict[str, Any] = {
+        "total_programs": len(huntdeck_programs),
+        "matched_unmatched_tasks": 0,
+        "matched_map_tasks": 0,
+        "matched_giant_tasks": 0,
+        "matched_other_tasks": 0,
+        "distinct_extra_programs": 0,
+        "sample_programs": [],
+    }
+    if huntdeck_programs and unmatched_tasks_detail:
+        extra_root_to_progs: Dict[str, Set[Tuple[str, str]]] = {}
+        for db_key, meta in huntdeck_programs.items():
+            if db_key in matched_db_keys or db_key in prog_to_pid:
+                continue
+            for rd in meta.get("root_domains") or []:
+                norm_rd = extract_root_domain(str(rd))
+                if norm_rd:
+                    extra_root_to_progs.setdefault(norm_rd, set()).add(db_key)
+        extra_progs_hit: Set[Tuple[str, str]] = set()
+        for tname_l, task_roots in unmatched_tasks_detail:
+            hits: Set[Tuple[str, str]] = set()
+            for rd in task_roots:
+                if rd in extra_root_to_progs:
+                    hits |= extra_root_to_progs[rd]
+            if len(hits) == 1:
+                prog_key = next(iter(hits))
+                extra_progs_hit.add(prog_key)
+                huntdeck_extra_stats["matched_unmatched_tasks"] += 1
+                if tname_l.startswith("map-"):
+                    huntdeck_extra_stats["matched_map_tasks"] += 1
+                elif tname_l.startswith("giant-"):
+                    huntdeck_extra_stats["matched_giant_tasks"] += 1
+                else:
+                    huntdeck_extra_stats["matched_other_tasks"] += 1
+        huntdeck_extra_stats["distinct_extra_programs"] = len(extra_progs_hit)
+        huntdeck_extra_stats["sample_programs"] = [
+            f"{k[0]}/{k[1]}" for k in sorted(extra_progs_hit)[:5]
+        ]
 
     return ConsolidationPlan(
         garbage_project_ids=garbage_project_ids,
@@ -845,6 +1037,7 @@ def build_consolidation_plan(
         ambiguous_roots=ambiguous_roots,
         valid_project_ids=sorted(valid_pid_set),
         all_projects_after=valid_projects,
+        huntdeck_extra_stats=huntdeck_extra_stats,
     )
 
 
@@ -880,15 +1073,15 @@ class MongoshRunner:
         script = (auth_js if not self.mongo_uri else "") + js_body + "\n"
 
         if self.mongo_uri and not self.ssh_host:
-            # 本机直接用 mongosh 连 URI（不把 URI 写进错误/日志）
-            cmd = ["mongosh", self.mongo_uri, "--quiet"]
+            # 本机直接用 mongosh 连 URI（不把 URI 写进错误/日志），--file /dev/stdin 抑制交互提示符
+            cmd = ["mongosh", self.mongo_uri, "--quiet", "--file", "/dev/stdin"]
             p = subprocess.run(cmd, input=script, capture_output=True, text=True, timeout=timeout)
         elif not self.ssh_host:
             prefix = ["sudo", "-n"] if self.use_sudo else []
             cmd = prefix + ["docker", "exec", "-i", "-e", f"SS_MU={self.mongo_user}"]
             if self.mongo_pass:
                 cmd += ["-e", f"SS_MP={self.mongo_pass}"]
-            cmd += [self.container, "mongosh", self.db_name, "--quiet"]
+            cmd += [self.container, "mongosh", self.db_name, "--quiet", "--file", "/dev/stdin"]
             p = subprocess.run(cmd, input=script, capture_output=True, text=True, timeout=timeout)
         else:
             prefix = "sudo -n " if self.use_sudo else ""
@@ -896,13 +1089,13 @@ class MongoshRunner:
                 remote = (
                     f"IFS= read -r SS_MP; export SS_MP; export SS_MU={shlex.quote(self.mongo_user)}; "
                     f"exec {prefix}docker exec -i -e SS_MU -e SS_MP {shlex.quote(self.container)} "
-                    f"mongosh {shlex.quote(self.db_name)} --quiet"
+                    f"mongosh {shlex.quote(self.db_name)} --quiet --file /dev/stdin"
                 )
                 stdin_data = self.mongo_pass + "\n" + script
             else:
                 remote = (
                     f"{prefix}docker exec -i {shlex.quote(self.container)} "
-                    f"mongosh {shlex.quote(self.db_name)} --quiet"
+                    f"mongosh {shlex.quote(self.db_name)} --quiet --file /dev/stdin"
                 )
                 stdin_data = script
             cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=25", self.ssh_host, "sh -c " + shlex.quote(remote)]
@@ -912,9 +1105,11 @@ class MongoshRunner:
             err_tail = (p.stderr or p.stdout or "").strip()[-400:]
             raise RuntimeError(f"mongosh exited with {p.returncode}: {err_tail}")
 
+        marker = "__CONSOLIDATE_JSON__="
         for line in (p.stdout or "").splitlines():
-            if line.startswith("__CONSOLIDATE_JSON__="):
-                return json.loads(line[len("__CONSOLIDATE_JSON__="):])
+            idx = line.find(marker)
+            if idx != -1:
+                return json.loads(line[idx + len(marker):])
 
         out_tail = (p.stdout or "").strip()[-400:]
         raise RuntimeError(f"mongosh did not emit __CONSOLIDATE_JSON__: {out_tail}")
@@ -1341,6 +1536,20 @@ def format_report(
         "Root-domain index: unambiguous=%d | ambiguous_multi_project=%d"
         % (len(plan.unambiguous_root_to_project), len(plan.ambiguous_roots))
     )
+    hde = plan.huntdeck_extra_stats or {}
+    if hde.get("total_programs", 0) > 0:
+        lines.append(
+            "HuntDeck DB extra match (unmatched tasks vs extra DB programs): total_db_programs=%d | matched_unmatched_tasks=%d (map=%d, giant=%d, other=%d) -> distinct_extra_programs=%d%s"
+            % (
+                hde.get("total_programs", 0),
+                hde.get("matched_unmatched_tasks", 0),
+                hde.get("matched_map_tasks", 0),
+                hde.get("matched_giant_tasks", 0),
+                hde.get("matched_other_tasks", 0),
+                hde.get("distinct_extra_programs", 0),
+                (f" sample={hde['sample_programs']}" if hde.get("sample_programs") else ""),
+            )
+        )
     if apply_res:
         lines.append(
             "Mongo write counts: deletedProjects=%d deletedTargets=%d createdProjects=%d updatedProjects=%d upsertedTargets=%d updatedTasks=%d"
