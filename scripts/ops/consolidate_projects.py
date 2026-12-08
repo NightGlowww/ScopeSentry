@@ -728,12 +728,68 @@ def _merge_ordered_unique(base: Iterable[str], extra: Iterable[str]) -> List[str
     return out
 
 
+def _build_new_project_doc(
+    pid: str,
+    proj_name: str,
+    platform: str,
+    root_domains: List[str],
+) -> Dict[str, Any]:
+    return {
+        "id": pid,
+        "name": proj_name,
+        "tag": platform,
+        "logo": "",
+        "target": "",
+        "scheduledTasks": False,
+        "hour": 24,
+        "allNode": True,
+        "node": [],
+        "duplicates": "",
+        "ignore": "",
+        "template": "",
+        "tp": "project",
+        "root_domains": root_domains,
+        "AssetCount": 0,
+    }
+
+
+def _index_project_roots(
+    valid_projects: List[Dict[str, Any]],
+) -> Tuple[Dict[str, Set[str]], Set[str], Dict[str, str], List[str]]:
+    root_to_projects: Dict[str, Set[str]] = {}
+    valid_pid_set: Set[str] = set()
+    for p in valid_projects:
+        pid = p["id"]
+        valid_pid_set.add(pid)
+        for raw_rd in p.get("root_domains") or []:
+            rd = extract_root_domain(str(raw_rd))
+            if rd:
+                root_to_projects.setdefault(rd, set()).add(pid)
+    unambiguous_root_to_project: Dict[str, str] = {}
+    ambiguous_roots: List[str] = []
+    for rd, pids in sorted(root_to_projects.items()):
+        if len(pids) == 1:
+            unambiguous_root_to_project[rd] = next(iter(pids))
+        elif len(pids) > 1:
+            ambiguous_roots.append(rd)
+    return root_to_projects, valid_pid_set, unambiguous_root_to_project, ambiguous_roots
+
+
+def _task_root_category(tname_l: str) -> str:
+    if tname_l.startswith("map-"):
+        return "bound_map"
+    if tname_l.startswith("giant-"):
+        return "bound_giant"
+    return "bound_other"
+
+
 def build_consolidation_plan(
     projects: List[Dict[str, Any]],
     target_docs: List[Dict[str, Any]],
     tasks: List[Dict[str, Any]],
     huntdeck_programs: Optional[Dict[Tuple[str, str], Dict[str, Any]]] = None,
     include_zero_asset_programs: bool = False,
+    include_matched_huntdeck_programs: bool = False,
     id_generator: Callable[[], str] = generate_object_id,
 ) -> ConsolidationPlan:
     """根据当前库快照纯函数生成完整的项目收敛计划（可离线单测）。"""
@@ -845,23 +901,7 @@ def build_consolidation_plan(
         else:
             pid = id_generator()
             proj_name = _unique_project_name(canonical_name, platform, slug, used_names_lower)
-            new_proj = {
-                "id": pid,
-                "name": proj_name,
-                "tag": platform,
-                "logo": "",
-                "target": "",
-                "scheduledTasks": False,
-                "hour": 24,
-                "allNode": True,
-                "node": [],
-                "duplicates": "",
-                "ignore": "",
-                "template": "",
-                "tp": "project",
-                "root_domains": merged_roots,
-                "AssetCount": 0,
-            }
+            new_proj = _build_new_project_doc(pid, proj_name, platform, merged_roots)
             valid_projects.append(new_proj)
             created_projects.append(new_proj)
             prog_to_pid[key] = pid
@@ -869,23 +909,7 @@ def build_consolidation_plan(
                 targets_to_upsert.append({"id": pid, "target": "\n".join(merged_roots)})
 
     # 构建 root_domain -> set(project_id) 索引（覆盖全部有效项目）
-    root_to_projects: Dict[str, Set[str]] = {}
-    valid_pid_set: Set[str] = set()
-    for p in valid_projects:
-        pid = p["id"]
-        valid_pid_set.add(pid)
-        for raw_rd in p.get("root_domains") or []:
-            rd = extract_root_domain(str(raw_rd))
-            if rd:
-                root_to_projects.setdefault(rd, set()).add(pid)
-
-    unambiguous_root_to_project: Dict[str, str] = {}
-    ambiguous_roots: List[str] = []
-    for rd, pids in sorted(root_to_projects.items()):
-        if len(pids) == 1:
-            unambiguous_root_to_project[rd] = next(iter(pids))
-        elif len(pids) > 1:
-            ambiguous_roots.append(rd)
+    root_to_projects, valid_pid_set, unambiguous_root_to_project, ambiguous_roots = _index_project_roots(valid_projects)
 
     # 显式前缀映射解析
     explicit_targets: List[Tuple[str, str]] = []
@@ -895,7 +919,7 @@ def build_consolidation_plan(
             explicit_targets.append((prefix.lower(), pid))
 
     # Step C / D / E: 任务绑定
-    task_bindings: List[Dict[str, str]] = []
+    task_binding_map: Dict[str, str] = {}
     ambiguous_task_samples: List[Dict[str, Any]] = []
     task_stats: Dict[str, int] = {
         "total": len(tasks),
@@ -910,7 +934,7 @@ def build_consolidation_plan(
         "unmatched": 0,
     }
 
-    unmatched_tasks_detail: List[Tuple[str, List[str]]] = []
+    unmatched_tasks_detail: List[Tuple[str, str, str, List[str], str]] = []
 
     for t in tasks:
         tid = _doc_id(t)
@@ -951,12 +975,7 @@ def build_consolidation_plan(
                     matched_roots.append(rd)
             if len(matched_pids) == 1:
                 new_pid = next(iter(matched_pids))
-                if tname_l.startswith("map-"):
-                    category = "bound_map"
-                elif tname_l.startswith("giant-"):
-                    category = "bound_giant"
-                else:
-                    category = "bound_other"
+                category = _task_root_category(tname_l)
             elif len(matched_pids) > 1:
                 task_stats["ambiguous_skipped"] += 1
                 if len(ambiguous_task_samples) < 20:
@@ -967,22 +986,22 @@ def build_consolidation_plan(
                         "candidate_projects": sorted(matched_pids),
                     })
                 if cur_bind in garbage_pid_set:
-                    task_bindings.append({"id": tid, "bindProject": ""})
+                    task_binding_map[tid] = ""
                     task_stats["cleared_garbage"] += 1
                 continue
             else:
                 task_stats["unmatched"] += 1
-                unmatched_tasks_detail.append((tname_l, task_roots))
+                unmatched_tasks_detail.append((tid, tname, tname_l, task_roots, cur_bind))
                 if cur_bind in garbage_pid_set:
-                    task_bindings.append({"id": tid, "bindProject": ""})
+                    task_binding_map[tid] = ""
                     task_stats["cleared_garbage"] += 1
                 continue
 
         if new_pid and category:
-            task_bindings.append({"id": tid, "bindProject": new_pid})
+            task_binding_map[tid] = new_pid
             task_stats[category] += 1
 
-    # 统计未匹配任务（map-auto / giant / other）能命中多少尚未建项目的 HuntDeck DB program（仅报告，不自动建空壳）
+    # 统计未匹配任务（map-auto / giant / other）能命中多少尚未建项目的 HuntDeck DB program
     huntdeck_extra_stats: Dict[str, Any] = {
         "total_programs": len(huntdeck_programs),
         "matched_unmatched_tasks": 0,
@@ -990,6 +1009,8 @@ def build_consolidation_plan(
         "matched_giant_tasks": 0,
         "matched_other_tasks": 0,
         "distinct_extra_programs": 0,
+        "promoted_projects": 0,
+        "skipped_dedup": 0,
         "sample_programs": [],
     }
     if huntdeck_programs and unmatched_tasks_detail:
@@ -1002,7 +1023,7 @@ def build_consolidation_plan(
                 if norm_rd:
                     extra_root_to_progs.setdefault(norm_rd, set()).add(db_key)
         extra_progs_hit: Set[Tuple[str, str]] = set()
-        for tname_l, task_roots in unmatched_tasks_detail:
+        for _tid, _tname, tname_l, task_roots, _cur_bind in unmatched_tasks_detail:
             hits: Set[Tuple[str, str]] = set()
             for rd in task_roots:
                 if rd in extra_root_to_progs:
@@ -1021,6 +1042,75 @@ def build_consolidation_plan(
         huntdeck_extra_stats["sample_programs"] = [
             f"{k[0]}/{k[1]}" for k in sorted(extra_progs_hit)[:5]
         ]
+
+        # --include-matched-huntdeck-programs: 只为被历史任务命中的额外 HuntDeck DB program 建项目，并带去重护栏
+        if include_matched_huntdeck_programs and not include_zero_asset_programs and extra_progs_hit:
+            added_any = False
+            for prog_key in sorted(extra_progs_hit):
+                platform, handle = prog_key
+                meta = huntdeck_programs.get(prog_key) or {}
+                canonical_name = str(meta.get("name") or handle).strip() or handle
+                prog_roots = sorted(
+                    {
+                        rd
+                        for rd in (extract_root_domain(str(r)) for r in (meta.get("root_domains") or []))
+                        if rd
+                    }
+                )
+                if not prog_roots:
+                    continue
+                # 去重护栏：已有/已创建项目同名（大小写不敏感）或已拥有任一该 program 根域，则跳过以避免制造重复或歧义
+                name_taken = (
+                    canonical_name.lower() in used_names_lower
+                    or handle.lower() in used_names_lower
+                )
+                root_taken = any(rd in root_to_projects for rd in prog_roots)
+                if name_taken or root_taken:
+                    huntdeck_extra_stats["skipped_dedup"] += 1
+                    continue
+
+                pid = id_generator()
+                proj_name = _unique_project_name(canonical_name, platform, handle, used_names_lower)
+                new_proj = _build_new_project_doc(pid, proj_name, platform, prog_roots)
+                valid_projects.append(new_proj)
+                created_projects.append(new_proj)
+                prog_to_pid[prog_key] = pid
+                targets_to_upsert.append({"id": pid, "target": "\n".join(prog_roots)})
+                for rd in prog_roots:
+                    root_to_projects.setdefault(rd, set()).add(pid)
+                huntdeck_extra_stats["promoted_projects"] += 1
+                added_any = True
+
+            if added_any:
+                root_to_projects, valid_pid_set, unambiguous_root_to_project, ambiguous_roots = _index_project_roots(
+                    valid_projects
+                )
+                for tid, tname, tname_l, task_roots, cur_bind in unmatched_tasks_detail:
+                    matched_pids = set()
+                    matched_roots = []
+                    for rd in task_roots:
+                        if rd in root_to_projects:
+                            matched_pids |= root_to_projects[rd]
+                            matched_roots.append(rd)
+                    if len(matched_pids) == 1:
+                        new_pid = next(iter(matched_pids))
+                        task_binding_map[tid] = new_pid
+                        task_stats["unmatched"] -= 1
+                        if cur_bind in garbage_pid_set:
+                            task_stats["cleared_garbage"] -= 1
+                        task_stats[_task_root_category(tname_l)] += 1
+                    elif len(matched_pids) > 1:
+                        task_stats["unmatched"] -= 1
+                        task_stats["ambiguous_skipped"] += 1
+                        if len(ambiguous_task_samples) < 20:
+                            ambiguous_task_samples.append({
+                                "task_id": tid,
+                                "name": tname,
+                                "roots": matched_roots,
+                                "candidate_projects": sorted(matched_pids),
+                            })
+
+    task_bindings = [{"id": tid, "bindProject": pid} for tid, pid in task_binding_map.items()]
 
     return ConsolidationPlan(
         garbage_project_ids=garbage_project_ids,
@@ -1541,7 +1631,7 @@ def format_report(
     hde = plan.huntdeck_extra_stats or {}
     if hde.get("total_programs", 0) > 0:
         lines.append(
-            "HuntDeck DB extra match (unmatched tasks vs extra DB programs): total_db_programs=%d | matched_unmatched_tasks=%d (map=%d, giant=%d, other=%d) -> distinct_extra_programs=%d%s"
+            "HuntDeck DB extra match (unmatched tasks vs extra DB programs): total_db_programs=%d | matched_unmatched_tasks=%d (map=%d, giant=%d, other=%d) -> distinct_extra_programs=%d | promoted=%d | skipped_dedup=%d%s"
             % (
                 hde.get("total_programs", 0),
                 hde.get("matched_unmatched_tasks", 0),
@@ -1549,6 +1639,8 @@ def format_report(
                 hde.get("matched_giant_tasks", 0),
                 hde.get("matched_other_tasks", 0),
                 hde.get("distinct_extra_programs", 0),
+                hde.get("promoted_projects", 0),
+                hde.get("skipped_dedup", 0),
                 (f" sample={hde['sample_programs']}" if hde.get("sample_programs") else ""),
             )
         )
@@ -1633,6 +1725,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Also create projects for HuntDeck DB programs with zero historical tasks/assets",
     )
     ap.add_argument(
+        "--include-matched-huntdeck-programs",
+        action="store_true",
+        default=False,
+        help="Also create projects for HuntDeck DB programs uniquely matched by unmatched tasks (with dedup guard)",
+    )
+    ap.add_argument(
         "--local",
         action="store_true",
         default=True,
@@ -1700,6 +1798,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         tasks=tasks,
         huntdeck_programs=huntdeck_programs,
         include_zero_asset_programs=args.include_zero_asset_programs,
+        include_matched_huntdeck_programs=args.include_matched_huntdeck_programs,
     )
 
     backup_files: Optional[List[str]] = None
