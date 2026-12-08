@@ -1179,6 +1179,7 @@ def _build_step_f_js(plan: ConsolidationPlan, apply: bool) -> str:
         "reservedDropTlds": sorted(RESERVED_DROP_TLDS),
     }
     return f"""
+(() => {{
 const CFG = {json.dumps(cfg)};
 const MULTI_SUFFIX = new Set(CFG.multiSuffix);
 const DROP_TLDS = new Set(CFG.reservedDropTlds);
@@ -1188,12 +1189,12 @@ const AMBIG_ROOTS = new Set(CFG.ambiguousRoots);
 const ROOT_TO_PID = CFG.unambiguousRootToProject;
 const SUFFIX_LEAD = new Set(["com","net","org","co","gov","edu","ac","or","ne","go","mil","nic"]);
 
-function looksLikeSuffix(host) {{
+const looksLikeSuffix = (host) => {{
   const parts = String(host || "").trim().replace(/^\\.+|\\.+$/g, "").toLowerCase().split(".");
   return parts.length === 2 && SUFFIX_LEAD.has(parts[0]);
-}}
+}};
 
-function registrable(host) {{
+const registrable = (host) => {{
   const h = String(host || "").trim().replace(/^\\.+|\\.+$/g, "").toLowerCase();
   if (!h) return "";
   const parts = h.split(".");
@@ -1202,9 +1203,9 @@ function registrable(host) {{
     return parts.slice(-3).join(".");
   }}
   return parts.slice(-2).join(".");
-}}
+}};
 
-function extractRootDomain(raw) {{
+const extractRootDomain = (raw) => {{
   let s = String(raw || "").trim();
   if (!s || s.startsWith("#")) return "";
   const up = s.toUpperCase();
@@ -1235,7 +1236,7 @@ function extractRootDomain(raw) {{
   const root = registrable(s);
   if (!root || looksLikeSuffix(root)) return "";
   return root;
-}}
+}};
 
 // 按 pid 分组无歧义根域，便于快速 updateMany
 const pidToExactRoots = {{}};
@@ -1286,7 +1287,7 @@ for (const cname of CFG.collections) {{
   const garbageClearIds = [];
   const FLUSH_BATCH = 1000;
 
-  function flushPid(pid) {{
+  const flushPid = (pid) => {{
     const ids = flushByPid[pid];
     if (!ids || ids.length === 0) return;
     if (CFG.apply) {{
@@ -1296,7 +1297,7 @@ for (const cname of CFG.collections) {{
       updated += ids.length;
     }}
     flushByPid[pid] = [];
-  }}
+  }};
 
   const cursor = coll.find(
     missingOrInvalidFilter,
@@ -1403,6 +1404,7 @@ print("__CONSOLIDATE_JSON__=" + JSON.stringify({{
   projectCounts,
   assetCountUpdated,
 }}));
+}})();
 """
 
 

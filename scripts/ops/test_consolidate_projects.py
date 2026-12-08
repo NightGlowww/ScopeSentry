@@ -358,15 +358,185 @@ class TestHuntdeckSqliteAndFlags(unittest.TestCase):
             self.skipTest("node not installed")
         projects, targets, tasks = TestConsolidationPlan()._sample_db()
         plan = cp.build_consolidation_plan(projects, targets, tasks, id_generator=_seq_id_gen())
-        js = cp._build_step_f_js(plan, apply=True)
+        js_dry = cp._build_step_f_js(plan, apply=False)
+        js_apply = cp._build_step_f_js(plan, apply=True)
+
+        etoro_pid = "6afb1e2ee3460b716c5723fa"
+        artex_pid = "6afad734e3460b716c5723f7"
+        garbage_pid = "6b0c779b89938d3b2951ac82"
+        origin_pid = next(p["id"] for p in plan.created_projects if p["name"] == "origin-energy")
+
+        harness = f"""
+const vm = require("vm");
+function makeHarness(applyScript) {{
+  const store = {{
+    project: [
+      {{ _id: "{etoro_pid}", AssetCount: 0 }},
+      {{ _id: "{artex_pid}", AssetCount: 0 }},
+      {{ _id: "{origin_pid}", AssetCount: 0 }},
+    ],
+    asset: [
+      {{ _id: "a1", rootDomain: "etoro.com", project: "" }},
+      {{ _id: "a2", rootDomain: "sub.originenergy.com.au", project: null }},
+      {{ _id: "a3", rootDomain: "shared-partner.com", project: "" }},
+      {{ _id: "a4", rootDomain: "unknown.io", project: "{garbage_pid}" }},
+      {{ _id: "a5", rootDomain: "etoro.com", project: "{artex_pid}" }},
+    ],
+    subdomain: [
+      {{ _id: "s1", host: "api.etoro.com", project: "" }},
+    ],
+    UrlScan: [
+      {{ _id: "u1", output: "https://portal.originenergy.com.au/login", project: "" }},
+    ],
+    vulnerability: [],
+    PageMonitoring: [
+      {{ _id: "pm1", url: "https://www.etoro.com/home", project: "" }},
+    ],
+  }};
+
+  const normVal = (x) => (x && typeof x === "object" && x._oid) ? x._oid : x;
+
+  function matchVal(val, cond) {{
+    const nv = normVal(val);
+    const nc = normVal(cond);
+    if (nc && typeof nc === "object" && !Array.isArray(nc)) {{
+      if (Object.prototype.hasOwnProperty.call(nc, "$exists")) return nc.$exists ? nv !== undefined : nv === undefined;
+      if (Object.prototype.hasOwnProperty.call(nc, "$in")) return nc.$in.map(normVal).includes(nv);
+      if (Object.prototype.hasOwnProperty.call(nc, "$nin")) return !nc.$nin.map(normVal).includes(nv);
+    }}
+    return nv === nc;
+  }}
+
+  function matchFilter(doc, filter) {{
+    if (!filter || Object.keys(filter).length === 0) return true;
+    for (const [k, v] of Object.entries(filter)) {{
+      if (k === "$and") {{
+        if (!v.every(sub => matchFilter(doc, sub))) return false;
+      }} else if (k === "$or") {{
+        if (!v.some(sub => matchFilter(doc, sub))) return false;
+      }} else {{
+        if (!matchVal(doc[k], v)) return false;
+      }}
+    }}
+    return true;
+  }}
+
+  function makeColl(name) {{
+    return {{
+      countDocuments(filter) {{
+        return store[name].filter(d => matchFilter(d, filter)).length;
+      }},
+      find(filter) {{
+        const rows = store[name].filter(d => matchFilter(d, filter)).map(d => Object.assign({{}}, d));
+        let idx = 0;
+        return {{
+          batchSize() {{ return this; }},
+          hasNext() {{ return idx < rows.length; }},
+          next() {{ return rows[idx++]; }},
+        }};
+      }},
+      updateMany(filter, update) {{
+        let modifiedCount = 0;
+        const setObj = (update && update.$set) || {{}};
+        for (const d of store[name]) {{
+          if (matchFilter(d, filter)) {{
+            for (const [k, v] of Object.entries(setObj)) {{
+              if (d[k] !== v) {{
+                d[k] = v;
+                modifiedCount += 1;
+              }}
+            }}
+          }}
+        }}
+        return {{ modifiedCount }};
+      }},
+      updateOne(filter, update) {{
+        let modifiedCount = 0;
+        const setObj = (update && update.$set) || {{}};
+        for (const d of store[name]) {{
+          if (matchFilter(d, filter)) {{
+            for (const [k, v] of Object.entries(setObj)) {{
+              d[k] = v;
+              modifiedCount = 1;
+            }}
+            break;
+          }}
+        }}
+        return {{ modifiedCount }};
+      }},
+      aggregate(pipeline) {{
+        let rows = store[name].slice();
+        for (const stage of pipeline) {{
+          if (stage.$match) rows = rows.filter(d => matchFilter(d, stage.$match));
+          if (stage.$group) {{
+            const counts = new Map();
+            for (const d of rows) {{
+              const k = d.project;
+              counts.set(k, (counts.get(k) || 0) + 1);
+            }}
+            rows = Array.from(counts.entries()).map(([_id, n]) => ({{ _id, n }}));
+          }}
+        }}
+        return {{ toArray() {{ return rows; }} }};
+      }},
+    }};
+  }}
+
+  const printed = [];
+  const db = {{
+    getCollectionNames() {{ return Object.keys(store); }},
+    getCollection(name) {{ return makeColl(name); }},
+    project: makeColl("project"),
+  }};
+  const ctx = {{
+    db,
+    ObjectId: function(s) {{ return {{ _oid: String(s), toString() {{ return this._oid; }} }}; }},
+    print: (s) => printed.push(String(s)),
+  }};
+  vm.runInNewContext(applyScript, ctx);
+  const line = printed.find(l => l.startsWith("__CONSOLIDATE_JSON__="));
+  return {{ result: JSON.parse(line.slice("__CONSOLIDATE_JSON__=".length)), store }};
+}}
+
+const dryOut = makeHarness({json.dumps(js_dry)});
+const applyOut = makeHarness({json.dumps(js_apply)});
+console.log(JSON.stringify({{ dry: dryOut.result, apply: applyOut.result, store: applyOut.store }}));
+"""
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
-            fh.write(js)
-            path = fh.name
+            fh.write(js_apply)
+            js_path = fh.name
         try:
-            p = subprocess.run(["node", "--check", path], capture_output=True, text=True)
-            self.assertEqual(p.returncode, 0, p.stderr)
+            chk = subprocess.run(["node", "--check", js_path], capture_output=True, text=True)
+            self.assertEqual(chk.returncode, 0, chk.stderr)
         finally:
-            os.unlink(path)
+            os.unlink(js_path)
+
+        p = subprocess.run(["node", "-"], input=harness, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+
+        dry_asset = out["dry"]["collections"]["asset"]
+        apply_asset = out["apply"]["collections"]["asset"]
+        self.assertEqual(dry_asset["updated"], 2)
+        self.assertEqual(apply_asset["updated"], 2)
+        self.assertEqual(apply_asset["ambiguous_skipped"], 1)
+        self.assertEqual(apply_asset["cleared_garbage"], 1)
+        self.assertEqual(apply_asset["after_stamped"], 3)
+
+        by_id = {d["_id"]: d for d in out["store"]["asset"]}
+        self.assertEqual(by_id["a1"]["project"], etoro_pid)
+        self.assertEqual(by_id["a2"]["project"], origin_pid)
+        self.assertEqual(by_id["a3"]["project"], "")
+        self.assertEqual(by_id["a4"]["project"], "")
+        self.assertEqual(by_id["a5"]["project"], artex_pid)
+        self.assertEqual(out["store"]["subdomain"][0]["project"], etoro_pid)
+        self.assertEqual(out["store"]["UrlScan"][0]["project"], origin_pid)
+        self.assertEqual(out["store"]["PageMonitoring"][0]["project"], etoro_pid)
+
+        proj_counts = {d["_id"]: d["AssetCount"] for d in out["store"]["project"]}
+        self.assertEqual(proj_counts[etoro_pid], 1)
+        self.assertEqual(proj_counts[origin_pid], 1)
+        self.assertEqual(proj_counts[artex_pid], 1)
 
     def test_end_to_end_dry_run_and_apply_with_mocked_runner(self):
         projects, targets, tasks = TestConsolidationPlan()._sample_db()
