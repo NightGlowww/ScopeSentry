@@ -1193,7 +1193,7 @@ type listTasksInput struct {
 	Node   string `json:"node,omitempty" jsonschema:"按扫描节点名过滤（list_nodes 获取）"`
 	Sort   string `json:"sort,omitempty" jsonschema:"排序格式 字段:asc|desc（例 creatTime:desc），字段只允许 name/status/progress/creatTime/endTime/taskNum；留空按创建时间倒序。用于「最近跑完的任务」这类问题"`
 	// 产出口径（对齐 ARL-Next 1.5.2）：回答「哪些任务真的扫出了东西 / 哪些白跑了一趟」
-	BindProject string   `json:"bindProject,omitempty" jsonschema:"按归属项目 ObjectID 过滤（list_projects 获取）"`
+	BindProject string   `json:"bindProject,omitempty" jsonschema:"按归属项目 ObjectID 过滤（list_projects 获取），传 __unassigned__ 表示仅看未绑定项目的任务"`
 	AssetYield  string   `json:"assetYield,omitempty" jsonschema:"产出口径：has_asset 有产出 / no_asset 终态且无产出；留空表示不过滤"`
 	AssetTypes  []string `json:"assetTypes,omitempty" jsonschema:"产出维度（site/domain/url/ip/vuln/wih）；留空表示全部维度。不支持的维度会直接报错"`
 }
@@ -1726,7 +1726,7 @@ type createScanTaskInput struct {
 	Filter         map[string][]string `json:"filter,omitempty" jsonschema:"精确过滤，与 search 可组合，filter.project 为项目 ObjectID"`
 	TargetNumber   int                 `json:"targetNumber,omitempty" jsonschema:"search 模式下目标数量上限，0 表示不限制"`
 	TargetIds      []string            `json:"targetIds,omitempty" jsonschema:"select 模式下选中的资产 ObjectID 列表"`
-	BindProject    string              `json:"bindProject,omitempty" jsonschema:"绑定项目 ObjectID，扫描结果归属"`
+	BindProject    string              `json:"bindProject,omitempty" jsonschema:"绑定项目 ObjectID，扫描结果归属；留空时自动按单项目目标、PSL 根域或任务名唯一匹配"`
 	ResultSetID    string              `json:"resultSetId,omitempty" jsonschema:"用结果集当目标（create_result_set 返回的 id）；与 target 不能同时给"`
 	ScheduledTasks bool                `json:"scheduledTasks,omitempty" jsonschema:"是否创建为计划任务（true 时只建周期任务、不额外立刻跑一次；建好后用 list_scheduled_tasks 查看、set_scheduled_task_state 停用）"`
 	Hour           int                 `json:"hour,omitempty" jsonschema:"计划任务间隔-小时"`
@@ -1823,10 +1823,17 @@ func createScanTask(ctx context.Context, _ *mcp.CallToolRequest, input createSca
 	// 之前只调 Insert，参数被静默忽略：agent 以为建了周期任务，实际只跑一次（docs/audit/MCP_GAPS.md §5.5）。
 	// 这里也不再额外插一条一次性任务：传 true 的含义就是「按周期跑」，不该顺手把目标扫一遍。
 	if input.ScheduledTasks {
+		var projects []models.Project
+		if strings.TrimSpace(taskModel.BindProject) == "" && d.projectService != nil {
+			if list, perr := d.projectService.ListProjectsForBind(ctx); perr == nil {
+				projects = list
+			}
+		}
+		taskCommon.ApplyProjectConsistency(taskModel, projects)
 		if err := d.schedulerService.CreateScheduledTask(c, taskModel); err != nil {
 			return errorResult("创建计划任务失败", err)
 		}
-		return jsonToolResult(ginH{
+		res := ginH{
 			"success":       true,
 			"id":            taskModel.ID.Hex(),
 			"scheduled":     true,
@@ -1836,13 +1843,21 @@ func createScanTask(ctx context.Context, _ *mcp.CallToolRequest, input createSca
 			"day":           taskModel.Day,
 			"week":          taskModel.Week,
 			"scheduledTask": taskModel.ScheduledTasks,
-		})
+		}
+		if taskModel.BindProject != "" {
+			res["bindProject"] = taskModel.BindProject
+		}
+		return jsonToolResult(res)
 	}
 	taskID, err := d.taskCommonService.Insert(ctx, taskModel)
 	if err != nil {
 		return errorResult("创建扫描任务失败", err)
 	}
-	return jsonToolResult(ginH{"success": true, "id": taskID})
+	res := ginH{"success": true, "id": taskID}
+	if taskModel.BindProject != "" {
+		res["bindProject"] = taskModel.BindProject
+	}
+	return jsonToolResult(res)
 }
 
 type listAssetsInput struct {

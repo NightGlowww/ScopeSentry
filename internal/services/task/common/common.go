@@ -153,6 +153,15 @@ func NewService() Service {
 
 func (s *service) Insert(ctx context.Context, task *models.Task) (string, error) {
 	// task.TargetSource 分为普通、从资产选择数据进行创建（支持资产、根域名、子域名、url 这里修改原始逻辑 统一为后边的情况）、从项目、从资产、从根域名、从子域名、从url
+	task.BindProject = strings.TrimSpace(task.BindProject)
+	task.Project = CleanProjectSlice(task.Project)
+	if strings.TrimSpace(task.TargetSource) == "project" {
+		if len(task.Project) == 1 && task.BindProject == "" {
+			task.BindProject = task.Project[0]
+		} else if len(task.Project) == 0 && task.BindProject != "" {
+			task.Project = []string{task.BindProject}
+		}
+	}
 	var query models.SearchRequest
 	var target string
 	var err error
@@ -242,6 +251,15 @@ func (s *service) Insert(ctx context.Context, task *models.Task) (string, error)
 	if task.TaskNum == 0 {
 		return "", errors.New("Target is null")
 	}
+	var projects []models.Project
+	if task.BindProject == "" && s.projectService != nil {
+		if list, perr := s.projectService.ListProjectsForBind(ctx); perr != nil {
+			logger.Warn(fmt.Sprintf("autoBindProject list projects failed: %v", perr))
+		} else {
+			projects = list
+		}
+	}
+	ApplyProjectConsistency(task, projects)
 	task.Progress = 0
 	task.CreatTime = helper.GetNowTimeString()
 	task.EndTime = ""

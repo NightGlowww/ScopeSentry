@@ -21,15 +21,16 @@ func TestApplyRunningStatusFilter(t *testing.T) {
 	oid2 := primitive.NewObjectID()
 	wantStopped := bson.M{"$ne": true}
 
-	// 节点集合非空：去掉 status=1，仅按 _id ∈ runningIDs 过滤，并排除 stoppedByUser=true
+	// 节点集合非空：排除终态 3/4，仅按 _id ∈ runningIDs 过滤，并排除 stoppedByUser=true
 	filter := bson.M{"status": constants.TaskStatusRunning, "name": "demo"}
 	applyRunningStatusFilter(filter, map[string]struct{}{
 		oid1.Hex(): {},
 		"bad-hex":  {},
 		oid2.Hex(): {},
 	})
-	if _, hasStatus := filter["status"]; hasStatus {
-		t.Fatalf("snapshot filter must delete status: %+v", filter)
+	wantStatus := bson.M{"$nin": []int{constants.TaskStatusFinished, constants.TaskStatusFailed}}
+	if !reflect.DeepEqual(filter["status"], wantStatus) {
+		t.Fatalf("snapshot filter status = %+v, want %+v", filter["status"], wantStatus)
 	}
 	if !reflect.DeepEqual(filter["stoppedByUser"], wantStopped) {
 		t.Fatalf("stoppedByUser = %+v, want %+v", filter["stoppedByUser"], wantStopped)
@@ -216,6 +217,44 @@ func TestEffectiveTaskStatus(t *testing.T) {
 	// pending 但节点正在跑 -> Running
 	if got := effectiveTaskStatus(models.Task{ID: oid, Status: constants.TaskStatusPending}, running); got != constants.TaskStatusRunning {
 		t.Fatalf("pending+runningSet = %d, want Running(%d)", got, constants.TaskStatusRunning)
+	}
+	// 终态即使未设 stoppedByUser 且出现在 runningSet 中，也保持终态
+	if got := effectiveTaskStatus(models.Task{ID: oid, Status: constants.TaskStatusFinished}, running); got != constants.TaskStatusFinished {
+		t.Fatalf("finished+runningSet = %d, want Finished(%d)", got, constants.TaskStatusFinished)
+	}
+	if got := effectiveTaskStatus(models.Task{ID: oid, Status: constants.TaskStatusFailed}, running); got != constants.TaskStatusFailed {
+		t.Fatalf("failed+runningSet = %d, want Failed(%d)", got, constants.TaskStatusFailed)
+	}
+}
+
+func TestApplyBindProjectFilter(t *testing.T) {
+	// 1. 空值不写过滤条件
+	empty := bson.M{}
+	applyBindProjectFilter(empty, "   ")
+	if len(empty) != 0 {
+		t.Fatalf("empty bindProject should leave filter empty, got %+v", empty)
+	}
+
+	// 2. 特定项目 ID 精确过滤（去空白）
+	specific := bson.M{}
+	applyBindProjectFilter(specific, " 6afb1e2ee3460b716c5723fa ")
+	if specific["bindProject"] != "6afb1e2ee3460b716c5723fa" {
+		t.Fatalf("specific bindProject = %+v", specific)
+	}
+
+	// 3. __unassigned__ 匹配空串 / 不存在 / nil
+	unassigned := bson.M{}
+	applyBindProjectFilter(unassigned, UnassignedBindProject)
+	if _, hasBP := unassigned["bindProject"]; hasBP {
+		t.Fatalf("unassigned filter must not set direct bindProject: %+v", unassigned)
+	}
+	wantOr := []bson.M{
+		{"bindProject": ""},
+		{"bindProject": bson.M{"$exists": false}},
+		{"bindProject": nil},
+	}
+	if !reflect.DeepEqual(unassigned["$or"], wantOr) {
+		t.Fatalf("unassigned $or = %+v, want %+v", unassigned["$or"], wantOr)
 	}
 }
 

@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/Autumn-27/ScopeSentry/internal/constants"
 	"strings"
@@ -57,6 +58,9 @@ func NewRepository() Repository {
 }
 
 func (r *repository) GetProjectsByTag(ctx context.Context, projection bson.M) ([]models.Project, error) {
+	if r == nil || r.collection == nil {
+		return nil, nil
+	}
 	cursor, err := r.collection.Find(ctx, bson.M{}, options.Find().SetProjection(projection))
 	if err != nil {
 		return nil, fmt.Errorf("failed to find projects: %w", err)
@@ -362,6 +366,16 @@ func (r *repository) UpdateAssetsProject(ctx context.Context, rootDomains []stri
 		}
 	}
 
+	if oid, err := primitive.ObjectIDFromHex(projectID); err == nil && r.collection != nil {
+		count, cerr := r.CountProjectAssets(ctx, projectID)
+		if cerr != nil {
+			return cerr
+		}
+		if _, uerr := r.collection.UpdateOne(ctx, bson.M{"_id": oid}, bson.M{"$set": bson.M{"AssetCount": count}}); uerr != nil {
+			return fmt.Errorf("failed to set AssetCount: %w", uerr)
+		}
+	}
+
 	return nil
 }
 
@@ -442,21 +456,25 @@ func (r *repository) assetUpdateProject(ctx context.Context, rootDomains []strin
 	return r.assetAddProject(ctx, rootDomains, collectionName, projectID)
 }
 
-// CountProjectAssets 统计所有资产集合中 project 字段命中该项目的文档总数。
+// CountProjectAssets 统计 asset 集合中 project 字段命中该项目的资产总数，
+// 与 ListProjectsByTag 卡片展示和排序口径保持一致。
 func (r *repository) CountProjectAssets(ctx context.Context, projectID string) (int64, error) {
-	var total int64
-	for _, collectionName := range constants.AssetDBNames {
-		n, err := mongodb.CollectionOrNil(collectionName).CountDocuments(ctx, bson.M{"project": projectID})
-		if err != nil {
-			return total, fmt.Errorf("failed to count assets for collection %s: %w", collectionName, err)
-		}
-		total += n
+	coll := mongodb.CollectionOrNil("asset")
+	if coll == nil {
+		return 0, nil
 	}
-	return total, nil
+	n, err := coll.CountDocuments(ctx, bson.M{"project": projectID})
+	if err != nil {
+		return 0, fmt.Errorf("failed to count assets for collection asset: %w", err)
+	}
+	return n, nil
 }
 
 // SetAssetCount 把统计结果写回项目文档的 AssetCount 字段。
 func (r *repository) SetAssetCount(ctx context.Context, projectID string, count int64) error {
+	if r == nil || r.collection == nil {
+		return errors.New("project collection is not initialized")
+	}
 	id, err := primitive.ObjectIDFromHex(projectID)
 	if err != nil {
 		return fmt.Errorf("invalid project id %s: %w", projectID, err)

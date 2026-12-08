@@ -4,22 +4,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
-	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"sort"
 	"strings"
 	"sync"
 
-	"github.com/Autumn-27/ScopeSentry/internal/services/task/tasksync"
-	"go.mongodb.org/mongo-driver/mongo"
-
-	"github.com/Autumn-27/ScopeSentry/internal/utils/helper"
-	"golang.org/x/sync/errgroup"
-
+	"github.com/Autumn-27/ScopeSentry/internal/constants"
+	"github.com/Autumn-27/ScopeSentry/internal/database/mongodb"
+	dbredis "github.com/Autumn-27/ScopeSentry/internal/database/redis"
+	"github.com/Autumn-27/ScopeSentry/internal/logger"
 	"github.com/Autumn-27/ScopeSentry/internal/models"
 	repo "github.com/Autumn-27/ScopeSentry/internal/repositories/project"
+	"github.com/Autumn-27/ScopeSentry/internal/services/task/tasksync"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/helper"
+	"github.com/Autumn-27/ScopeSentry/internal/utils/nodetasks"
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
+	"golang.org/x/sync/errgroup"
 )
 
 // 同步到项目时可被上层的错误（handler 用它把用户输入问题映射成 400）。
@@ -41,6 +43,8 @@ type Service interface {
 	FindByName(ctx context.Context, name string) (*models.Project, error)
 	// FindByID 按项目 ID 查（ingest 传 projectId 时用它回填项目名，否则任务名会变成一串 ObjectID）
 	FindByID(ctx context.Context, id string) (*models.Project, error)
+	// ListProjectsForBind 返回所有项目的最小集（_id/name/root_domains），用于建任务时自动匹配 bindProject
+	ListProjectsForBind(ctx context.Context) ([]models.Project, error)
 	AddProject(ctx *gin.Context, p *models.Project) error
 	ApplyProjectScope(ctx *gin.Context, p *models.Project) (id string, replaced bool, err error)
 	DeleteProjects(ctx *gin.Context, ids []string, delA bool) error
@@ -157,6 +161,8 @@ func (s *service) GetProjectsData(ctx *gin.Context, search string, pageIndex, pa
 //
 // 一次 aggregate 搞定所有项目，避免每张卡片查一次库（项目多时是 N+1）。
 // 归属看 bindProject —— 那是「任务是为哪个项目跑的」，不是 task.project（资产归属）。
+// 运行中计数遵循 AGENTS.md §3.1：Redis node:*:runningTasks 为唯一权威源，
+// 与项目的 bindProject 任务求交集并排除 stoppedByUser=true 与终态（status=3/4）。
 func (s *service) fillTaskStats(ctx context.Context, result map[string][]models.ProjectBrief) {
 	if s.taskColl == nil {
 		return
@@ -174,27 +180,25 @@ func (s *service) fillTaskStats(ctx context.Context, result map[string][]models.
 	if len(ids) == 0 {
 		return
 	}
-	cur, err := s.taskColl.Aggregate(ctx, []bson.M{
-		{"$match": bson.M{"bindProject": bson.M{"$in": ids}}},
-		{"$sort": bson.M{"creatTime": -1}},
-		{"$group": bson.M{
-			"_id":        "$bindProject",
-			"count":      bson.M{"$sum": 1},
-			"running":    bson.M{"$sum": bson.M{"$cond": []interface{}{bson.M{"$eq": []interface{}{"$status", 1}}, 1, 0}}},
-			"lastAt":     bson.M{"$first": "$creatTime"},
-			"lastStatus": bson.M{"$first": "$status"},
-		}},
-	})
+	hasRedis := dbredis.Client != nil
+	var runningIDs []string
+	if hasRedis {
+		runningIDs = nodetasks.AllRunningIDs(ctx, dbredis.Client)
+	}
+	runningOIDs, runningSet := parseRunningObjectIDs(runningIDs)
+	cur, err := s.taskColl.Aggregate(ctx, buildTaskStatsPipeline(ids, runningOIDs, hasRedis))
 	if err != nil {
 		logger.Error("fillTaskStats aggregate: " + err.Error())
 		return
 	}
 	type row struct {
-		ID         string `bson:"_id"`
-		Count      int    `bson:"count"`
-		Running    int    `bson:"running"`
-		LastAt     string `bson:"lastAt"`
-		LastStatus int    `bson:"lastStatus"`
+		ID          string             `bson:"_id"`
+		Count       int                `bson:"count"`
+		Running     int                `bson:"running"`
+		LastID      primitive.ObjectID `bson:"lastID"`
+		LastAt      string             `bson:"lastAt"`
+		LastStatus  int                `bson:"lastStatus"`
+		LastStopped bool               `bson:"lastStopped"`
 	}
 	var rows []row
 	if err := cur.All(ctx, &rows); err != nil {
@@ -203,6 +207,7 @@ func (s *service) fillTaskStats(ctx context.Context, result map[string][]models.
 	}
 	stats := make(map[string]row, len(rows))
 	for _, r := range rows {
+		r.LastStatus = effectiveLastTaskStatus(r.LastID, r.LastStatus, r.LastStopped, runningSet)
 		stats[r.ID] = r
 	}
 	for tag, list := range result {
@@ -216,6 +221,92 @@ func (s *service) fillTaskStats(ctx context.Context, result map[string][]models.
 		}
 		result[tag] = list
 	}
+}
+
+func parseRunningObjectIDs(ids []string) ([]primitive.ObjectID, map[primitive.ObjectID]struct{}) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	oids := make([]primitive.ObjectID, 0, len(ids))
+	set := make(map[primitive.ObjectID]struct{}, len(ids))
+	for _, raw := range ids {
+		oid, err := primitive.ObjectIDFromHex(strings.TrimSpace(raw))
+		if err != nil {
+			continue
+		}
+		if _, dup := set[oid]; dup {
+			continue
+		}
+		set[oid] = struct{}{}
+		oids = append(oids, oid)
+	}
+	return oids, set
+}
+
+func buildTaskStatsPipeline(ids []string, runningOIDs []primitive.ObjectID, hasRedis bool) []bson.M {
+	var runningExpr bson.M
+	if hasRedis {
+		if len(runningOIDs) > 0 {
+			runningExpr = bson.M{"$sum": bson.M{"$cond": []interface{}{
+				bson.M{"$and": []interface{}{
+					bson.M{"$in": []interface{}{"$_id", runningOIDs}},
+					bson.M{"$ne": []interface{}{"$stoppedByUser", true}},
+					bson.M{"$ne": []interface{}{"$status", constants.TaskStatusFinished}},
+					bson.M{"$ne": []interface{}{"$status", constants.TaskStatusFailed}},
+				}},
+				1,
+				0,
+			}}}
+		} else {
+			// Redis 可用但节点运行集合为空时，禁止与 Mongo status=1 做并集或回退。
+			runningExpr = bson.M{"$sum": 0}
+		}
+	} else {
+		runningExpr = bson.M{"$sum": bson.M{"$cond": []interface{}{
+			bson.M{"$and": []interface{}{
+				bson.M{"$eq": []interface{}{"$status", constants.TaskStatusRunning}},
+				bson.M{"$ne": []interface{}{"$stoppedByUser", true}},
+			}},
+			1,
+			0,
+		}}}
+	}
+	return []bson.M{
+		{"$match": bson.M{"bindProject": bson.M{"$in": ids}}},
+		{"$sort": bson.M{"creatTime": -1}},
+		{"$group": bson.M{
+			"_id":         "$bindProject",
+			"count":       bson.M{"$sum": 1},
+			"running":     runningExpr,
+			"lastID":      bson.M{"$first": "$_id"},
+			"lastAt":      bson.M{"$first": "$creatTime"},
+			"lastStatus":  bson.M{"$first": "$status"},
+			"lastStopped": bson.M{"$first": "$stoppedByUser"},
+		}},
+	}
+}
+
+func effectiveLastTaskStatus(lastID primitive.ObjectID, status int, stoppedByUser bool, runningSet map[primitive.ObjectID]struct{}) int {
+	if stoppedByUser {
+		if status != constants.TaskStatusFinished && status != constants.TaskStatusFailed {
+			return constants.TaskStatusPaused
+		}
+		return status
+	}
+	if status == constants.TaskStatusPending && len(runningSet) > 0 {
+		if _, ok := runningSet[lastID]; ok {
+			return constants.TaskStatusRunning
+		}
+	}
+	return status
+}
+
+// ListProjectsForBind 返回所有项目的最小集（_id/name/root_domains），用于自动绑定扫描任务。
+func (s *service) ListProjectsForBind(ctx context.Context) ([]models.Project, error) {
+	if s == nil || s.projectRepo == nil {
+		return nil, nil
+	}
+	return s.projectRepo.GetProjectsByTag(ctx, bson.M{"_id": 1, "name": 1, "root_domains": 1})
 }
 
 // FindByName 按项目名精确查；不存在返回 (nil, nil)，交给调用方决定新建。

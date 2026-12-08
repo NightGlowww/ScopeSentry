@@ -96,6 +96,19 @@ func (f *fakeProjectService) FindByID(_ context.Context, id string) (*models.Pro
 	return f.projects[id], nil
 }
 
+func (f *fakeProjectService) ListProjectsForBind(_ context.Context) ([]models.Project, error) {
+	if f.findErr != nil {
+		return nil, f.findErr
+	}
+	out := make([]models.Project, 0, len(f.projects))
+	for _, p := range f.projects {
+		if p != nil {
+			out = append(out, *p)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeProjectService) GetTarget(_ *gin.Context, id string) (string, error) {
 	if f.getTargetErr != nil {
 		return "", f.getTargetErr
@@ -329,6 +342,49 @@ func TestCreateScanTaskResultSetIDWiring(t *testing.T) {
 	}
 	if schedSvc.created.TargetSource != "general" {
 		t.Fatalf("scheduled TargetSource=%q, want general", schedSvc.created.TargetSource)
+	}
+}
+
+func TestCreateScanTaskScheduledAutoBind(t *testing.T) {
+	origTaskSvc := d.taskService
+	origSchedSvc := d.schedulerService
+	origProjSvc := d.projectService
+	t.Cleanup(func() {
+		d.taskService = origTaskSvc
+		d.schedulerService = origSchedSvc
+		d.projectService = origProjSvc
+	})
+
+	pid := primitive.NewObjectID()
+	d.taskService = &fakeTaskService{}
+	schedSvc := &fakeSchedulerService{}
+	d.schedulerService = schedSvc
+	d.projectService = &fakeProjectService{
+		projects: map[string]*models.Project{
+			pid.Hex(): {ID: pid, Name: "acme", RootDomains: []string{"acme.com"}},
+		},
+	}
+
+	res, _, err := createScanTask(context.Background(), nil, createScanTaskInput{
+		Name:           "sched-acme",
+		AllNode:        true,
+		Target:         "app.acme.com",
+		ScheduledTasks: true,
+		CycleType:      "daily",
+		Hour:           3,
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("unexpected tool error: %s", toolErrorText(t, res))
+	}
+	if schedSvc.created == nil || schedSvc.created.BindProject != pid.Hex() {
+		t.Fatalf("scheduled created BindProject = %+v, want %s", schedSvc.created, pid.Hex())
+	}
+	got := decodeToolJSON(t, res)
+	if got["bindProject"] != pid.Hex() {
+		t.Fatalf("tool result bindProject = %v, want %s", got["bindProject"], pid.Hex())
 	}
 }
 

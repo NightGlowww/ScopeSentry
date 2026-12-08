@@ -133,7 +133,26 @@ func parseObjectIDSet(ids map[string]struct{}) []primitive.ObjectID {
 	return out
 }
 
-// applyRunningStatusFilter 把「运行中」筛选条件收口到节点声明快照 + 排除 stoppedByUser=true。
+// UnassignedBindProject 用于列表筛选「未归属任何项目」的任务。
+const UnassignedBindProject = "__unassigned__"
+
+func applyBindProjectFilter(filter bson.M, bindProject string) {
+	bp := strings.TrimSpace(bindProject)
+	if bp == "" {
+		return
+	}
+	if bp == UnassignedBindProject {
+		filter["$or"] = []bson.M{
+			{"bindProject": ""},
+			{"bindProject": bson.M{"$exists": false}},
+			{"bindProject": nil},
+		}
+		return
+	}
+	filter["bindProject"] = bp
+}
+
+// applyRunningStatusFilter 把「运行中」筛选条件收口到节点声明快照 + 排除 stoppedByUser=true 与终态（3/4）。
 // 节点集合为空时保留 status=1 兜底，但同样排除 stoppedByUser=true。
 func applyRunningStatusFilter(filter bson.M, runningIDs map[string]struct{}) {
 	filter["stoppedByUser"] = bson.M{"$ne": true}
@@ -142,7 +161,8 @@ func applyRunningStatusFilter(filter bson.M, runningIDs map[string]struct{}) {
 	}
 	in := parseObjectIDSet(runningIDs)
 	if len(in) > 0 {
-		delete(filter, "status")
+		// 即使节点 runningTasks 快照里残留了已收尾的任务 ID，也不能把 status=3/4 的终态任务算进「运行中」。
+		filter["status"] = bson.M{"$nin": []int{constants.TaskStatusFinished, constants.TaskStatusFailed}}
 		filter["_id"] = bson.M{"$in": in}
 	}
 }
@@ -193,9 +213,7 @@ func effectiveTaskStatus(t models.Task, runningIDs map[string]struct{}) int {
 func (s *service) List(ctx *gin.Context, search string, pageIndex, pageSize int, opt ListOptions) ([]models.Task, int64, error) {
 	status, node, bindProject, sortSpec := opt.Status, opt.Node, opt.BindProject, opt.Sort
 	filter := bson.M{}
-	if strings.TrimSpace(bindProject) != "" {
-		filter["bindProject"] = strings.TrimSpace(bindProject)
-	}
+	applyBindProjectFilter(filter, bindProject)
 	if search != "" {
 		filter["name"] = bson.M{"$regex": search, "$options": "i"}
 	}

@@ -164,7 +164,7 @@ const createScanTaskToolDesc = `创建扫描任务。必填 name、node（allNod
 【其他参数】
 - allNode: 自动加入全部在线节点
 - ignore / duplicates: 忽略目标、去重策略
-- bindProject: 绑定项目（结果归属）
+- bindProject: 绑定项目（结果归属；留空时自动按单项目目标、PSL 根域或 huntdeck 任务名唯一匹配）
 - scheduledTasks + cycleType/hour/minute/day/week: 计划任务
 
 根域名完整信息收集推荐两阶段: 先用 general + 仅 SubdomainScan/SubdomainSecurity 扫根域名；
