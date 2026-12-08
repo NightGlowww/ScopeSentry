@@ -428,6 +428,182 @@ class TestHuntdeckSqliteAndFlags(unittest.TestCase):
         finally:
             os.unlink(env_path)
 
+    def test_mongosh_runner_uses_stdin_file_and_line_find(self):
+        seen_cmds = []
+
+        def fake_run(cmd, **kwargs):
+            seen_cmds.append(cmd)
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout='ScopeSentry> __CONSOLIDATE_JSON__={"ok": true}\n',
+                stderr="",
+            )
+
+        with mock.patch.object(cp.subprocess, "run", side_effect=fake_run):
+            # 1) mongo_uri branch
+            r1 = cp.MongoshRunner(mongo_uri="mongodb://127.0.0.1:27017/ScopeSentry")
+            self.assertEqual(r1.run_json("print(1)"), {"ok": True})
+            self.assertIn("--file", seen_cmds[-1])
+            self.assertIn("/dev/stdin", seen_cmds[-1])
+
+            # 2) local docker exec branch
+            r2 = cp.MongoshRunner(db_name="ScopeSentry", container="scopesentry-mongodb")
+            self.assertEqual(r2.run_json("print(1)"), {"ok": True})
+            self.assertIn("--file", seen_cmds[-1])
+            self.assertIn("/dev/stdin", seen_cmds[-1])
+
+            # 3) ssh docker exec branch
+            r3 = cp.MongoshRunner(db_name="ScopeSentry", container="scopesentry-mongodb", ssh_host="prod-tx-sh-app-01")
+            self.assertEqual(r3.run_json("print(1)"), {"ok": True})
+            self.assertIn("--file /dev/stdin", seen_cmds[-1][-1])
+
+    def test_huntdeck_scope_targets_schema_truncated_prefix_and_extra_report(self):
+        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as fh:
+            db_path = fh.name
+        try:
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "CREATE TABLE programs (id INTEGER PRIMARY KEY, platform TEXT, handle TEXT, name TEXT)"
+            )
+            conn.execute(
+                "CREATE TABLE scope_entries (id INTEGER PRIMARY KEY, in_scope INTEGER, removed_at TEXT)"
+            )
+            conn.execute(
+                "CREATE TABLE scope_targets (id INTEGER PRIMARY KEY, program_id INTEGER, scope_entry_id INTEGER, apex TEXT, host TEXT, value TEXT)"
+            )
+            conn.executemany(
+                "INSERT INTO programs VALUES (?, ?, ?, ?)",
+                [
+                    (1, "bugcrowd", "european-space-agency--esa--vdp-program", "ESA VDP"),
+                    (2, "yeswehack", "fdj-united--online-betting-and-gaming", "FDJ United"),
+                    (3, "hackerone", "extra-program-no-hd-tasks", "Extra Unlinked Prog"),
+                    (4, "bugcrowd", "ambiguous-prefix-long-name-one-1", "Ambig One"),
+                    (5, "bugcrowd", "ambiguous-prefix-long-name-two-2", "Ambig Two"),
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO scope_entries VALUES (?, ?, ?)",
+                [
+                    (10, 1, None),   # active in-scope
+                    (11, 0, None),   # out of scope
+                    (12, 1, "2026-12-01T00:00:00Z"),  # soft-deleted
+                    (13, 1, None),   # active in-scope for extra program
+                    (14, 1, None),   # active in-scope for FDJ
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO scope_targets VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    (100, 1, 10, "esa.int", "www.esa.int", "*.esa.int"),
+                    (101, 1, 11, "out-of-scope.esa.org", "", ""),
+                    (102, 1, 12, "removed.esa.net", "", ""),
+                    (103, 2, 14, "fdj.fr", "", ""),
+                    (104, 3, 13, "extraprog.io", "api.extraprog.io", ""),
+                ],
+            )
+            conn.commit()
+            conn.close()
+
+            loaded = cp.load_huntdeck_programs_from_sqlite(db_path)
+            self.assertEqual(
+                loaded[("bugcrowd", "european-space-agency--esa--vdp-program")]["root_domains"],
+                ["esa.int"],
+            )
+            self.assertEqual(
+                loaded[("hackerone", "extra-program-no-hd-tasks")]["root_domains"],
+                ["extraprog.io"],
+            )
+
+            # 验证容器无 python3 时回退 docker cp /data/huntdeck.db（忽略 -wal/-shm 报错）
+            def fake_container_run(cmd, **kwargs):
+                if "python3" in cmd:
+                    return subprocess.CompletedProcess(
+                        cmd, 126, stdout="", stderr="executable file `python3` not found in $PATH"
+                    )
+                if "cp" in cmd:
+                    src = cmd[cmd.index("cp") + 1]
+                    dst = cmd[cmd.index("cp") + 2]
+                    if src.endswith("/data/huntdeck.db"):
+                        shutil.copyfile(db_path, dst)
+                        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="No such container:path")
+                raise AssertionError(f"unexpected cmd: {cmd}")
+
+            with mock.patch.object(cp.subprocess, "run", side_effect=fake_container_run):
+                from_container = cp.load_huntdeck_programs_from_container("huntdeck-huntdeck-1")
+            self.assertEqual(from_container, loaded)
+
+            # 32 字符截断 slug 前缀匹配 + 歧义前缀不乱猜 + 未匹配 map-auto/giant 命中额外 DB program 统计
+            tasks = [
+                {
+                    "_id": "hd1",
+                    "name": "huntdeck-bugcrowd-european-space-agency--esa--vdp-20261121-084515",
+                    "bindProject": "",
+                    "target": "portal.esa.int",
+                },
+                {
+                    "_id": "hd2",
+                    "name": "huntdeck-yeswehack-fdj-united--online-betting-and-g-20261121-084515",
+                    "bindProject": "",
+                    "target": "",
+                },
+                {
+                    "_id": "hd_ambig",
+                    "name": "huntdeck-bugcrowd-ambiguous-prefix-long-name-20261121-084515",
+                    "bindProject": "",
+                    "target": "ambig.example",
+                },
+                {
+                    "_id": "m1",
+                    "name": "map-auto-1732800010-0",
+                    "bindProject": "",
+                    "target": "sub.extraprog.io",
+                },
+                {
+                    "_id": "g1",
+                    "name": "giant-1732800011-0",
+                    "bindProject": "",
+                    "target": "extraprog.io",
+                },
+            ]
+            plan = cp.build_consolidation_plan(
+                [], [], tasks, huntdeck_programs=loaded, include_zero_asset_programs=False, id_generator=_seq_id_gen()
+            )
+            created_names = {p["name"] for p in plan.created_projects}
+            self.assertIn("ESA VDP", created_names)
+            self.assertIn("FDJ United", created_names)
+            # 歧义前缀保留其原始截断名而不误合 DB program，且不会为 extra-program-no-hd-tasks 建空壳
+            self.assertNotIn("Extra Unlinked Prog", created_names)
+            self.assertIn("ambiguous-prefix-long-name", created_names)
+
+            fdj = next(p for p in plan.created_projects if p["name"] == "FDJ United")
+            self.assertEqual(fdj["root_domains"], ["fdj.fr"])
+
+            # extra stats 统计到 2 条未匹配任务命中 1 个额外 HuntDeck program
+            self.assertEqual(plan.huntdeck_extra_stats["total_programs"], 5)
+            self.assertEqual(plan.huntdeck_extra_stats["matched_unmatched_tasks"], 2)
+            self.assertEqual(plan.huntdeck_extra_stats["matched_map_tasks"], 1)
+            self.assertEqual(plan.huntdeck_extra_stats["matched_giant_tasks"], 1)
+            self.assertEqual(plan.huntdeck_extra_stats["distinct_extra_programs"], 1)
+
+            report = cp.format_report(plan, {"collections": {}}, apply=False)
+            self.assertIn("HuntDeck DB extra match", report)
+            self.assertIn("distinct_extra_programs=1", report)
+
+            # 幂等性：截断 slug 创建的 canonical_name 在第二轮不会重复创建
+            projects_after = [dict(p, _id=p["id"]) for p in plan.all_projects_after]
+            bind_map = {b["id"]: b["bindProject"] for b in plan.task_bindings}
+            tasks_after = [dict(t, bindProject=bind_map.get(t["_id"], t["bindProject"])) for t in tasks]
+            plan2 = cp.build_consolidation_plan(
+                projects_after, [], tasks_after, huntdeck_programs=loaded, include_zero_asset_programs=False, id_generator=_seq_id_gen()
+            )
+            self.assertEqual(plan2.created_projects, [])
+            self.assertEqual(plan2.updated_projects, [])
+            self.assertEqual(plan2.task_bindings, [])
+        finally:
+            os.unlink(db_path)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
