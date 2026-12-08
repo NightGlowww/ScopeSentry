@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""consolidate_projects.py 单元测试（纯标准库，离线可跑）。"""
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+import consolidate_projects as cp  # noqa: E402
+import mapping_feeder as mf  # noqa: E402
+
+
+def _seq_id_gen():
+    state = {"n": 0}
+
+    def _gen():
+        state["n"] += 1
+        return f"{state['n']:024x}"
+
+    return _gen
+
+
+class TestHuntdeckParsing(unittest.TestCase):
+    def test_standard_and_batch_suffix(self):
+        self.assertEqual(
+            cp.parse_huntdeck_task_name("huntdeck-bugcrowd-origin-energy-20261121-084515"),
+            ("bugcrowd", "origin-energy"),
+        )
+        self.assertEqual(
+            cp.parse_huntdeck_task_name("huntdeck-bugcrowd-origin-energy-20261121-084515-2"),
+            ("bugcrowd", "origin-energy"),
+        )
+        self.assertEqual(
+            cp.parse_huntdeck_task_name("huntdeck-intigriti-superdrug-20261126-214221"),
+            ("intigriti", "superdrug"),
+        )
+
+    def test_digits_in_slug_and_date_only_and_bare(self):
+        self.assertEqual(
+            cp.parse_huntdeck_task_name("huntdeck-hackerone-acme-v2-20261126-214221"),
+            ("hackerone", "acme-v2"),
+        )
+        self.assertEqual(
+            cp.parse_huntdeck_task_name("huntdeck-intigriti-atolls-20261126"),
+            ("intigriti", "atolls"),
+        )
+        self.assertEqual(
+            cp.parse_huntdeck_task_name("huntdeck-yeswehack-vinted"),
+            ("yeswehack", "vinted"),
+        )
+
+    def test_non_huntdeck_names_return_none(self):
+        for name in ("map-auto-1732800000-0", "giant-1732800000-0", "etoro-scan-1", "huntdeck-only"):
+            self.assertIsNone(cp.parse_huntdeck_task_name(name), name)
+
+
+class TestRootDomainExtraction(unittest.TestCase):
+    def test_psl_urls_wildcards_and_garbage(self):
+        self.assertEqual(cp.extract_root_domain("api.v2.etoro.com"), "etoro.com")
+        self.assertEqual(cp.extract_root_domain("sub.bbc.co.uk"), "bbc.co.uk")
+        self.assertEqual(cp.extract_root_domain("https://portal.felixforus.ca:8443/login?a=1"), "felixforus.ca")
+        self.assertEqual(cp.extract_root_domain("*.sub.vinted.com"), "vinted.com")
+        self.assertEqual(cp.extract_root_domain("1.2.3.4"), "1.2.3.4")
+        self.assertEqual(cp.extract_root_domain("10.0.0.0/8"), "")
+        self.assertEqual(cp.extract_root_domain("ci-rt-20261130030603.invalid"), "")
+        self.assertEqual(cp.extract_root_domain("co.uk"), "")
+        self.assertEqual(cp.extract_root_domain("CMP:Acme Corp"), "")
+
+    def test_multiline_target_dedup(self):
+        raw = "# header\nhttps://a.etoro.com\n*.b.etoro.com, api.bbc.co.uk\nci-rt-1.invalid\n"
+        self.assertEqual(cp.extract_root_domains_from_target(raw), ["etoro.com", "bbc.co.uk"])
+
+
+class TestConsolidationPlan(unittest.TestCase):
+    def _sample_db(self):
+        projects = [
+            {
+                "_id": "6afb1e2ee3460b716c5723fa",
+                "name": "etoro-2026-11",
+                "tag": "custom",
+                "root_domains": ["etoro.com"],
+                "AssetCount": 10,
+            },
+            {
+                "_id": "6afad734e3460b716c5723f7",
+                "name": "artex-own-infra",
+                "tag": "own",
+                "root_domains": ["artex.io"],
+                "AssetCount": 5,
+            },
+            {
+                "_id": "6b0c779b89938d3b2951ac82",
+                "name": "ci-rt-proj-20261130030603",
+                "tag": "ci",
+                "root_domains": ["ci-rt-20261130030603.invalid"],
+                "AssetCount": 0,
+            },
+        ]
+        target_docs = [
+            {"id": "6afb1e2ee3460b716c5723fa", "target": "etoro.com"},
+            {"id": "6afad734e3460b716c5723f7", "target": "artex.io"},
+            {"id": "000000000000000000000000", "target": "orphan.example"},
+            {"id": "6b0c779b89938d3b2951ac82", "target": "ci-rt-20261130030603.invalid"},
+        ]
+        tasks = [
+            # 已绑定合法项目：应保留不动
+            {"_id": "t001", "name": "etoro-prebound", "bindProject": "6afb1e2ee3460b716c5723fa", "target": "etoro.com"},
+            # 显式前缀
+            {"_id": "t002", "name": "etoro-20261201", "bindProject": "", "target": "www.etoro.com"},
+            {"_id": "t003", "name": "artex-scan-1", "bindProject": "", "target": "10.0.0.1"},
+            # HuntDeck 程序 1：两条任务合并到同一项目
+            {
+                "_id": "t004",
+                "name": "huntdeck-bugcrowd-origin-energy-20261121-084515",
+                "bindProject": "",
+                "target": "https://api.originenergy.com.au",
+            },
+            {
+                "_id": "t005",
+                "name": "huntdeck-bugcrowd-origin-energy-20261121-084515-2",
+                "bindProject": "",
+                "target": "portal.originenergy.com.au\norigindigital.com.au",
+            },
+            # HuntDeck 程序 2 与 3 刻意共享一个根域 shared-partner.com，用于测试歧义跳过
+            {
+                "_id": "t006",
+                "name": "huntdeck-hackerone-alpha-20261122-010101",
+                "bindProject": "",
+                "target": "alpha.com\nshared-partner.com",
+            },
+            {
+                "_id": "t007",
+                "name": "huntdeck-intigriti-alpha-20261122-020202",
+                "bindProject": "",
+                "target": "alpha-eu.com\nshared-partner.com",
+            },
+            # map-auto 无歧义命中 originenergy.com.au
+            {
+                "_id": "t008",
+                "name": "map-auto-1732800001-0",
+                "bindProject": "",
+                "target": "sub.originenergy.com.au",
+            },
+            # giant 无歧义命中 alpha.com
+            {
+                "_id": "t009",
+                "name": "giant-1732800002-0",
+                "bindProject": "",
+                "target": "alpha.com\nwww.alpha.com",
+            },
+            # map-auto 命中共享根域 shared-partner.com -> 歧义，必须跳过
+            {
+                "_id": "t010",
+                "name": "map-auto-1732800003-0",
+                "bindProject": "",
+                "target": "api.shared-partner.com",
+            },
+            # map-auto 跨两个不同项目根域 -> 歧义，必须跳过
+            {
+                "_id": "t011",
+                "name": "map-auto-1732800004-0",
+                "bindProject": "",
+                "target": "etoro.com\nartex.io",
+            },
+            # 未命中且之前挂在 CI 脏项目上 -> 清理 bindProject=""
+            {
+                "_id": "t012",
+                "name": "map-auto-1732800005-0",
+                "bindProject": "6b0c779b89938d3b2951ac82",
+                "target": "unknown-domain.org",
+            },
+        ]
+        return projects, target_docs, tasks
+
+    def test_garbage_filtering_and_preservation(self):
+        projects, targets, tasks = self._sample_db()
+        plan = cp.build_consolidation_plan(projects, targets, tasks, id_generator=_seq_id_gen())
+
+        self.assertEqual(plan.garbage_project_ids, ["6b0c779b89938d3b2951ac82"])
+        self.assertEqual(plan.garbage_project_names, ["ci-rt-proj-20261130030603"])
+        self.assertEqual(
+            set(plan.garbage_target_ids),
+            {"000000000000000000000000", "6b0c779b89938d3b2951ac82"},
+        )
+        preserved_ids = {p["id"] for p in plan.preserved_projects}
+        self.assertEqual(preserved_ids, {"6afb1e2ee3460b716c5723fa", "6afad734e3460b716c5723f7"})
+
+    def test_huntdeck_creation_disambiguation_and_task_binding(self):
+        projects, targets, tasks = self._sample_db()
+        plan = cp.build_consolidation_plan(projects, targets, tasks, id_generator=_seq_id_gen())
+
+        # 新建 3 个 HuntDeck 项目：origin-energy / hackerone alpha / intigriti alpha（同名不同平台不撞名）
+        self.assertEqual(len(plan.created_projects), 3)
+        names = {p["name"] for p in plan.created_projects}
+        self.assertEqual(len(names), 3)
+        self.assertIn("origin-energy", names)
+        self.assertIn("alpha", names)
+        self.assertIn("intigriti-alpha", names)
+
+        by_name = {p["name"]: p for p in plan.created_projects}
+        self.assertEqual(by_name["origin-energy"]["tag"], "bugcrowd")
+        self.assertEqual(
+            by_name["origin-energy"]["root_domains"],
+            ["origindigital.com.au", "originenergy.com.au"],
+        )
+
+        # 验证任务绑定映射
+        bind_map = {b["id"]: b["bindProject"] for b in plan.task_bindings}
+        self.assertNotIn("t001", bind_map)  # already_bound
+        self.assertEqual(bind_map["t002"], "6afb1e2ee3460b716c5723fa")
+        self.assertEqual(bind_map["t003"], "6afad734e3460b716c5723f7")
+        self.assertEqual(bind_map["t004"], by_name["origin-energy"]["id"])
+        self.assertEqual(bind_map["t005"], by_name["origin-energy"]["id"])
+        self.assertEqual(bind_map["t008"], by_name["origin-energy"]["id"])
+        self.assertEqual(bind_map["t009"], by_name["alpha"]["id"])
+        # 歧义任务不绑定
+        self.assertNotIn("t010", bind_map)
+        self.assertNotIn("t011", bind_map)
+        # 指向脏项目的未匹配任务被清空
+        self.assertEqual(bind_map["t012"], "")
+
+        self.assertEqual(plan.task_stats["already_bound"], 1)
+        self.assertEqual(plan.task_stats["bound_explicit"], 2)
+        self.assertEqual(plan.task_stats["bound_huntdeck"], 4)
+        self.assertEqual(plan.task_stats["bound_map"], 1)
+        self.assertEqual(plan.task_stats["bound_giant"], 1)
+        self.assertEqual(plan.task_stats["ambiguous_skipped"], 2)
+        self.assertEqual(plan.task_stats["unmatched"], 1)
+        self.assertEqual(plan.task_stats["cleared_garbage"], 1)
+
+        # shared-partner.com 在 ambiguous_roots 中，不在 unambiguous_root_to_project 中
+        self.assertIn("shared-partner.com", plan.ambiguous_roots)
+        self.assertNotIn("shared-partner.com", plan.unambiguous_root_to_project)
+        self.assertEqual(plan.unambiguous_root_to_project["etoro.com"], "6afb1e2ee3460b716c5723fa")
+
+    def test_idempotency(self):
+        projects, targets, tasks = self._sample_db()
+        plan1 = cp.build_consolidation_plan(projects, targets, tasks, id_generator=_seq_id_gen())
+
+        # 构造 Run 1 落库后的新快照
+        projects_after = [dict(p, _id=p["id"]) for p in plan1.all_projects_after]
+        targets_by_id = {
+            d["id"]: dict(d)
+            for d in targets
+            if d["id"] not in set(plan1.garbage_target_ids)
+        }
+        for up in plan1.targets_to_upsert:
+            targets_by_id[up["id"]] = dict(up)
+        bind_map = {b["id"]: b["bindProject"] for b in plan1.task_bindings}
+        tasks_after = []
+        for t in tasks:
+            tc = dict(t)
+            if tc["_id"] in bind_map:
+                tc["bindProject"] = bind_map[tc["_id"]]
+            tasks_after.append(tc)
+
+        plan2 = cp.build_consolidation_plan(
+            projects_after,
+            list(targets_by_id.values()),
+            tasks_after,
+            id_generator=_seq_id_gen(),
+        )
+        self.assertEqual(plan2.garbage_project_ids, [])
+        self.assertEqual(plan2.garbage_target_ids, [])
+        self.assertEqual(plan2.created_projects, [])
+        self.assertEqual(plan2.updated_projects, [])
+        self.assertEqual(plan2.targets_to_upsert, [])
+        self.assertEqual(plan2.task_bindings, [])
+        # Run 2 中：原已绑定 1 + 首次新绑定 8 = 9 条 already_bound；歧义 2 + 未命中 1 保持不变
+        self.assertEqual(plan2.task_stats["already_bound"], 9)
+        self.assertEqual(plan2.task_stats["ambiguous_skipped"], 2)
+        self.assertEqual(plan2.task_stats["unmatched"], 1)
+
+
+class TestHuntdeckSqliteAndFlags(unittest.TestCase):
+    def test_sqlite_enrichment_and_zero_asset_flag(self):
+        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as fh:
+            db_path = fh.name
+        try:
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "CREATE TABLE programs (id INTEGER PRIMARY KEY, platform TEXT, slug TEXT, name TEXT, scope TEXT)"
+            )
+            conn.execute(
+                "CREATE TABLE scopes (program_id INTEGER, target TEXT, in_scope INTEGER)"
+            )
+            conn.execute(
+                "INSERT INTO programs VALUES (1, 'bugcrowd', 'acme', 'Acme Corp (BC)', '[\"*.acme.com\"]')"
+            )
+            conn.execute(
+                "INSERT INTO programs VALUES (2, 'hackerone', 'unused-prog', 'Unused Program', 'unused.io')"
+            )
+            conn.execute("INSERT INTO scopes VALUES (1, 'acme-cdn.net', 1)")
+            conn.execute("INSERT INTO scopes VALUES (1, 'outofscope.org', 0)")
+            conn.commit()
+            conn.close()
+
+            loaded = cp.load_huntdeck_programs_from_sqlite(db_path)
+            self.assertIn(("bugcrowd", "acme"), loaded)
+            self.assertEqual(loaded[("bugcrowd", "acme")]["name"], "Acme Corp (BC)")
+            self.assertEqual(
+                loaded[("bugcrowd", "acme")]["root_domains"],
+                ["acme.com", "acme-cdn.net"],
+            )
+
+            tasks = [
+                {"_id": "t1", "name": "huntdeck-bugcrowd-acme-20261121-010101", "bindProject": "", "target": "api.acme.com"}
+            ]
+            plan_default = cp.build_consolidation_plan(
+                [], [], tasks, huntdeck_programs=loaded, include_zero_asset_programs=False, id_generator=_seq_id_gen()
+            )
+            self.assertEqual(len(plan_default.created_projects), 1)
+            self.assertEqual(plan_default.created_projects[0]["name"], "Acme Corp (BC)")
+
+            plan_inc = cp.build_consolidation_plan(
+                [], [], tasks, huntdeck_programs=loaded, include_zero_asset_programs=True, id_generator=_seq_id_gen()
+            )
+            self.assertEqual(len(plan_inc.created_projects), 2)
+        finally:
+            os.unlink(db_path)
+
+    def test_step_f_js_generation_and_backup_and_cli_defaults(self):
+        projects, targets, tasks = TestConsolidationPlan()._sample_db()
+        plan = cp.build_consolidation_plan(projects, targets, tasks, id_generator=_seq_id_gen())
+        js = cp._build_step_f_js(plan, apply=False)
+        for coll in ("asset", "subdomain", "UrlScan", "vulnerability", "PageMonitoring"):
+            self.assertIn(f'"{coll}"', js)
+        self.assertIn('"shared-partner.com"', js)
+        self.assertIn("AssetCount", js)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            written = cp.write_backups(tmpdir, projects, targets, tasks)
+            self.assertEqual(len(written), 3)
+            for p in written:
+                self.assertTrue(os.path.isfile(p))
+                with open(p, "r", encoding="utf-8") as fh:
+                    json.load(fh)
+
+        ap = cp.build_arg_parser()
+        args = ap.parse_args([])
+        self.assertTrue(args.dry_run)
+        self.assertFalse(args.apply)
+        self.assertFalse(args.include_zero_asset_programs)
+
+    def test_step_f_js_valid_syntax_and_asset_matching(self):
+        if not shutil.which("node"):
+            self.skipTest("node not installed")
+        projects, targets, tasks = TestConsolidationPlan()._sample_db()
+        plan = cp.build_consolidation_plan(projects, targets, tasks, id_generator=_seq_id_gen())
+        js = cp._build_step_f_js(plan, apply=True)
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
+            fh.write(js)
+            path = fh.name
+        try:
+            p = subprocess.run(["node", "--check", path], capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+        finally:
+            os.unlink(path)
+
+    def test_end_to_end_dry_run_and_apply_with_mocked_runner(self):
+        projects, targets, tasks = TestConsolidationPlan()._sample_db()
+        step_f_mock = {
+            "collections": {
+                "asset": {"exists": True, "total": 100, "before_stamped": 5, "updated": 80, "cleared_garbage": 0, "ambiguous_skipped": 10, "unmatched": 5, "after_stamped": 85},
+                "subdomain": {"exists": True, "total": 50, "before_stamped": 2, "updated": 40, "cleared_garbage": 0, "ambiguous_skipped": 5, "unmatched": 3, "after_stamped": 42},
+                "UrlScan": {"exists": True, "total": 20, "before_stamped": 0, "updated": 15, "cleared_garbage": 0, "ambiguous_skipped": 2, "unmatched": 3, "after_stamped": 15},
+                "vulnerability": {"exists": True, "total": 4, "before_stamped": 1, "updated": 2, "cleared_garbage": 0, "ambiguous_skipped": 0, "unmatched": 1, "after_stamped": 3},
+                "PageMonitoring": {"exists": True, "total": 3, "before_stamped": 0, "updated": 2, "cleared_garbage": 0, "ambiguous_skipped": 0, "unmatched": 1, "after_stamped": 2},
+            },
+            "projectCounts": {},
+            "assetCountUpdated": 5,
+        }
+
+        class FakeRunner:
+            def __init__(self, *args, **kwargs):
+                self.calls = []
+
+            def run_json(self, js_body, timeout=300):
+                self.calls.append(js_body)
+                if "db.project.find({})" in js_body:
+                    return {"projects": projects, "targets": targets, "tasks": tasks}
+                if "deletedProjects" in js_body:
+                    return {"deletedProjects": 1, "deletedTargets": 2, "createdProjects": 3, "updatedProjects": 0, "upsertedTargets": 3, "updatedTasks": 9}
+                return step_f_mock
+
+        fake = FakeRunner()
+        with tempfile.TemporaryDirectory() as bdir:
+            with mock.patch.object(cp, "MongoshRunner", return_value=fake):
+                # dry-run 不写备份也不写库
+                rc = cp.main(["--dry-run", "--backup-dir", bdir])
+                self.assertEqual(rc, 0)
+                self.assertEqual(os.listdir(bdir), [])
+                self.assertEqual(len(fake.calls), 2)
+
+                # apply 先写 3 份备份再调写库与 Step F
+                fake.calls.clear()
+                rc2 = cp.main(["--apply", "--backup-dir", bdir])
+                self.assertEqual(rc2, 0)
+                self.assertEqual(
+                    sorted(os.listdir(bdir)),
+                    ["ProjectTargetData.json", "project.json", "task_bind_backup.json"],
+                )
+                self.assertEqual(len(fake.calls), 3)
+
+    def test_dotenv_credential_resolution_without_hardcoded_secrets(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False, encoding="utf-8") as fh:
+            fh.write("# comment\nSS_MONGO_PASS=sample_mongo_val\nSS_REDIS_PASS='sample_redis_val'\nSS_ADMIN_PASS=\"sample_admin_val\"\n")
+            env_path = fh.name
+        try:
+            with mock.patch.dict(os.environ, {"SS_ENV_FILE": env_path}, clear=False):
+                os.environ.pop("SS_MONGO_PASS", None)
+                os.environ.pop("SS_REDIS_PASS", None)
+                os.environ.pop("SS_ADMIN_PASS", None)
+                self.assertEqual(cp._get_config_value(["SS_MONGO_PASS"]), "sample_mongo_val")
+                self.assertEqual(mf._get_secret(["SS_REDIS_PASS"]), "sample_redis_val")
+                self.assertEqual(mf._get_secret(["SS_ADMIN_PASS"]), "sample_admin_val")
+        finally:
+            os.unlink(env_path)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

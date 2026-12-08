@@ -26,15 +26,62 @@ import datetime, json, os, random, subprocess, sys, time, urllib.request
 
 from roots import looks_like_suffix, registrable
 
-BASE = 'http://100.115.186.92:8082'
-SSH = ['ssh', '-o', 'ConnectTimeout=25', 'prod-tx-sh-app-01']
+BASE = os.environ.get('SS_BASE', 'http://100.115.186.92:8082')
+SSH = ['ssh', '-o', 'ConnectTimeout=25', os.environ.get('SS_SSH_HOST', 'prod-tx-sh-app-01')]
 LOCAL = False
 NODE_TASK_KEY = 'NodeTask:node-jp-01'
-MONGO = ['docker', 'exec', 'scopesentry-mongodb', 'mongosh', '-u', 'admin', '-p',
-         'a873b84b7830de8b6bc296ee', '--authenticationDatabase', 'admin', 'ScopeSentry', '--quiet']
+MONGO = ['docker', 'exec', '-i', 'scopesentry-mongodb', 'mongosh', 'ScopeSentry', '--quiet']
 
 
-def login(user='ScopeSentry', password='Ss-Hi9xGw448BHS'):
+def _load_dotenv():
+    """读取脚本同目录（或 SS_ENV_FILE）的 .env 文件，只做轻量 KEY=VALUE 解析。"""
+    candidates = []
+    if os.environ.get('SS_ENV_FILE'):
+        candidates.append(os.environ['SS_ENV_FILE'])
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates.append(os.path.join(here, '.env'))
+    candidates.append(os.path.abspath(os.path.join(here, '..', '..', '.env')))
+    out = {}
+    for path in candidates:
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, 'r', encoding='utf-8', errors='ignore') as fh:
+                for raw in fh:
+                    line = raw.strip()
+                    if not line or line.startswith('#') or '=' not in line:
+                        continue
+                    k, v = line.split('=', 1)
+                    k = k.strip()
+                    v = v.strip()
+                    if len(v) >= 2 and ((v[0] == v[-1] == '"') or (v[0] == v[-1] == "'")):
+                        v = v[1:-1]
+                    if k and k not in out:
+                        out[k] = v
+        except OSError:
+            continue
+    return out
+
+
+def _get_secret(keys, default=''):
+    """按环境变量 -> .env -> 默认值的顺序取值，绝不回显凭据。"""
+    for k in keys:
+        v = os.environ.get(k)
+        if v:
+            return v
+    env_map = _load_dotenv()
+    for k in keys:
+        v = env_map.get(k)
+        if v:
+            return v
+    return default
+
+
+def login(user=None, password=None):
+    user = user or _get_secret(['SS_ADMIN_USER'], 'ScopeSentry')
+    password = password or _get_secret(['SS_ADMIN_PASS'])
+    if not password:
+        raise RuntimeError('missing SS_ADMIN_PASS (set env var or .env next to mapping_feeder.py)')
     req = urllib.request.Request(BASE + '/api/user/login',
                                  data=json.dumps({'username': user, 'password': password}).encode(),
                                  method='POST', headers={'Content-Type': 'application/json'})
@@ -44,9 +91,31 @@ def login(user='ScopeSentry', password='Ss-Hi9xGw448BHS'):
 
 def queue_depth():
     """当前节点队列长度：补任务前先看积压，堆太深就不投。"""
-    p = subprocess.run(SSH + ['docker', 'exec', 'scopesentry-redis', 'redis-cli',
-                              '-a', 'ac6b0cf473fb8d23a0e13ff3', '--no-auth-warning',
-                              'LLEN', NODE_TASK_KEY], capture_output=True, text=True)
+    import shlex
+    redis_pass = _get_secret(['SS_REDIS_PASS', 'REDIS_PASSWORD'])
+    if LOCAL:
+        if redis_pass:
+            p = subprocess.run(
+                ['docker', 'exec', '-e', 'REDISCLI_AUTH=' + redis_pass,
+                 'scopesentry-redis', 'redis-cli', '--no-auth-warning', 'LLEN', NODE_TASK_KEY],
+                capture_output=True, text=True)
+        else:
+            p = subprocess.run(
+                ['docker', 'exec', 'scopesentry-redis', 'sh', '-c',
+                 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning LLEN "$1"',
+                 '_', NODE_TASK_KEY],
+                capture_output=True, text=True)
+    else:
+        if redis_pass:
+            remote = ('IFS= read -r REDISCLI_AUTH; export REDISCLI_AUTH; '
+                      'exec docker exec -i -e REDISCLI_AUTH scopesentry-redis '
+                      'redis-cli --no-auth-warning LLEN ' + shlex.quote(NODE_TASK_KEY))
+            p = subprocess.run(SSH + ['sh -c ' + shlex.quote(remote)],
+                               input=redis_pass + '\n', capture_output=True, text=True)
+        else:
+            inner = 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning LLEN ' + shlex.quote(NODE_TASK_KEY)
+            remote = 'docker exec scopesentry-redis sh -c ' + shlex.quote(inner)
+            p = subprocess.run(SSH + [remote], capture_output=True, text=True)
     try:
         return int((p.stdout or '0').strip() or 0)
     except ValueError:
@@ -54,16 +123,30 @@ def queue_depth():
 
 
 def mongo_eval(js):
-    # ssh 会把剩余参数拼成一条远端 shell 命令，所以 JS 必须整体做 shell 引用，
-    # 否则 JS 里的括号和引号会被远端 bash 吃掉（2026-11-29 实测：print('a|12') 直接语法错）。
     import shlex
+    mongo_user = _get_secret(['SS_MONGO_USER', 'MONGO_INITDB_ROOT_USERNAME'], 'admin')
+    mongo_pass = _get_secret(['SS_MONGO_PASS', 'MONGO_PASS', 'MONGO_INITDB_ROOT_PASSWORD'])
+    auth_js = (
+        'const __u = process.env.SS_MU || process.env.MONGO_INITDB_ROOT_USERNAME || "admin";\n'
+        'const __p = process.env.SS_MP || process.env.MONGO_INITDB_ROOT_PASSWORD || "";\n'
+        'if (__p && !db.getSiblingDB("admin").auth(__u, __p)) { throw new Error("mongo auth failed"); }\n'
+    )
+    payload = auth_js + js + '\n'
     if LOCAL:
-        # 本机直跑：把 mongosh 和命令分开传，绝不能拼成一条字符串当可执行文件
-        # （2026-11-29 实测：--local 下拼串报 OSError: File name too long）。
-        p = subprocess.run(MONGO + ['--eval', js], capture_output=True, text=True)
+        cmd = ['docker', 'exec', '-i', '-e', 'SS_MU=' + mongo_user]
+        if mongo_pass:
+            cmd += ['-e', 'SS_MP=' + mongo_pass]
+        cmd += ['scopesentry-mongodb', 'mongosh', 'ScopeSentry', '--quiet']
+        p = subprocess.run(cmd, input=payload, capture_output=True, text=True)
     else:
-        remote = ' '.join(MONGO) + ' --eval ' + shlex.quote(js)
-        p = subprocess.run(SSH + [remote], capture_output=True, text=True)
+        if mongo_pass:
+            remote = ('IFS= read -r SS_MP; export SS_MP; export SS_MU=' + shlex.quote(mongo_user) + '; '
+                      'exec docker exec -i -e SS_MU -e SS_MP scopesentry-mongodb mongosh ScopeSentry --quiet')
+            p = subprocess.run(SSH + ['sh -c ' + shlex.quote(remote)],
+                               input=mongo_pass + '\n' + payload, capture_output=True, text=True)
+        else:
+            remote = 'docker exec -i scopesentry-mongodb mongosh ScopeSentry --quiet'
+            p = subprocess.run(SSH + [remote], input=payload, capture_output=True, text=True)
     return (p.stdout or p.stderr).strip()
 
 
