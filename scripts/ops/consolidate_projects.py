@@ -53,21 +53,9 @@ from roots import MULTI_SUFFIX, looks_like_suffix, registrable  # noqa: E402
 GARBAGE_PROJECT_PREFIX = "ci-rt-proj-"
 ORPHAN_TARGET_ID = "000000000000000000000000"
 
-# 与 internal/constants/defaults.go AssetDBNames 保持严格一致，用于计算 project.AssetCount
-ASSET_COUNT_COLLECTIONS = (
-    "asset",
-    "subdomain",
-    "DirScanResult",
-    "vulnerability",
-    "SubdomainTakerResult",
-    "PageMonitoring",
-    "SensitiveResult",
-    "UrlScan",
-    "crawler",
-    "RootDomain",
-    "app",
-    "mp",
-)
+# 与 internal/repositories/project/project.go CountProjectAssets / ListProjectsByTag 一致：
+# project.AssetCount 仅统计 live asset 集合文档数（排序与项目卡片展示口径对齐）
+ASSET_COUNT_COLLECTIONS = ("asset",)
 
 # Step F 需要按 rootDomain / host / url 回填 string project 字段的集合
 RESTAMP_COLLECTIONS = (
