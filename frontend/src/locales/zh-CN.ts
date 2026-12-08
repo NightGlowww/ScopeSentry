@@ -486,7 +486,7 @@ export default {
     batchConfirmTip: '把选中的 {n} 条确认为真实漏洞并放回看板？',
     batchRejectTip: '把选中的 {n} 条标记为已忽略？记录会留在隔离区，可随时改回待复核。',
     batchReopenTip: '把选中的 {n} 条改回待复核？',
-    batchDone: '已处置 {n} 条',
+    batchDone: '已处置 {n} 条'
   },
   statFinger: {
     title: '指纹统计',
@@ -1068,8 +1068,7 @@ export default {
     mappingEta: '预计 {n} 天扫完',
     mappingSamples: '未测绘样本：',
     nodesOnline: '节点 {a}/{b} 在线',
-    updateStarted:
-      '更新已开始，服务端会自行下载并替换，稍后可在版本列表看到新版本',
+    updateStarted: '更新已开始，服务端会自行下载并替换，稍后可在版本列表看到新版本',
     nodesHigh: '{n} 台高压 (≥90%)',
     nodesWarm: '{n} 台偏高 (≥70%)',
     nodesFine: '节点内存正常',
@@ -1170,8 +1169,7 @@ export default {
     stalledBanner:
       '节点 {name} 的当前任务已 {n} 分钟没有产出（{module}），队列 {queue} 个任务在等它结束。这个任务八成卡住了，重启节点才能让队列流动。',
     stalledAction: '重启该节点',
-    stalledConfirm:
-      '确认重启节点 {name}？当前任务会被判失败（可重新提交），排队中的任务继续执行。',
+    stalledConfirm: '确认重启节点 {name}？当前任务会被判失败（可重新提交），排队中的任务继续执行。',
     stalledSent: '已向 {name} 发送重启指令',
     clearQueue: '清空队列',
     clearQueueMsg: '清空该节点待领取的任务队列',
@@ -1231,8 +1229,7 @@ export default {
         '节点已不在执行该任务，最后一次进度写入于 {last}（进度 {progress}%），按失败收尾',
       queueExpired:
         '排队超过 {after} 仍未开始（创建于 {created}），已过期并移出队列；需要的话重新测试即可重新排队',
-      queueRejected:
-        '节点入队被拒（队列已满或同前缀任务过多），本次未执行；稍后重试会自动重新排队',
+      queueRejected: '节点入队被拒（队列已满或同前缀任务过多），本次未执行；稍后重试会自动重新排队',
       staleNoProgress:
         '超过 {after} 无进展，且不在任何节点队列里（最后活动 {last}），已自动重投 {autoResume} 次仍未跑起来；多半是节点重启/更新打断了执行'
     },
@@ -1470,7 +1467,8 @@ export default {
     filterByProject: '项目：{p}',
     assignToProject: '归属到项目',
     assignProjectTitle: '批量归属任务到项目',
-    assignProjectTip: '将选中的 {n} 个任务归属到指定项目；选择「解除项目归属」或清空将移除项目归属。',
+    assignProjectTip:
+      '将选中的 {n} 个任务归属到指定项目；选择「解除项目归属」或清空将移除项目归属。',
     assignProjectPlaceholder: '请选择目标项目（留空为解除归属）',
     unassignProject: '解除项目归属（置空）',
     assignProjectSuccess: '已更新 {n} 个任务的项目归属'
@@ -1511,7 +1509,8 @@ export default {
     deleteFilteredDone: '已删除 {count} 条数据',
     ipPageHint: '按 IP 分页 · 共 {total} 个 IP（端口/服务按 IP 合并展示，行数会多于每页 IP 数）',
     ipPortsTruncated: '端口已按单 IP 上限截断',
-    ipPortsTruncatedTip: '该 IP 共 {total} 行端口×服务，列表只显示前 200 行；完整端口请看单 IP 详情',
+    ipPortsTruncatedTip:
+      '该 IP 共 {total} 行端口×服务，列表只显示前 200 行；完整端口请看单 IP 详情',
     copyUrl: '复制 URL',
     copy: '复制',
     multiValueCount: '共 {n} 个值',
@@ -1626,7 +1625,7 @@ export default {
     staleBuild: '系统已发布新版本（{build}），当前页面仍在跑旧代码，可能导致功能异常。',
     staleBuildReload: '点此刷新',
     stalePanelTitle: '系统已发布新版本，当前页面加载的是旧资源',
-    stalePanelHint: '点击下方按钮重新加载（会带版本号绕过缓存）',
+    stalePanelHint: '点击下方按钮重新加载（会带版本号绕过缓存）'
   },
   miniProgram: {
     miniProgramName: '小程序'
@@ -1850,8 +1849,10 @@ export default {
     deduplicationHour: '去重周期',
     deduplicationFlag: '去重开关',
     runNowOne: '立即运行一次',
-    dedupNotApplicableSensitive: '不在去重范围：同一条命中可能被分别研判（确认/忽略），按最新保留会连研判结果一起丢掉',
-    dedupNotApplicablePage: '不在去重范围：每个 URL 只有一条记录（内容与 hash 是数组），没有重复行可去'
+    dedupNotApplicableSensitive:
+      '不在去重范围：同一条命中可能被分别研判（确认/忽略），按最新保留会连研判结果一起丢掉',
+    dedupNotApplicablePage:
+      '不在去重范围：每个 URL 只有一条记录（内容与 hash 是数组），没有重复行可去'
   },
   syslog: {
     levelAll: '全部级别',
@@ -2328,7 +2329,8 @@ export default {
     ignoredAdded: '已加入黑名单',
     ignoredAddedPurged: '已加入黑名单，并清理了 {n} 条历史结果',
     ignoredRemoved: '已从黑名单移除',
-    ignoredHint: '名单在采集时生效：任务与威胁情报命中该仓库即跳过。只加名单不清历史结果时，旧条目仍会显示在列表里。',
+    ignoredHint:
+      '名单在采集时生效：任务与威胁情报命中该仓库即跳过。只加名单不清历史结果时，旧条目仍会显示在列表里。',
     btnRemove: '移除',
     btnCancel: '取消',
     btnCreate: '创建',
@@ -2561,9 +2563,9 @@ export default {
     uptimeSeconds: '运行秒数',
     collectedTime: '采集时间',
     storageUsage: '存储占用',
-  slimEstimate: '试算大字段可回收空间',
-  slimHint: '只做试算，不修改任何数据；真跑需要接口 + confirm=SLIM',
-  slimResult: 'SensitiveBody：{n} 条超过 64KB，可回收约 {reclaim}（试算耗时 {seconds}s）',
+    slimEstimate: '试算大字段可回收空间',
+    slimHint: '只做试算，不修改任何数据；真跑需要接口 + confirm=SLIM',
+    slimResult: 'SensitiveBody：{n} 条超过 64KB，可回收约 {reclaim}（试算耗时 {seconds}s）',
     storageSummary: '合计 {total}；备份大小与耗时基本由最大那个集合决定',
     colCollection: '集合',
     colUsage: '占用',

@@ -9,7 +9,7 @@ import {
   ElDialog,
   ElMessage,
   ElMessageBox,
-  ElPopover,
+  ElPopover
 } from 'element-plus'
 import { Edit, Delete, VideoPlay } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'

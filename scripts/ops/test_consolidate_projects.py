@@ -331,9 +331,11 @@ class TestHuntdeckSqliteAndFlags(unittest.TestCase):
     def test_step_f_js_generation_and_backup_and_cli_defaults(self):
         projects, targets, tasks = TestConsolidationPlan()._sample_db()
         plan = cp.build_consolidation_plan(projects, targets, tasks, id_generator=_seq_id_gen())
+        self.assertEqual(cp.ASSET_COUNT_COLLECTIONS, ("asset",))
         js = cp._build_step_f_js(plan, apply=False)
         for coll in ("asset", "subdomain", "UrlScan", "vulnerability", "PageMonitoring"):
             self.assertIn(f'"{coll}"', js)
+        self.assertIn('"assetCountCollections": ["asset"]', js)
         self.assertIn('"shared-partner.com"', js)
         self.assertIn("AssetCount", js)
 

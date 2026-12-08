@@ -245,9 +245,11 @@ const action = (id: string) => {
           </div>
           <template #dropdown>
             <ElDropdownMenu>
-              <ElDropdownItem :icon="VideoPlay" :command="{ type: 'scan', id: row.id, name: row.name }">{{
-                t('project.newScan')
-              }}</ElDropdownItem>
+              <ElDropdownItem
+                :icon="VideoPlay"
+                :command="{ type: 'scan', id: row.id, name: row.name }"
+                >{{ t('project.newScan') }}</ElDropdownItem
+              >
               <ElDropdownItem :icon="editIcon" :command="{ type: 'edit', id: row.id }">{{
                 t('common.edit')
               }}</ElDropdownItem>
