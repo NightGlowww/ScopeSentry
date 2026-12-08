@@ -212,7 +212,8 @@ export default {
     inheritTimeHint:
       '페이지의 발견 시간 필터를 그대로 이어받았습니다. 시간을 비우면 전체를 내보냅니다',
     clearedTimeHint: '시간을 비웠습니다. 페이지 필터와 무관하게 전체 데이터를 내보냅니다',
-    fieldLoadFailed: '필드 목록을 불러오지 못했습니다: 이 데이터 유형의 내보내기 필드가 설정되지 않았습니다',
+    fieldLoadFailed:
+      '필드 목록을 불러오지 못했습니다: 이 데이터 유형의 내보내기 필드가 설정되지 않았습니다',
     noFieldSelected: '내보내려면 필드를 하나 이상 선택하세요',
     batchProjectPlaceholder: '프로젝트(선택)',
     batchTaskPlaceholder: '작업 이름(선택)',
@@ -495,7 +496,7 @@ export default {
     batchConfirmTip: '선택한 {n}건을 취약점 목록으로 되돌릴까요?',
     batchRejectTip: '선택한 {n}건을 무시 처리할까요? 격리 구역에 남아 되돌릴 수 있습니다.',
     batchReopenTip: '선택한 {n}건을 검토 대기로 되돌릴까요?',
-    batchDone: '{n}건 처리됨',
+    batchDone: '{n}건 처리됨'
   },
   statFinger: {
     title: '핑거프린트 통계',
@@ -1176,7 +1177,8 @@ export default {
     currentTaskIdle: '{n}분째 산출 없음',
     currentTaskModule: '{module} · {target}',
     currentTaskNone: '유휴',
-    currentTaskHint: '이 노드가 지금 실행 중인 모듈과 대상입니다. "산출 없음"은 마지막 진행 기록 이후 경과 시간입니다.',
+    currentTaskHint:
+      '이 노드가 지금 실행 중인 모듈과 대상입니다. "산출 없음"은 마지막 진행 기록 이후 경과 시간입니다.',
     currentTaskMore: '추가로 {n}개 작업 실행 중',
     elapsedMinutes: '{n}분째',
     elapsedHours: '{n}시간째',
@@ -1224,7 +1226,8 @@ export default {
       '이 노드를 기다리는 작업 {n}개: 노드는 한 번에 하나만 실행하므로 앞 작업이 끝나야 시작됩니다'
   },
   task: {
-    runNowConfirm: '"{name}"을(를) 현재 설정으로 지금 실행할까요? 별도 스캔 작업이 생성되며 주기는 그대로입니다.',
+    runNowConfirm:
+      '"{name}"을(를) 현재 설정으로 지금 실행할까요? 별도 스캔 작업이 생성되며 주기는 그대로입니다.',
     runNowOk: '"{name}" 실행을 시작했습니다',
     yieldFilter: '자산 산출',
     yieldHas: '산출 있음',
@@ -1322,8 +1325,10 @@ export default {
     elapsedInclQueueTip:
       '이 작업에는 시작 시간이 없어(초기 버전은 기록하지 않음) 생성 시점부터 계산하며 대기 시간이 포함됩니다. 실제 스캔 시간은 "작업 진행" 창에서 따로 표시됩니다.',
     wallClock: '실제 경과 {wall}, 그중 스캔 {scan}, 나머지 {idle}는 대기/재시작/일시정지',
-    wallClockPaused: '실제 경과 {wall}, 그중 스캔 {scan} (현재 일시정지 상태이며 일시정지 시간도 경과에 포함)',
-    wallClockOnly: '실제 경과 {wall} (현재 페이지가 전체 대상을 포함하지 않아 스캔/공백을 분리할 수 없음)',
+    wallClockPaused:
+      '실제 경과 {wall}, 그중 스캔 {scan} (현재 일시정지 상태이며 일시정지 시간도 경과에 포함)',
+    wallClockOnly:
+      '실제 경과 {wall} (현재 페이지가 전체 대상을 포함하지 않아 스캔/공백을 분리할 수 없음)',
     deleteFilter: '필터로 삭제',
     deleteFilterNeedCond: '먼저 검색어나 상태를 지정하세요',
     deleteFilterSearch: '(검색: {q})',
@@ -1380,7 +1385,8 @@ export default {
     retest: '재검사',
     interruptedHint: '중단됨 · 다시 실행 필요',
     reconciledHint: '순찰로 마감됨(사유는 마우스를 올려 확인)',
-    interruptedTip: '어느 노드 대기열에도 없습니다. 대기로 되돌린 뒤 재배포되지 않았으니 다시 실행하세요',
+    interruptedTip:
+      '어느 노드 대기열에도 없습니다. 대기로 되돌린 뒤 재배포되지 않았으니 다시 실행하세요',
     delTask: '작업 삭제',
     delAsset: '자산도 함께 삭제:',
     lastTime: '마지막 실행',
@@ -1496,14 +1502,16 @@ export default {
     exportXlsxRangeHint:
       '기간은 선택 사항입니다: 비워 두면 이 작업의 전체 산출물을, 지정하면 해당 기간의 기록만 내보냅니다',
     bindProjectPlaceholder: '비워 두면 루트 도메인으로 기존 프로젝트에 자동 연결됩니다',
-    bindProjectHint: '작업을 연결할 프로젝트를 선택하세요. 비워 두면 대상 루트 도메인이 단일 프로젝트와 일치할 때 자동 연결됩니다.',
+    bindProjectHint:
+      '작업을 연결할 프로젝트를 선택하세요. 비워 두면 대상 루트 도메인이 단일 프로젝트와 일치할 때 자동 연결됩니다.',
     projectAll: '전체 프로젝트',
     unassignedProject: '미배정 프로젝트',
     filterByProjectPlaceholder: '프로젝트별 필터',
     filterByProject: '프로젝트: {p}',
     assignToProject: '프로젝트에 배정',
     assignProjectTitle: '작업을 프로젝트에 일괄 배정',
-    assignProjectTip: '선택한 작업 {n}개를 프로젝트에 배정합니다. 배정 해제를 선택하거나 비우면 프로젝트 연결이 해제됩니다.',
+    assignProjectTip:
+      '선택한 작업 {n}개를 프로젝트에 배정합니다. 배정 해제를 선택하거나 비우면 프로젝트 연결이 해제됩니다.',
     assignProjectPlaceholder: '대상 프로젝트를 선택하세요 (비우면 배정 해제)',
     unassignProject: '프로젝트 배정 해제 (비우기)',
     assignProjectSuccess: '작업 {n}개의 프로젝트 배정을 업데이트했습니다'
@@ -1545,7 +1553,8 @@ export default {
     ipPageHint:
       'IP 기준 페이지 · 총 {total}개 IP (포트/서비스는 IP별로 병합되어 행 수가 페이지당 IP 수보다 많을 수 있습니다)',
     ipPortsTruncated: '포트 목록 잘림',
-    ipPortsTruncatedTip: '이 IP는 포트×서비스 {total}행이며, 목록은 앞 200행만 표시합니다. 전체 목록은 IP 상세에서 확인하세요',
+    ipPortsTruncatedTip:
+      '이 IP는 포트×서비스 {total}행이며, 목록은 앞 200행만 표시합니다. 전체 목록은 IP 상세에서 확인하세요',
     copyUrl: 'URL 복사',
     copy: '복사',
     multiValueCount: '값 {n}개',
@@ -1659,7 +1668,7 @@ export default {
       '새 버전({build})이 배포되었습니다. 현재 페이지는 이전 코드를 실행 중이라 일부 기능이 비정상일 수 있습니다.',
     staleBuildReload: '지금 새로고침',
     stalePanelTitle: '새 버전이 배포되었습니다. 현재 페이지는 이전 리소스를 실행 중입니다',
-    stalePanelHint: '아래 버튼을 누르면 다시 로드합니다(버전 쿼리로 캐시를 우회합니다)',
+    stalePanelHint: '아래 버튼을 누르면 다시 로드합니다(버전 쿼리로 캐시를 우회합니다)'
   },
   miniProgram: {
     miniProgramName: '미니 프로그램'
@@ -1794,7 +1803,8 @@ export default {
     disabled: '사용 중지',
     disable: '사용 중지',
     enable: '사용',
-    disableConfirm: '"{name}"을(를) 사용 중지할까요? 이 템플릿을 참조하는 스캔 템플릿은 더 이상 노드로 내려보내지 않습니다.',
+    disableConfirm:
+      '"{name}"을(를) 사용 중지할까요? 이 템플릿을 참조하는 스캔 템플릿은 더 이상 노드로 내려보내지 않습니다.',
     disableBatch: '선택 항목 사용 중지 ({n})',
     stateOk: '"{name}" {state} 상태로 변경되었습니다',
     critical: '치명적',
@@ -1889,7 +1899,8 @@ export default {
     deduplicationHour: '중복 제거 주기',
     deduplicationFlag: '중복 제거 활성화',
     runNowOne: '즉시 한 번 실행',
-    dedupNotApplicableSensitive: '중복 제거 대상 아님: 같은 적중이 개별 판정(확인/무시)될 수 있어 최신만 남기면 판정 결과가 사라집니다',
+    dedupNotApplicableSensitive:
+      '중복 제거 대상 아님: 같은 적중이 개별 판정(확인/무시)될 수 있어 최신만 남기면 판정 결과가 사라집니다',
     dedupNotApplicablePage: '중복 제거 대상 아님: URL 당 문서가 하나뿐이라 중복 행이 없습니다'
   },
   syslog: {
@@ -2364,7 +2375,8 @@ export default {
     ignoredAdded: '블랙리스트에 추가되었습니다',
     ignoredAddedPurged: '블랙리스트에 추가하고 결과 {n}건을 정리했습니다',
     ignoredRemoved: '블랙리스트에서 제거되었습니다',
-    ignoredHint: '수집 시 적용됩니다. 작업과 위협 피드가 이 저장소를 건너뜁니다. 기존 결과 정리를 선택하지 않으면 목록에 그대로 남습니다.',
+    ignoredHint:
+      '수집 시 적용됩니다. 작업과 위협 피드가 이 저장소를 건너뜁니다. 기존 결과 정리를 선택하지 않으면 목록에 그대로 남습니다.',
     btnRemove: '제거',
     btnCancel: '취소',
     btnCreate: '생성',
@@ -2602,9 +2614,9 @@ export default {
     uptimeSeconds: '가동 초',
     collectedTime: '수집 시간',
     storageUsage: '저장 공간 사용량',
-  slimEstimate: '대용량 필드 회수 가능 공간 계산',
-  slimHint: '시산만 수행하며 데이터는 변경되지 않습니다. 실제 실행은 API + confirm=SLIM 필요',
-  slimResult: 'SensitiveBody: {n}건이 64KB 초과, 약 {reclaim} 회수 가능 (시산 {seconds}초)',
+    slimEstimate: '대용량 필드 회수 가능 공간 계산',
+    slimHint: '시산만 수행하며 데이터는 변경되지 않습니다. 실제 실행은 API + confirm=SLIM 필요',
+    slimResult: 'SensitiveBody: {n}건이 64KB 초과, 약 {reclaim} 회수 가능 (시산 {seconds}초)',
     storageSummary: '합계 {total}; 백업 크기와 소요 시간은 가장 큰 컬렉션이 좌우합니다',
     colCollection: '컬렉션',
     colUsage: '사용량',
@@ -2743,7 +2755,8 @@ export default {
     selectFirst: '먼저 저장할 자산을 선택하세요',
     saved: '결과 집합 저장됨: {id} ({n}개)',
     saveFailed: '결과 집합 저장 실패',
-    unsupportedType: '이 자산 유형은 결과 집합으로 저장할 수 없습니다(asset / RootDomain / subdomain / UrlScan)',
+    unsupportedType:
+      '이 자산 유형은 결과 집합으로 저장할 수 없습니다(asset / RootDomain / subdomain / UrlScan)',
     saveEntry: '결과 집합으로 저장',
     createTask: '작업 생성'
   }

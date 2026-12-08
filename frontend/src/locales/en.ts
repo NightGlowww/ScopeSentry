@@ -15,7 +15,8 @@ export default {
     required_fields: 'Required parameters are missing',
     name_exists: 'A record with this name already exists',
     task: {
-      target_null: 'This task has no targets: fill in scan targets first or bind a project to bring them in',
+      target_null:
+        'This task has no targets: fill in scan targets first or bind a project to bring them in',
       url_null: 'The page-monitoring URL is empty',
       node_null: 'Pick at least one node, or turn on "join all online nodes automatically"',
       rate_limited: 'Too many requests, please try again later',
@@ -186,7 +187,8 @@ export default {
       'The record exists but the file is gone from disk (container rebuild / manual cleanup). Export again, or delete this record.',
     batchTab: 'Batch export',
     inheritTimeHint: 'Inherited the page-time filter; clear the time to export everything',
-    fieldLoadFailed: 'Failed to load the field list: export fields are not configured for this data type',
+    fieldLoadFailed:
+      'Failed to load the field list: export fields are not configured for this data type',
     noFieldSelected: 'Select at least one field to export',
     clearedTimeHint: 'Time cleared: everything will be exported regardless of the page filter',
     batchProjectPlaceholder: 'Project (optional)',
@@ -494,9 +496,10 @@ export default {
     batchReject: 'Ignore selected',
     batchReopen: 'Reopen selected',
     batchConfirmTip: 'Restore {n} selected record(s) to the findings list?',
-    batchRejectTip: 'Mark {n} selected record(s) as ignored? They stay in quarantine and can be reopened.',
+    batchRejectTip:
+      'Mark {n} selected record(s) as ignored? They stay in quarantine and can be reopened.',
     batchReopenTip: 'Move {n} selected record(s) back to pending review?',
-    batchDone: '{n} record(s) updated',
+    batchDone: '{n} record(s) updated'
   },
   statFinger: {
     title: 'Fingerprint statistics',
@@ -1198,7 +1201,8 @@ export default {
     elapsedMinutes: '{n} min',
     elapsedHours: '{n} h',
     currentTaskNone: 'Idle',
-    currentTaskHint: 'The module and target this node is running now; "no output" is how long since it last wrote progress',
+    currentTaskHint:
+      'The module and target this node is running now; "no output" is how long since it last wrote progress',
     currentTaskMore: '{n} more task(s) running',
     stalledBanner:
       'Node {name} has produced nothing for {n} minutes ({module}) while {queue} tasks wait behind it. The task is most likely stuck; restarting the node is what unblocks the queue.',
@@ -1231,7 +1235,8 @@ export default {
     restartMsg: 'Only supports Docker'
   },
   task: {
-    runNowConfirm: 'Run "{name}" now with its current settings? This creates a separate scan task and keeps the schedule.',
+    runNowConfirm:
+      'Run "{name}" now with its current settings? This creates a separate scan task and keeps the schedule.',
     runNowOk: 'Triggered "{name}"',
     yieldFilter: 'Asset yield',
     yieldHas: 'Has output',
@@ -1320,9 +1325,12 @@ export default {
     elapsedInclQueue: ' (incl. queue)',
     elapsedInclQueueTip:
       'This task has no start time (older builds did not record it), so the duration counts from creation and includes queueing. The actual scanning time is shown separately in the Task Progress dialog.',
-    wallClock: 'Wall clock {wall}; actual scanning {scan}; the other {idle} was queueing, restarts or pauses',
-    wallClockPaused: 'Wall clock {wall}; actual scanning {scan} (the task is paused, and paused time counts in the wall clock)',
-    wallClockOnly: 'Wall clock {wall} (this page does not cover every target, so scanning vs idle cannot be split)',
+    wallClock:
+      'Wall clock {wall}; actual scanning {scan}; the other {idle} was queueing, restarts or pauses',
+    wallClockPaused:
+      'Wall clock {wall}; actual scanning {scan} (the task is paused, and paused time counts in the wall clock)',
+    wallClockOnly:
+      'Wall clock {wall} (this page does not cover every target, so scanning vs idle cannot be split)',
     deleteFilter: 'Delete by filter',
     deleteFilterNeedCond: 'Enter a keyword or pick a status first',
     deleteFilterSearch: '(keyword: {q})',
@@ -1402,7 +1410,8 @@ export default {
     retest: 'Retest',
     interruptedHint: 'Interrupted · retest to resume',
     reconciledHint: 'Closed by watchdog (hover for reason)',
-    interruptedTip: 'Not in any node queue: reconcile reset it to pending without re-dispatch; retest manually',
+    interruptedTip:
+      'Not in any node queue: reconcile reset it to pending without re-dispatch; retest manually',
     delTask: 'Delete Task',
     delAsset: 'Delete assets at the same time:',
     lastTime: 'Last Run',
@@ -1504,14 +1513,16 @@ export default {
     createNewProject: 'Create New Project',
     selectProject: 'Select Project',
     bindProjectPlaceholder: 'Leave empty to auto-match existing project by root domain',
-    bindProjectHint: 'Bind this task to a project; if left empty, the system will auto-match a unique existing project by target root domain.',
+    bindProjectHint:
+      'Bind this task to a project; if left empty, the system will auto-match a unique existing project by target root domain.',
     projectAll: 'All Projects',
     unassignedProject: 'Unassigned',
     filterByProjectPlaceholder: 'Filter by project',
     filterByProject: 'Project: {p}',
     assignToProject: 'Assign to Project',
     assignProjectTitle: 'Assign Tasks to Project',
-    assignProjectTip: 'Assign the {n} selected task(s) to a project; choose Unassign or clear to remove project binding.',
+    assignProjectTip:
+      'Assign the {n} selected task(s) to a project; choose Unassign or clear to remove project binding.',
     assignProjectPlaceholder: 'Select target project (leave empty to unassign)',
     unassignProject: 'Unassign project (clear)',
     assignProjectSuccess: 'Updated project assignment for {n} task(s)'
@@ -1554,7 +1565,8 @@ export default {
     ipPageHint:
       'Paged by IP · {total} IPs in total (ports and services are merged per IP, so rows can outnumber the IPs per page)',
     ipPortsTruncated: 'Ports truncated',
-    ipPortsTruncatedTip: 'This IP has {total} port×service rows; the list shows the first 200. Open the IP detail for the full list',
+    ipPortsTruncatedTip:
+      'This IP has {total} port×service rows; the list shows the first 200. Open the IP detail for the full list',
     copyUrl: 'Copy URL',
     copy: 'Copy',
     multiValueCount: '{n} values',
@@ -1570,7 +1582,8 @@ export default {
     filterTask: 'Task: {list}',
     filterProject: 'Project: {n}',
     bodyTruncated: 'The body is large; only the first 2 MB is shown ({mb} MB in total)',
-    bodySlimmed: 'Only part of the body is kept in storage (original {mb} MB; trimmed by the storage slimming policy)',
+    bodySlimmed:
+      'Only part of the body is kept in storage (original {mb} MB; trimmed by the storage slimming policy)',
     filterApplied: 'Filters applied:',
     clearFilters: 'Clear filters',
     llmNoId: 'This record has no id, so it cannot be judged',
@@ -1670,7 +1683,8 @@ export default {
       'A new version ({build}) has been released; this page still runs the old code and may misbehave.',
     staleBuildReload: 'Reload now',
     stalePanelTitle: 'A new version has been released; this page is still running old assets',
-    stalePanelHint: 'Use the button below to reload (it adds a version query so the cache is bypassed)',
+    stalePanelHint:
+      'Use the button below to reload (it adds a version query so the cache is bypassed)'
   },
   miniProgram: {
     miniProgramName: 'Mini Program'
@@ -1805,7 +1819,8 @@ export default {
     disabled: 'Disabled',
     disable: 'Disable',
     enable: 'Enable',
-    disableConfirm: 'Disable "{name}"? Scan templates that reference it will stop sending it to nodes.',
+    disableConfirm:
+      'Disable "{name}"? Scan templates that reference it will stop sending it to nodes.',
     disableBatch: 'Disable selected ({n})',
     stateOk: '"{name}" is now {state}',
     critical: 'Critical',
@@ -1864,7 +1879,8 @@ export default {
     scopeProjectRead: 'project:read (project list and detail, read-only)',
     scopeProjectWrite: 'project:write (create projects, bind tasks)',
     scopeTemplateRead: 'template:read (scan templates and policies, read-only)',
-    scopeTemplateWrite: 'template:write (add/update/delete or disable templates and fingerprint rules)',
+    scopeTemplateWrite:
+      'template:write (add/update/delete or disable templates and fingerprint rules)',
     scopePluginRead: 'plugin:read (plugins and modules, read-only)',
     scopeSystemRead: 'system:read (backup list/status, system info)',
     scopeToolCount: '{n} tools',
@@ -1901,8 +1917,10 @@ export default {
     deduplicationHour: 'Deduplication cycle',
     deduplicationFlag: 'Deduplication switch',
     runNowOne: 'Run once immediately',
-    dedupNotApplicableSensitive: 'Not deduplicated: hits can be triaged separately (confirmed/ignored); keeping only the newest would drop that state',
-    dedupNotApplicablePage: 'Not deduplicated: one document per URL (content and hashes are arrays), so there are no duplicate rows'
+    dedupNotApplicableSensitive:
+      'Not deduplicated: hits can be triaged separately (confirmed/ignored); keeping only the newest would drop that state',
+    dedupNotApplicablePage:
+      'Not deduplicated: one document per URL (content and hashes are arrays), so there are no duplicate rows'
   },
   syslog: {
     levelAll: 'All levels',
@@ -2382,12 +2400,14 @@ export default {
     ignoredReason: 'Reason',
     ignoredPurge: 'Also delete results already stored for this repo (irreversible)',
     ignoredPurgeTitle: 'Confirm cleanup',
-    ignoredPurgeConfirm: 'All stored results for {repo} will be deleted and cannot be recovered. Continue?',
+    ignoredPurgeConfirm:
+      'All stored results for {repo} will be deleted and cannot be recovered. Continue?',
     ignoredRepoRequired: 'Enter the full repository name',
     ignoredAdded: 'Added to the blacklist',
     ignoredAddedPurged: 'Added to the blacklist and removed {n} stored results',
     ignoredRemoved: 'Removed from the blacklist',
-    ignoredHint: 'Applied during collection: tasks and threat feeds skip this repository. Leaving the cleanup unchecked keeps existing rows in the list.',
+    ignoredHint:
+      'Applied during collection: tasks and threat feeds skip this repository. Leaving the cleanup unchecked keeps existing rows in the list.',
     btnRemove: 'Remove',
     btnCancel: 'Cancel',
     btnCreate: 'Create',
@@ -2628,9 +2648,10 @@ export default {
     uptimeSeconds: 'Uptime (seconds)',
     collectedTime: 'Collected at',
     storageUsage: 'Storage usage',
-  slimEstimate: 'Estimate reclaimable space',
-  slimHint: 'Dry run only: nothing is modified; executing requires the API with confirm=SLIM',
-  slimResult: 'SensitiveBody: {n} docs exceed 64KB, about {reclaim} reclaimable (dry run took {seconds}s)',
+    slimEstimate: 'Estimate reclaimable space',
+    slimHint: 'Dry run only: nothing is modified; executing requires the API with confirm=SLIM',
+    slimResult:
+      'SensitiveBody: {n} docs exceed 64KB, about {reclaim} reclaimable (dry run took {seconds}s)',
     storageSummary:
       '{total} in total; backup size and duration are driven by the largest collection',
     colCollection: 'Collection',
@@ -2770,7 +2791,8 @@ export default {
     selectFirst: 'Select the assets to save first',
     saved: 'Saved result set {id} ({n} targets)',
     saveFailed: 'Failed to save result set',
-    unsupportedType: 'This asset type cannot be saved as a result set (asset / RootDomain / subdomain / UrlScan only)',
+    unsupportedType:
+      'This asset type cannot be saved as a result set (asset / RootDomain / subdomain / UrlScan only)',
     saveEntry: 'Save as result set',
     createTask: 'New task'
   }

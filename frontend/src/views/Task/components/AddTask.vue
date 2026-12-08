@@ -483,26 +483,26 @@ const targetNumber = ref(0)
 // 计划任务把 resultSetId 落库、每轮重新读（结果集更新后下一轮生效）。
 const targetSourceOptions = computed(() => {
   const base = [
-  {
-    label: t('task.general'),
-    value: 'general'
-  },
-  {
-    label: t('task.fromProject'),
-    value: 'project'
-  },
-  {
-    label: t('task.fromAsset'),
-    value: 'asset'
-  },
-  {
-    label: t('task.fromRootDomain'),
-    value: 'RootDomain'
-  },
-  {
-    label: t('task.fromSubdomain'),
-    value: 'subdomain'
-  },
+    {
+      label: t('task.general'),
+      value: 'general'
+    },
+    {
+      label: t('task.fromProject'),
+      value: 'project'
+    },
+    {
+      label: t('task.fromAsset'),
+      value: 'asset'
+    },
+    {
+      label: t('task.fromRootDomain'),
+      value: 'RootDomain'
+    },
+    {
+      label: t('task.fromSubdomain'),
+      value: 'subdomain'
+    }
   ]
   base.push({
     label: t('task.fromResultSet'),
@@ -524,7 +524,9 @@ const loadResultSets = async (force = false) => {
     const res = await listResultSetApi()
     const list = ((res?.data || {}) as { list?: any[] }).list || []
     resultSetOptions.value = list.map((x) => ({
-      label: `${x.total} 条 · ${x.type || '-'} · ${String(x.createdAt || '').slice(0, 19).replace('T', ' ')}`,
+      label: `${x.total} 条 · ${x.type || '-'} · ${String(x.createdAt || '')
+        .slice(0, 19)
+        .replace('T', ' ')}`,
       value: x.id
     }))
   } catch (error) {

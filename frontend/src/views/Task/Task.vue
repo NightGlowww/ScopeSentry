@@ -25,7 +25,7 @@ import {
   ElAlert,
   ElSelect,
   ElOption,
-  ElDatePicker,
+  ElDatePicker
 } from 'element-plus'
 import { Table, TableColumn } from '@/components/Table'
 import { useTable } from '@/hooks/web/useTable'
@@ -275,7 +275,9 @@ const taskColums = reactive<TableColumn[]>([
             ? { label: t('task.queuedHeavy'), tip: t('task.queuedHeavyTip') }
             : null
         const snap = snapKind
-          ? h('div', { class: 'task-progress-sub is-queued-snapshot', title: snapKind.tip }, [snapKind.label])
+          ? h('div', { class: 'task-progress-sub is-queued-snapshot', title: snapKind.tip }, [
+              snapKind.label
+            ])
           : null
         return h('div', { class: 'task-progress-cell' }, [
           bar,
@@ -314,11 +316,7 @@ const taskColums = reactive<TableColumn[]>([
       if (row.status === 3 && reconcileNote) {
         return h('div', { class: 'task-progress-cell' }, [
           bar,
-          h(
-            'div',
-            { class: 'task-progress-sub', title: reconcileNote },
-            t('task.reconciledHint')
-          )
+          h('div', { class: 'task-progress-sub', title: reconcileNote }, t('task.reconciledHint'))
         ])
       }
       const cmdFail = (row.cmdFail as number) || 0
@@ -1679,7 +1677,6 @@ const setMaxHeight = () => {
   margin-bottom: 6px;
 }
 
-
 .restored-hint {
   display: flex;
   align-items: center;
@@ -1687,8 +1684,6 @@ const setMaxHeight = () => {
   margin-bottom: 8px;
   font-size: 12px;
 }
-
-
 
 /* 队列快照里还带 nuclei：用弱化的警示色，别和「失败」抢注意力 */
 
@@ -1841,4 +1836,3 @@ const setMaxHeight = () => {
   color: var(--el-text-color-placeholder);
 }
 </style>
-
