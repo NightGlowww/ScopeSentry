@@ -89,17 +89,20 @@ const props = defineProps({
 
 const emits = defineEmits(['click'])
 
+const isSolidPrimary = computed(
+  () => props.type === 'primary' && !props.plain && !props.text && !props.link
+)
+
 const color = computed(() => {
-  const { type } = props
-  if (type === 'primary') {
+  if (props.color) return props.color
+  if (isSolidPrimary.value) {
     return unref(getTheme).elColorPrimary
   }
   return ''
 })
 
 const style = computed(() => {
-  const { type } = props
-  if (type === 'primary') {
+  if (isSolidPrimary.value) {
     return '--el-button-text-color: #fff; --el-button-hover-text-color: #fff'
   }
   return ''

@@ -183,11 +183,11 @@ html .el-button--large{
   padding: 0 18px;
 }
 
-html .el-button--primary{
+html .el-button--primary:not(.is-plain):not(.is-text):not(.is-link){
   box-shadow: 0 1px 2px rgb(47 111 235 / 24%);
 }
 
-html .el-button--primary:hover{
+html .el-button--primary:not(.is-plain):not(.is-text):not(.is-link):hover{
   box-shadow: 0 2px 6px rgb(47 111 235 / 28%);
 }
 
@@ -900,6 +900,13 @@ html .el-button--info:not(.is-plain):not(.is-text):not(.is-link) {
 
 html .el-button--info:not(.is-plain):not(.is-text):not(.is-link):hover {
   background-color: var(--el-fill-color);
+}
+
+html .el-button--primary.is-plain.is-disabled,
+html .el-button--primary.is-plain.is-disabled:hover {
+  color: color-mix(in srgb, var(--el-color-primary) 55%, var(--el-text-color-secondary));
+  background-color: color-mix(in srgb, var(--el-color-primary) 10%, transparent);
+  border-color: color-mix(in srgb, var(--el-color-primary) 26%, transparent);
 }
 
 /* 大数字徽标不要压住按钮圆角 */
