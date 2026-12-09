@@ -1804,7 +1804,18 @@ export default {
     msgProjectTag: 'Please enter the project TAG',
     aggregation: 'Aggregation',
     overview: 'Overview',
-    newScan: 'New Scan'
+    newScan: 'New Scan',
+    searchPlaceholder: 'Search by project name or root domain',
+    sortBy: 'Sort by',
+    sortAssets: 'Most assets',
+    sortTasks: 'Most tasks',
+    sortRecent: 'Recently scanned',
+    sortName: 'Name A-Z',
+    viewCard: 'Card view',
+    viewTable: 'Table view',
+    noScanYet: 'No scans yet',
+    selectFirst: 'Select projects first',
+    deleteSelectedCount: 'Delete selected ({n})'
   },
   poc: {
     importDone: 'Import done: {total} total, {update} updated, {repeat} unchanged, {failed} failed',
@@ -2661,6 +2672,8 @@ export default {
     noData: 'No data yet (loads automatically after signing in)'
   },
   projectDetail: {
+    pageTitle: 'Project Detail',
+    backToProjects: 'Projects',
     totalAggregateSuffix: ' (aggregate)',
     totalAggregateHint: 'incl. subdomains/URLs',
     noVulnYet: 'No vulnerabilities in this project yet',
@@ -2686,6 +2699,7 @@ export default {
     statUrl: 'URLs',
     statVuln: 'Vulnerabilities',
     statSensitive: 'Sensitive info',
+    statTasks: 'Tasks',
     tasksTab: 'Tasks',
     statusPending: 'Pending',
     statusRunning: 'Running',

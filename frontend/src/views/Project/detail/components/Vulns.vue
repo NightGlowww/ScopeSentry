@@ -104,11 +104,24 @@ const columns: TableColumn[] = [
       :title="t('vulnsEmptyHint')"
       style="margin-bottom: 12px"
     />
-    <div style="margin-bottom: 8px; display: flex; align-items: center; gap: 8px">
-      <span style="color: var(--el-text-color-secondary); font-size: 12px">{{
-        t('totalCount', { n: total })
-      }}</span>
-      <ElButton link type="primary" @click="load">{{ t('refresh') }}</ElButton>
+    <div
+      style="
+        margin-bottom: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      "
+    >
+      <span
+        style="
+          color: var(--el-text-color-secondary);
+          font-size: 12px;
+          font-variant-numeric: tabular-nums;
+        "
+        >{{ t('totalCount', { n: total }) }}</span
+      >
+      <ElButton size="small" @click="load">{{ t('refresh') }}</ElButton>
     </div>
     <Table
       :columns="columns"

@@ -382,7 +382,7 @@ export const asyncRouterMap: AppRouteRecordRaw[] = [
         component: () => import('@/views/Project/detail/ProjectDetail.vue'),
         name: 'ProjectDetail',
         meta: {
-          title: t('asset.assetDetail'),
+          title: t('projectDetail.pageTitle'),
           noTagsView: true,
           noCache: true,
           hidden: true,
@@ -690,10 +690,19 @@ const showStaleBuildPanel = () => {
   const box = document.createElement('div')
   box.id = 'stale-build-panel'
   box.style.cssText = [
-    'position:fixed', 'inset:0', 'display:flex', 'flex-direction:column',
-    'align-items:center', 'justify-content:center', 'gap:14px', 'z-index:99999',
-    'background:var(--el-bg-color, #141414)', 'color:var(--el-text-color-primary, #e5eaf3)',
-    'font-size:14px', 'text-align:center', 'padding:24px'
+    'position:fixed',
+    'inset:0',
+    'display:flex',
+    'flex-direction:column',
+    'align-items:center',
+    'justify-content:center',
+    'gap:14px',
+    'z-index:99999',
+    'background:var(--el-bg-color, #141414)',
+    'color:var(--el-text-color-primary, #e5eaf3)',
+    'font-size:14px',
+    'text-align:center',
+    'padding:24px'
   ].join(';')
   // 文案走 i18n（复用文件顶部那个 t）：这块面板是「白屏兜底」，
   // 英文/韩文用户看到中文等于再看一次事故
@@ -706,8 +715,13 @@ const showStaleBuildPanel = () => {
   const btn = document.createElement('button')
   btn.textContent = t('common.reload')
   btn.style.cssText = [
-    'cursor:pointer', 'border:none', 'border-radius:6px', 'padding:8px 18px',
-    'background:var(--el-color-primary, #409eff)', 'color:#fff', 'font-size:14px'
+    'cursor:pointer',
+    'border:none',
+    'border-radius:6px',
+    'padding:8px 18px',
+    'background:var(--el-color-primary, #409eff)',
+    'color:#fff',
+    'font-size:14px'
   ].join(';')
   btn.onclick = reloadWithCacheBust
   box.append(title, hint, btn)

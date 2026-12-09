@@ -1,107 +1,33 @@
 <script setup lang="tsx">
 import { useI18n } from '@/hooks/web/useI18n'
-import { reactive, Ref, ref } from 'vue'
+import { reactive, ref } from 'vue'
+import type { Ref } from 'vue'
 import { Echart } from '@/components/Echart'
 import {
-  ElRow,
-  ElCol,
+  ElAlert,
   ElCard,
-  ElStatistic,
-  ElContainer,
-  ElFooter,
-  ElDescriptions,
-  ElDescriptionsItem,
-  ElTag,
-  ElDivider,
   ElSkeleton,
+  ElSpace,
   ElTable,
   ElTableColumn,
-  ElText,
-  ElSpace,
-  ElAlert,
-  ElIcon,
-  ElMain,
-  ElScrollbar
+  ElTag,
+  ElText
 } from 'element-plus'
 import { useRoute } from 'vue-router'
-import { useIcon } from '@/hooks/web/useIcon'
-import {
-  getProjectAssetCountApi,
-  getProjectInfoApi,
-  getProjectVulDataApi,
-  getProjectVulLevelCountApi
-} from '@/api/ProjectAggregation'
-import { EChartsOption } from 'echarts'
+import { getProjectVulDataApi, getProjectVulLevelCountApi } from '@/api/ProjectAggregation'
+import type { EChartsOption } from 'echarts'
 import {
   getAssetStatisticsappApi,
   getAssetStatisticsPortApi,
   getAssetStatisticsTitleApi,
   getAssetStatisticsTypeApi
 } from '@/api/asset'
+
 const { t } = useI18n()
 const { query } = useRoute()
-let projectInfo = reactive({
-  name: '',
-  tag: '',
-  scheduledTasks: false,
-  hour: 0,
-  AssetCount: 0,
-  domain: [''],
-  nextTime: ''
-})
-
-let projectAssetCount = reactive({
-  subdomainCount: 0,
-  vulCount: 0
-})
-const projectInfoLoading = ref(false)
-// 接口失败标记：用于页内提示（axios 拦截器只会弹一次 toast，用户翻页后看不到原因）
 const overviewError = ref(false)
 
-const getProjectInfo = async () => {
-  projectInfoLoading.value = true
-  try {
-    await loadProjectInfoData()
-  } finally {
-    projectInfoLoading.value = false
-  }
-}
-
-const loadProjectInfoData = async () => {
-  // 两个接口互不依赖：一个失败不应该把另一个的已有数据清空
-  const [infoRes, countRes] = await Promise.allSettled([
-    getProjectInfoApi(query.id as string),
-    getProjectAssetCountApi(query.id as string)
-  ])
-
-  if (infoRes.status === 'fulfilled' && infoRes.value?.data) {
-    const data = infoRes.value.data
-    projectInfo.name = data.name || ''
-    projectInfo.tag = data.tag || ''
-    projectInfo.scheduledTasks = !!data.scheduledTasks
-    projectInfo.hour = data.hour || 0
-    projectInfo.AssetCount = data.AssetCount || 0
-    projectInfo.domain = data.root_domains || []
-    projectInfo.nextTime = data.next_time || ''
-  } else {
-    overviewError.value = true
-  }
-
-  if (countRes.status === 'fulfilled' && countRes.value?.data) {
-    projectAssetCount.subdomainCount = countRes.value.data.subdomainCount || 0
-    projectAssetCount.vulCount = countRes.value.data.vulCount || 0
-  } else {
-    overviewError.value = true
-  }
-}
-
-const projectNameIcon = useIcon({ icon: 'icon-park:edit-name' })
-const projectTagIcon = useIcon({ icon: 'icon-park:tag' })
-const projectScopeIcon = useIcon({ icon: 'zondicons:network', color: '#40c9c6' })
-const projectTaskIcon = useIcon({ icon: 'hugeicons:task-done-01', color: '#36a3f7' })
-const projectCycleIcon = useIcon({ icon: 'icon-park-outline:cycle', color: '#36a3f7' })
-const projectNextTimeIcon = useIcon({ icon: 'tdesign:time', color: '#f4516c' })
-const levelMap = {
+const levelMap: Record<string, { color: string; flag: string }> = {
   critical: { color: '#E74C3C', flag: t('poc.critical') },
   high: { color: '#F39C12', flag: t('poc.high') },
   medium: { color: '#F1C40F', flag: t('poc.medium') },
@@ -109,7 +35,8 @@ const levelMap = {
   info: { color: '#2ECC71', flag: t('poc.info') },
   unknown: { color: '#95A5A6', flag: t('poc.unknown') }
 }
-const getVulTagType = (level) => {
+
+const getVulTagType = (level: string): any => {
   switch (level) {
     case 'critical':
       return 'danger'
@@ -119,71 +46,38 @@ const getVulTagType = (level) => {
       return 'primary'
     case 'low':
       return 'success'
-    case 'info':
-      return 'info'
-    case 'unknown':
-      return 'info'
     default:
       return 'info'
   }
 }
-const getVulLevelName = (level) => {
-  // 后端理论只会返回 6 个已知等级；未知值兜底成 raw level，避免整块表格渲染崩掉
-  return levelMap[level]?.flag ?? level ?? ''
-}
+
+const getVulLevelName = (level: string) => levelMap[level]?.flag ?? level ?? ''
+
 const vulLevelloading = ref(false)
 const vulLevelEmpty = ref(true)
-const getProjectVulLevelInfo = async () => {
-  vulLevelloading.value = true
-  try {
-    const res = await getProjectVulLevelCountApi(query.id as string)
-    const list = Array.isArray(res.data) ? res.data : []
-    const chartData = list
-      .map((item) => {
-        if (item._id && item.count && levelMap[item._id]) {
-          const { color, flag } = levelMap[item._id]
-          return {
-            value: item.count,
-            name: flag,
-            itemStyle: { color }
-          }
-        }
-        return null
-      })
-      .filter(Boolean)
-    chartOptions.series![0].data = chartData
-    vulLevelEmpty.value = chartData.length === 0
-  } catch (error) {
-    chartOptions.series![0].data = []
-    vulLevelEmpty.value = true
-    overviewError.value = true
-  } finally {
-    vulLevelloading.value = false
-  }
-}
 const chartOptions: EChartsOption = reactive({
   tooltip: {
     trigger: 'item'
   },
   legend: {
     orient: 'horizontal',
-    bottom: '20%',
+    bottom: '8%',
     textStyle: {
       fontSize: 11,
       fontWeight: 'bold',
-      color: '#333'
+      color: '#8c939d'
     }
   },
   series: [
     {
       name: 'Vulnerability',
       type: 'pie',
-      center: ['50%', '30%'],
-      radius: ['30%', '60%'],
+      center: ['50%', '38%'],
+      radius: ['36%', '66%'],
       avoidLabelOverlap: false,
       padAngle: 4,
       itemStyle: {
-        borderRadius: 10
+        borderRadius: 8
       },
       label: {
         show: false,
@@ -192,7 +86,7 @@ const chartOptions: EChartsOption = reactive({
       emphasis: {
         label: {
           show: true,
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: 'bold'
         }
       },
@@ -204,6 +98,35 @@ const chartOptions: EChartsOption = reactive({
   ]
 })
 
+const getProjectVulLevelInfo = async () => {
+  vulLevelloading.value = true
+  try {
+    const res = await getProjectVulLevelCountApi(query.id as string)
+    const list = Array.isArray(res.data) ? res.data : []
+    const chartData = list
+      .map((item: any) => {
+        if (item._id && item.count && levelMap[item._id]) {
+          const { color, flag } = levelMap[item._id]
+          return {
+            value: item.count,
+            name: flag,
+            itemStyle: { color }
+          }
+        }
+        return null
+      })
+      .filter(Boolean)
+    ;(chartOptions.series as any)[0].data = chartData
+    vulLevelEmpty.value = chartData.length === 0
+  } catch {
+    ;(chartOptions.series as any)[0].data = []
+    vulLevelEmpty.value = true
+    overviewError.value = true
+  } finally {
+    vulLevelloading.value = false
+  }
+}
+
 interface VulData {
   time: string
   level: string
@@ -212,14 +135,13 @@ interface VulData {
   matched: string
 }
 const projectVulDataLoading = ref(false)
-// 必须用 ref：reactive 数组整体重新赋值不会丢响应性
 const vulTableData = ref<VulData[]>([])
 const getProjectVulData = async () => {
   projectVulDataLoading.value = true
   try {
     const res = await getProjectVulDataApi(query.id as string, { pageIndex: 1, pageSize: 50 })
     vulTableData.value = Array.isArray(res.data?.list) ? res.data.list : []
-  } catch (error) {
+  } catch {
     vulTableData.value = []
     overviewError.value = true
   } finally {
@@ -227,21 +149,37 @@ const getProjectVulData = async () => {
   }
 }
 
-let AssetstatisticsData: Ref<{
+const AssetstatisticsData: Ref<{
   Port: { value: number; number: number }[]
   Service: { value: string; number: number }[]
   Product: { value: string; number: number }[]
-  Icon: { value: string; number: number; icon_hash: string }[]
   Title: { value: string; number: number }[]
 }> = ref({
   Port: [],
   Service: [],
   Product: [],
-  Icon: [],
   Title: []
 })
 const projectStatisLoading = ref(false)
 const filter = reactive<{ [key: string]: any }>({})
+
+const loadAssetStatistics = async () => {
+  filter.project = [query.id as string]
+  const [portRes, serviceRes, productRes, titleRes] = await Promise.allSettled([
+    getAssetStatisticsPortApi('', filter),
+    getAssetStatisticsTypeApi('', filter),
+    getAssetStatisticsappApi('', filter),
+    getAssetStatisticsTitleApi('', filter)
+  ])
+  const pick = (res: any, key: string) =>
+    res.status === 'fulfilled' && Array.isArray(res.value?.data?.[key]) ? res.value.data[key] : []
+
+  AssetstatisticsData.value.Port = pick(portRes, 'Port')
+  AssetstatisticsData.value.Service = pick(serviceRes, 'Service')
+  AssetstatisticsData.value.Product = pick(productRes, 'Product')
+  AssetstatisticsData.value.Title = pick(titleRes, 'Title')
+}
+
 const getAssetstatistics = async () => {
   projectStatisLoading.value = true
   try {
@@ -251,348 +189,325 @@ const getAssetstatistics = async () => {
   }
 }
 
-const loadAssetStatistics = async () => {
-  filter.project = [query.id as string]
-  AssetstatisticsData.value.Port = []
-  AssetstatisticsData.value.Service = []
-  AssetstatisticsData.value.Product = []
-  AssetstatisticsData.value.Icon = []
-  AssetstatisticsData.value.Title = []
-  // 四个统计接口互不依赖：用 allSettled，单个 404/失败不影响其它卡片
-  const [portRes, serviceRes, productRes, titleRes] = await Promise.allSettled([
-    getAssetStatisticsPortApi('', filter),
-    getAssetStatisticsTypeApi('', filter),
-    getAssetStatisticsappApi('', filter),
-    getAssetStatisticsTitleApi('', filter)
-  ])
-
-  const pick = (res: any, key: string) =>
-    res.status === 'fulfilled' && Array.isArray(res.value?.data?.[key]) ? res.value.data[key] : []
-
-  AssetstatisticsData.value.Port = pick(portRes, 'Port')
-  AssetstatisticsData.value.Service = pick(serviceRes, 'Service')
-  AssetstatisticsData.value.Product = pick(productRes, 'Product')
-  // POST /api/asset/statistics/title 目前后端未注册（ISLANDS P2-1），这里按空数组处理
-  AssetstatisticsData.value.Title = pick(titleRes, 'Title')
-}
+const maxBarCount = (rows: { number: number }[]) =>
+  rows.reduce((m, r) => Math.max(m, r.number || 0), 1)
+const barWidthPct = (val: number, max: number) => `${Math.max(4, Math.round((val / max) * 100))}%`
+const fmtNum = (n?: number) => (n ?? 0).toLocaleString()
 
 const getAllApi = async () => {
-  // 每个子请求内部已自行兜底错误，这里只保证四块都会被执行
-  await Promise.allSettled([
-    getProjectInfo(),
-    getProjectVulLevelInfo(),
-    getProjectVulData(),
-    getAssetstatistics()
-  ])
+  await Promise.allSettled([getProjectVulLevelInfo(), getProjectVulData(), getAssetstatistics()])
 }
 getAllApi()
 </script>
 
 <template>
-  <ElAlert
-    v-if="overviewError"
-    class="mb-10px"
-    type="error"
-    :title="t('localization.requestFailed')"
-    :closable="false"
-    show-icon
-  />
-  <ElRow :gutter="20">
-    <ElCol :xl="8" :lg="8" :md="8" :sm="8" :xs="8">
-      <ElCard shadow="hover" class="mb-20px">
-        <ElSkeleton :loading="projectInfoLoading" animated>
-          <ElContainer>
-            <ElMain>
-              <ElDescriptions :column="2" direction="vertical" :border="true">
-                <ElDescriptionsItem labelClassName="projectinfoclass">
-                  <template #label>
-                    <div class="cell-item">
-                      <ElIcon style="position: relative; top: 3px">
-                        <projectNameIcon />
-                      </ElIcon>
-                      {{ t('project.projectName') }}
-                    </div>
-                  </template>
-                  {{ projectInfo.name }}
-                </ElDescriptionsItem>
-                <ElDescriptionsItem labelClassName="projectinfoclass">
-                  <template #label>
-                    <div class="cell-item">
-                      <ElIcon style="position: relative; top: 3px">
-                        <projectTagIcon />
-                      </ElIcon>
-                      {{ t('localization.tag') }}
-                    </div>
-                  </template>
-                  <ElTag> {{ projectInfo.tag }}</ElTag>
-                </ElDescriptionsItem>
-                <ElDescriptionsItem labelClassName="projectinfoclass">
-                  <template #label>
-                    <div class="cell-item">
-                      <ElIcon style="position: relative; top: 3px">
-                        <projectScopeIcon />
-                      </ElIcon>
-                      {{ t('project.projectScope') }}
-                    </div>
-                  </template>
-                  <ElScrollbar max-height="50px" always>
-                    <template v-for="domain in projectInfo.domain" :key="domain">
-                      <div class="text item">{{ domain }}</div>
-                    </template>
-                  </ElScrollbar>
-                </ElDescriptionsItem>
-                <ElDescriptionsItem labelClassName="projectinfoclass">
-                  <template #label>
-                    <div class="cell-item">
-                      <ElIcon style="position: relative; top: 3px">
-                        <projectTaskIcon />
-                      </ElIcon>
-                      {{ t('project.scheduledTasks') }}
-                    </div>
-                  </template>
-                  <ElTag :type="projectInfo.scheduledTasks ? 'success' : 'info'">
-                    {{
-                      projectInfo.scheduledTasks
-                        ? t('common.switchAction')
-                        : t('common.switchInactive')
-                    }}
-                  </ElTag>
-                </ElDescriptionsItem>
-                <ElDescriptionsItem
-                  v-if="projectInfo.scheduledTasks"
-                  labelClassName="projectinfoclass"
-                >
-                  <template #label>
-                    <div class="cell-item">
-                      <ElIcon style="position: relative; top: 3px">
-                        <projectCycleIcon />
-                      </ElIcon>
-                      {{ t('project.cycle') }}(h)
-                    </div>
-                  </template>
-                  {{ projectInfo.hour }}
-                </ElDescriptionsItem>
-                <ElDescriptionsItem
-                  v-if="projectInfo.scheduledTasks"
-                  labelClassName="projectinfoclass"
-                >
-                  <template #label>
-                    <div class="cell-item">
-                      <ElIcon style="position: relative; top: 3px">
-                        <projectNextTimeIcon />
-                      </ElIcon>
-                      {{ t('task.nextTime') }}
-                    </div>
-                  </template>
-                  {{ projectInfo.nextTime }}
-                </ElDescriptionsItem>
-              </ElDescriptions>
-            </ElMain>
-            <ElDivider />
-            <ElFooter heigh="50%">
-              <ElRow>
-                <ElCol :span="8">
-                  <!-- 这个数字是聚合口径（资产+子域+URL 等按项目范围合计），
-                       和顶部「资产」条数不是一回事，不写清楚会被误读成数据矛盾（2026-11-27） -->
-                  <ElStatistic
-                    :title="t('dashboard.totalAssets') + t('projectDetail.totalAggregateSuffix')"
-                    :value="projectInfo.AssetCount"
-                  >
-                    <template #suffix>
-                      <span style="font-size: 11px; color: var(--el-text-color-placeholder)">{{
-                        t('projectDetail.totalAggregateHint')
-                      }}</span>
-                    </template>
-                  </ElStatistic>
-                </ElCol>
-                <ElCol :span="8">
-                  <ElStatistic
-                    :title="t('dashboard.subDomain')"
-                    :value="projectAssetCount.subdomainCount"
-                  />
-                </ElCol>
-                <ElCol :span="8">
-                  <ElStatistic
-                    :title="t('dashboard.scanCandidates')"
-                    :value="projectAssetCount.vulCount"
-                  />
-                </ElCol>
-              </ElRow>
-            </ElFooter>
-          </ElContainer>
-        </ElSkeleton>
-      </ElCard>
-    </ElCol>
-    <ElCol :xl="16" :lg="16" :md="16" :sm="16" :xs="16">
-      <ElCard shadow="hover" class="mb-20px">
-        <ElRow>
-          <ElCol :span="5">
-            <ElSkeleton :loading="vulLevelloading" animated>
-              <Echart v-if="!vulLevelEmpty" :options="chartOptions" :height="353" :width="250" />
-              <!-- 0 漏洞的项目这里原来只写「暂无数据」，看起来像页面坏了。
-                   改成说清楚「没有漏洞」而不是「没取到数据」（2026-11-27） -->
-              <div v-else class="empty-block" style="height: 353px">
-                <ElText type="info">{{ t('projectDetail.noVulnYet') }}</ElText>
-                <div
-                  style="margin-top: 8px; font-size: 12px; color: var(--el-text-color-placeholder)"
-                >
-                  {{ t('projectDetail.noVulnHint') }}
-                </div>
-              </div>
-            </ElSkeleton>
-          </ElCol>
+  <div class="proj-overview">
+    <ElAlert
+      v-if="overviewError"
+      type="error"
+      :title="t('localization.requestFailed')"
+      :closable="false"
+      show-icon
+    />
 
-          <ElDivider direction="vertical" />
-          <ElCol :span="17">
-            <ElSkeleton :loading="projectVulDataLoading" animated>
-              <ElTable
-                :data="vulTableData"
-                :showHeader="false"
-                :scrollbarAlwaysOn="true"
-                :fit="true"
-                :max-height="353"
-                :empty-text="t('projectDetail.noVulnYet')"
-              >
-                <ElTableColumn minWidth="50">
-                  <template #default="scope">
-                    <ElTag :type="getVulTagType(scope.row.level)" size="small">{{
-                      getVulLevelName(scope.row.level)
-                    }}</ElTag>
-                  </template>
-                </ElTableColumn>
-                <ElTableColumn :showOverflowTooltip="true" minWidth="300">
-                  <template #default="scope">
-                    <ElSpace>
-                      <ElText>{{ scope.row.vulname }}</ElText>
-                      <ElText type="info" size="small">{{
-                        scope.row.url ? scope.row.url : scope.row.matched
-                      }}</ElText>
-                    </ElSpace>
-                  </template>
-                </ElTableColumn>
-                <ElTableColumn :showOverflowTooltip="true" minWidth="200">
-                  <template #default="scope">
-                    {{ scope.row.time }}
-                  </template>
-                </ElTableColumn>
-              </ElTable>
-            </ElSkeleton>
-          </ElCol>
-        </ElRow>
-      </ElCard>
-    </ElCol>
-  </ElRow>
-  <ElRow :gutter="20">
+    <ElCard shadow="never" class="overview-vuln-card">
+      <template #header>
+        <div class="overview-card-head">
+          <span class="overview-card-head__title">{{ t('assetOverview.vulnerability') }}</span>
+        </div>
+      </template>
+
+      <ElSkeleton :loading="vulLevelloading || projectVulDataLoading" animated>
+        <div v-if="vulLevelEmpty && vulTableData.length === 0" class="overview-empty">
+          <ElText type="info">{{ t('projectDetail.noVulnYet') }}</ElText>
+          <span class="overview-empty__hint">{{ t('projectDetail.noVulnHint') }}</span>
+        </div>
+
+        <div v-else class="vuln-split">
+          <div class="vuln-split__chart">
+            <Echart v-if="!vulLevelEmpty" :options="chartOptions" :height="280" :width="240" />
+          </div>
+          <div class="vuln-split__table">
+            <ElTable
+              :data="vulTableData"
+              :showHeader="false"
+              :scrollbarAlwaysOn="true"
+              :max-height="280"
+              :empty-text="t('projectDetail.noVulnYet')"
+            >
+              <ElTableColumn width="84">
+                <template #default="scope">
+                  <ElTag :type="getVulTagType(scope.row.level)" size="small">
+                    {{ getVulLevelName(scope.row.level) }}
+                  </ElTag>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn :showOverflowTooltip="true" min-width="280">
+                <template #default="scope">
+                  <ElSpace>
+                    <ElText>{{ scope.row.vulname }}</ElText>
+                    <ElText type="info" size="small">
+                      {{ scope.row.url ? scope.row.url : scope.row.matched }}
+                    </ElText>
+                  </ElSpace>
+                </template>
+              </ElTableColumn>
+              <ElTableColumn width="165">
+                <template #default="scope">
+                  <span class="dist-row__num">{{ scope.row.time }}</span>
+                </template>
+              </ElTableColumn>
+            </ElTable>
+          </div>
+        </div>
+      </ElSkeleton>
+    </ElCard>
+
     <ElSkeleton :loading="projectStatisLoading" animated>
-      <ElCol :span="4">
-        <ElCard shadow="hover" class="mb-20px">
+      <div class="dist-grid">
+        <ElCard shadow="never" class="dist-card">
           <template #header>
-            <ElText tag="b">{{ t('asset.port') }}</ElText>
+            <span class="overview-card-head__title">{{ t('asset.port') }}</span>
           </template>
-          <ElRow v-if="AssetstatisticsData.Port.length === 0">
-            <ElCol :span="24">
-              <ElText type="info" size="small">{{ t('common.noData') }}</ElText>
-            </ElCol>
-          </ElRow>
-          <ElRow v-for="portItem in AssetstatisticsData.Port" :key="portItem.value">
-            <ElCol :span="12">
-              <ElTag effect="light" round size="small">
-                {{ portItem.value }}
-              </ElTag>
-            </ElCol>
-            <ElCol :span="12" style="text-align: end">
-              <ElText size="small">{{ portItem.number }}</ElText>
-            </ElCol>
-          </ElRow>
+          <div v-if="AssetstatisticsData.Port.length === 0" class="dist-empty">
+            {{ t('common.noData') }}
+          </div>
+          <div v-else class="dist-list">
+            <div
+              v-for="portItem in AssetstatisticsData.Port"
+              :key="portItem.value"
+              class="dist-row"
+            >
+              <div class="dist-row__main">
+                <ElTag effect="light" size="small" class="dist-tag-mono">{{
+                  portItem.value
+                }}</ElTag>
+                <span class="dist-row__num">{{ fmtNum(portItem.number) }}</span>
+              </div>
+              <div class="dist-bar">
+                <div
+                  class="dist-bar__fill"
+                  :style="{
+                    width: barWidthPct(portItem.number, maxBarCount(AssetstatisticsData.Port))
+                  }"
+                ></div>
+              </div>
+            </div>
+          </div>
         </ElCard>
-      </ElCol>
-      <ElCol :span="5">
-        <ElCard shadow="hover" class="mb-20px">
+
+        <ElCard shadow="never" class="dist-card">
           <template #header>
-            <ElText tag="b">{{ t('asset.service') }}</ElText>
+            <span class="overview-card-head__title">{{ t('asset.service') }}</span>
           </template>
-          <ElRow v-if="AssetstatisticsData.Service.length === 0">
-            <ElCol :span="24">
-              <ElText type="info" size="small">{{ t('common.noData') }}</ElText>
-            </ElCol>
-          </ElRow>
-          <ElRow v-for="serviceItem in AssetstatisticsData.Service" :key="serviceItem.value">
-            <ElCol :span="12">
-              <ElTag effect="light" round size="small">
-                {{ serviceItem.value }}
-              </ElTag>
-            </ElCol>
-            <ElCol :span="12" style="text-align: end">
-              <ElText size="small">{{ serviceItem.number }}</ElText>
-            </ElCol>
-          </ElRow>
+          <div v-if="AssetstatisticsData.Service.length === 0" class="dist-empty">
+            {{ t('common.noData') }}
+          </div>
+          <div v-else class="dist-list">
+            <div
+              v-for="serviceItem in AssetstatisticsData.Service"
+              :key="serviceItem.value"
+              class="dist-row"
+            >
+              <div class="dist-row__main">
+                <ElTag effect="light" type="info" size="small">{{ serviceItem.value }}</ElTag>
+                <span class="dist-row__num">{{ fmtNum(serviceItem.number) }}</span>
+              </div>
+              <div class="dist-bar">
+                <div
+                  class="dist-bar__fill is-info"
+                  :style="{
+                    width: barWidthPct(serviceItem.number, maxBarCount(AssetstatisticsData.Service))
+                  }"
+                ></div>
+              </div>
+            </div>
+          </div>
         </ElCard>
-      </ElCol>
-      <ElCol :span="6">
-        <ElCard shadow="hover" class="mb-20px">
+
+        <ElCard shadow="never" class="dist-card">
           <template #header>
-            <ElText tag="b">{{ t('asset.products') }}</ElText>
+            <span class="overview-card-head__title">{{ t('asset.products') }}</span>
           </template>
-          <ElRow v-if="AssetstatisticsData.Product.length === 0">
-            <ElCol :span="24">
-              <ElText type="info" size="small">{{ t('common.noData') }}</ElText>
-            </ElCol>
-          </ElRow>
-          <ElRow v-for="productItem in AssetstatisticsData.Product" :key="productItem.value">
-            <ElCol :span="12">
-              <ElTag effect="light" round size="small">
-                {{ productItem.value }}
-              </ElTag>
-            </ElCol>
-            <ElCol :span="12" style="text-align: end">
-              <ElText size="small">{{ productItem.number }}</ElText>
-            </ElCol>
-          </ElRow>
+          <div v-if="AssetstatisticsData.Product.length === 0" class="dist-empty">
+            {{ t('common.noData') }}
+          </div>
+          <div v-else class="dist-list">
+            <div
+              v-for="productItem in AssetstatisticsData.Product"
+              :key="productItem.value"
+              class="dist-row"
+            >
+              <div class="dist-row__main">
+                <ElTag effect="light" type="success" size="small" class="dist-tag-trunc">
+                  {{ productItem.value }}
+                </ElTag>
+                <span class="dist-row__num">{{ fmtNum(productItem.number) }}</span>
+              </div>
+              <div class="dist-bar">
+                <div
+                  class="dist-bar__fill is-success"
+                  :style="{
+                    width: barWidthPct(productItem.number, maxBarCount(AssetstatisticsData.Product))
+                  }"
+                ></div>
+              </div>
+            </div>
+          </div>
         </ElCard>
-      </ElCol>
-      <ElCol :span="9">
-        <ElCard shadow="hover" class="mb-20px">
+
+        <ElCard shadow="never" class="dist-card">
           <template #header>
-            <ElText tag="b">{{ t('asset.title') }}</ElText>
-            <div style="font-size: 11px; color: var(--el-text-color-placeholder)">
-              {{ t('projectDetail.assetTopHint', { n: 50 }) }}
+            <div class="overview-card-head">
+              <span class="overview-card-head__title">{{ t('asset.title') }}</span>
+              <span class="overview-card-head__hint">
+                {{ t('projectDetail.assetTopHint', { n: 50 }) }}
+              </span>
             </div>
           </template>
-          <ElRow v-if="AssetstatisticsData.Title.length === 0">
-            <ElCol :span="24">
-              <ElText type="info" size="small">{{ t('common.noData') }}</ElText>
-            </ElCol>
-          </ElRow>
-          <ElRow v-for="titleItem in AssetstatisticsData.Title" :key="titleItem.value">
-            <ElCol :span="18">
-              <ElTag effect="light" round size="small">
-                {{ titleItem.value }}
-              </ElTag>
-            </ElCol>
-            <ElCol :span="5" style="text-align: end">
-              <ElText size="small">{{ titleItem.number }}</ElText>
-            </ElCol>
-          </ElRow>
+          <div v-if="AssetstatisticsData.Title.length === 0" class="dist-empty">
+            {{ t('common.noData') }}
+          </div>
+          <div v-else class="dist-list">
+            <div
+              v-for="titleItem in AssetstatisticsData.Title"
+              :key="titleItem.value"
+              class="dist-row"
+            >
+              <div class="dist-row__main">
+                <ElTag effect="light" type="warning" size="small" class="dist-tag-trunc">
+                  {{ titleItem.value }}
+                </ElTag>
+                <span class="dist-row__num">{{ fmtNum(titleItem.number) }}</span>
+              </div>
+              <div class="dist-bar">
+                <div
+                  class="dist-bar__fill is-warning"
+                  :style="{
+                    width: barWidthPct(titleItem.number, maxBarCount(AssetstatisticsData.Title))
+                  }"
+                ></div>
+              </div>
+            </div>
+          </div>
         </ElCard>
-      </ElCol>
+      </div>
     </ElSkeleton>
-  </ElRow>
+  </div>
 </template>
+
 <style scoped>
-.empty-block {
+.proj-overview {
   display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.overview-vuln-card,
+.dist-card {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+.overview-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.overview-card-head__title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.overview-card-head__hint {
+  font-size: 11px;
+  color: var(--el-text-color-placeholder);
+}
+.overview-empty {
+  min-height: 110px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 6px;
 }
-:deep(.projectinfoclass) {
-  background: transparent !important;
-  color: var(--el-text-color-primary) !important;
+.overview-empty__hint {
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
 }
-.el-divider--vertical {
-  height: 13em;
-  margin-left: 20px;
+.vuln-split {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
-.el-table__row:hover {
-  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1); /* 阴影效果，可以根据需求调整 */
+.vuln-split__chart {
+  flex: none;
+}
+.vuln-split__table {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+.dist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+}
+.dist-empty {
+  padding: 20px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
+}
+.dist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.dist-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dist-row__main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.dist-tag-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.dist-tag-trunc {
+  max-width: 78%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dist-row__num {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dist-bar {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--el-fill-color-lighter);
+  overflow: hidden;
+}
+.dist-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--el-color-primary);
+}
+.dist-bar__fill.is-info {
+  background: var(--el-color-info);
+}
+.dist-bar__fill.is-success {
+  background: var(--el-color-success);
+}
+.dist-bar__fill.is-warning {
+  background: var(--el-color-warning);
 }
 </style>

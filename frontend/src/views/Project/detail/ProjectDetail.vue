@@ -1,59 +1,65 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import {
-  ElTabs,
-  ElTabPane,
-  ElTag,
   ElButton,
   ElDialog,
   ElMessage,
   ElMessageBox,
-  ElPopover
+  ElPopover,
+  ElTabPane,
+  ElTabs,
+  ElTag
 } from 'element-plus'
-import { Edit, Delete, VideoPlay } from '@element-plus/icons-vue'
-import { useRouter } from 'vue-router'
+import { ArrowLeft, Delete, Edit, VideoPlay } from '@element-plus/icons-vue'
+import { useRoute, useRouter } from 'vue-router'
 import AddProject from '../components/AddProject.vue'
 import AddTask from '../../Task/components/AddTask.vue'
 import { deleteProjectApi } from '@/api/project'
+import { getTaskDataApi } from '@/api/task'
+import { getProjectAssetCountApi, getProjectInfoApi } from '@/api/ProjectAggregation'
+import { tagColorType } from '@/utils/tagColor'
 import Dashboard from './components/Dashboard.vue'
 import Subdomain from './components/Subdomain.vue'
 import Port from './components/Port.vue'
 import Service from './components/Service.vue'
 import Tasks from './components/Tasks.vue'
 import Vulns from './components/Vulns.vue'
-import { getProjectInfoApi, getProjectAssetCountApi } from '@/api/ProjectAggregation'
+
 const { t } = useI18n()
 const { t: tp } = useI18n('projectDetail')
-// 页面 id 从 URL query 取（ProjectList.vue: push('/project-management/project-detail?id=xxx')），
-// 各 Tab 组件各自 useRoute().query.id 组装请求。
-import { useRoute } from 'vue-router'
 const { query } = useRoute()
 const projectId = String(query.id || '')
 
-// 项目头：之前进详情页没有任何「这是哪个项目」的标识，
-// 只有一排页签，用户不知道自己站在哪儿（2026-11-27 反馈：项目管理像残废）。
 const info = ref<any>(null)
 const counts = ref<any>(null)
-// 4 位以上数字上分隔符：45363 → 45,363，扫一眼就能比大小
+const taskTotal = ref<number>(0)
+const activeTab = ref('overview')
 const fmtNum = (n?: number) => (n ?? 0).toLocaleString()
 const router = useRouter()
 const editVisible = ref(false)
 const scanVisible = ref(false)
 const tasksRef = ref<InstanceType<typeof Tasks> | null>(null)
+
+const monogram = computed(() => (info.value?.name || '?').trim().charAt(0).toUpperCase() || '?')
+const toneClass = computed(() => `tone-${tagColorType(info.value?.tag || info.value?.name)}`)
+
 const refresh = async () => {
   if (!projectId) return
   try {
-    const [i, c] = await Promise.all([
+    const [i, c, tk] = await Promise.allSettled([
       getProjectInfoApi(projectId),
-      getProjectAssetCountApi(projectId)
+      getProjectAssetCountApi(projectId),
+      getTaskDataApi('', 1, 1, undefined, undefined, projectId)
     ])
-    info.value = i.data
-    counts.value = c.data
-  } catch (e) {
-    // 头信息失败不该阻断页签，静默即可
+    if (i.status === 'fulfilled') info.value = i.value.data
+    if (c.status === 'fulfilled') counts.value = c.value.data
+    if (tk.status === 'fulfilled') taskTotal.value = tk.value.data?.total ?? 0
+  } catch {
+    // non-fatal header load
   }
 }
+
 const closeEdit = () => {
   editVisible.value = false
   refresh()
@@ -61,9 +67,12 @@ const closeEdit = () => {
 const closeScan = () => {
   scanVisible.value = false
 }
-const onScanCreated = () => {
-  refresh()
-  tasksRef.value?.load?.()
+const onScanCreated = async () => {
+  await refresh()
+  await tasksRef.value?.load()
+}
+const goBack = () => {
+  router.push('/project-management/index')
 }
 const onDelete = async () => {
   try {
@@ -87,13 +96,16 @@ onMounted(refresh)
 </script>
 
 <template>
-  <div>
+  <div class="project-detail-page">
     <div v-if="info" class="project-head">
-      <!-- 头部只有两行：第一行「项目是谁 + 能做什么」，第二行「扫哪儿」，第三行数字条。
-           之前编辑/删除按钮被挤到第三行左侧、删除还是实心红框，头部像三块补丁（2026-11-28 反馈）。 -->
       <div class="head-top">
         <div class="head-title">
-          <span class="pname">{{ info.name }}</span>
+          <ElButton link :icon="ArrowLeft" class="btn-back" @click="goBack">
+            {{ tp('backToProjects') }}
+          </ElButton>
+          <span class="head-sep" aria-hidden="true">/</span>
+          <span class="head-monogram" :class="toneClass">{{ monogram }}</span>
+          <span class="pname" :title="info.name">{{ info.name }}</span>
           <ElTag v-if="info.tag" size="small" effect="plain" class="tag-src">{{ info.tag }}</ElTag>
           <ElTag v-if="info.scheduledTasks" size="small" type="success" effect="plain">
             {{ tp('scheduledTag', { hour: info.hour }) }}
@@ -104,12 +116,12 @@ onMounted(refresh)
           </span>
         </div>
         <div class="head-actions">
-          <ElButton size="small" type="primary" :icon="VideoPlay" @click="scanVisible = true">{{
-            tp('scanProject')
-          }}</ElButton>
-          <ElButton size="small" :icon="Edit" @click="editVisible = true">{{
-            tp('editProject')
-          }}</ElButton>
+          <ElButton type="primary" size="small" :icon="VideoPlay" @click="scanVisible = true">
+            {{ tp('scanProject') }}
+          </ElButton>
+          <ElButton size="small" :icon="Edit" @click="editVisible = true">
+            {{ tp('editProject') }}
+          </ElButton>
           <ElButton
             size="small"
             type="danger"
@@ -122,7 +134,7 @@ onMounted(refresh)
           </ElButton>
         </div>
       </div>
-      <!-- 扫描范围最多几十个域名，全铺开会把头部撑成一堵墙：给 4 个 + 「+N」，全量进浮层。 -->
+
       <div class="head-scope">
         <span class="scope-label">{{ tp('scopeLabel') }}</span>
         <span class="scope-count">{{
@@ -130,7 +142,7 @@ onMounted(refresh)
         }}</span>
         <template v-if="(info.root_domains || []).length">
           <ElTag
-            v-for="d in (info.root_domains || []).slice(0, 4)"
+            v-for="d in (info.root_domains || []).slice(0, 5)"
             :key="d"
             size="small"
             effect="plain"
@@ -139,14 +151,14 @@ onMounted(refresh)
             {{ d }}
           </ElTag>
           <ElPopover
-            v-if="(info.root_domains || []).length > 4"
+            v-if="(info.root_domains || []).length > 5"
             placement="bottom-start"
             :width="460"
             trigger="click"
           >
             <template #reference>
               <ElButton link type="primary" size="small" class="scope-more">
-                {{ tp('moreCount', { n: (info.root_domains || []).length - 4 }) }}
+                {{ tp('moreCount', { n: (info.root_domains || []).length - 5 }) }}
               </ElButton>
             </template>
             <div class="scope-pop">
@@ -156,27 +168,37 @@ onMounted(refresh)
         </template>
         <span v-else class="muted">{{ tp('scopeEmpty') }}</span>
       </div>
+
       <div v-if="counts" class="head-stats">
-        <div class="stat">
-          <b>{{ fmtNum(counts.assetCount) }}</b><span>{{ tp('statAsset') }}</span>
-        </div>
-        <div class="stat">
-          <b>{{ fmtNum(counts.subdomainCount) }}</b><span>{{ tp('statSubdomain') }}</span>
-        </div>
-        <div class="stat">
-          <b>{{ fmtNum(counts.urlCount) }}</b><span>{{ tp('statUrl') }}</span>
-        </div>
-        <div class="stat">
-          <b :class="{ hot: (counts.vulCount ?? 0) > 0 }">{{ fmtNum(counts.vulCount) }}</b><span>{{
-            tp('statVuln')
-          }}</span>
-        </div>
-        <div class="stat">
-          <b>{{ fmtNum(counts.sensitiveCount) }}</b><span>{{ tp('statSensitive') }}</span>
-        </div>
+        <button type="button" class="stat-tile" @click="activeTab = 'overview'">
+          <span class="stat-tile__label">{{ tp('statAsset') }}</span>
+          <b class="stat-tile__val">{{ fmtNum(counts.assetCount) }}</b>
+        </button>
+        <button type="button" class="stat-tile" @click="activeTab = 'subdomain'">
+          <span class="stat-tile__label">{{ tp('statSubdomain') }}</span>
+          <b class="stat-tile__val">{{ fmtNum(counts.subdomainCount) }}</b>
+        </button>
+        <button type="button" class="stat-tile" @click="activeTab = 'overview'">
+          <span class="stat-tile__label">{{ tp('statUrl') }}</span>
+          <b class="stat-tile__val">{{ fmtNum(counts.urlCount) }}</b>
+        </button>
+        <button type="button" class="stat-tile" @click="activeTab = 'vulns'">
+          <span class="stat-tile__label">{{ tp('statVuln') }}</span>
+          <b class="stat-tile__val" :class="{ hot: (counts.vulCount ?? 0) > 0 }">
+            {{ fmtNum(counts.vulCount) }}
+          </b>
+        </button>
+        <button type="button" class="stat-tile" @click="activeTab = 'overview'">
+          <span class="stat-tile__label">{{ tp('statSensitive') }}</span>
+          <b class="stat-tile__val">{{ fmtNum(counts.sensitiveCount) }}</b>
+        </button>
+        <button type="button" class="stat-tile" @click="activeTab = 'tasks'">
+          <span class="stat-tile__label">{{ tp('statTasks') }}</span>
+          <b class="stat-tile__val">{{ fmtNum(taskTotal) }}</b>
+        </button>
       </div>
     </div>
-    <!-- 编辑复用列表页那个表单，避免两处表单逻辑漂移 -->
+
     <ElDialog v-model="editVisible" :title="tp('editProject')" width="640px">
       <AddProject
         v-if="editVisible"
@@ -200,33 +222,64 @@ onMounted(refresh)
         :initialProjectName="info?.name || ''"
       />
     </ElDialog>
-    <ElTabs type="border-card">
-      <ElTabPane :label="t('project.overview')"><Dashboard /></ElTabPane>
-      <ElTabPane :label="t('subdomain.subdomainName')"><Subdomain /></ElTabPane>
-      <ElTabPane :label="t('asset.port')"> <Port /></ElTabPane>
-      <ElTabPane :label="t('asset.service')"><Service /></ElTabPane>
-      <!-- 漏洞页签：项目页要能直接回答「这个项目有哪些洞」（2026-11-27 反馈） -->
-      <ElTabPane :label="t('assetOverview.vulnerability')"><Vulns /></ElTabPane>
-      <!-- 任务页签：项目不能只是资产聚合，它得能回答「这个项目跑过哪些任务、结果如何」 -->
-      <ElTabPane :label="tp('tasksTab')"><Tasks ref="tasksRef" /></ElTabPane>
-    </ElTabs>
+
+    <div class="detail-body">
+      <ElTabs v-model="activeTab" class="detail-tabs">
+        <ElTabPane name="overview" :label="t('project.overview')">
+          <Dashboard />
+        </ElTabPane>
+        <ElTabPane
+          name="subdomain"
+          :label="
+            counts
+              ? `${t('subdomain.subdomainName')} (${fmtNum(counts.subdomainCount)})`
+              : t('subdomain.subdomainName')
+          "
+        >
+          <Subdomain />
+        </ElTabPane>
+        <ElTabPane name="port" :label="t('asset.port')">
+          <Port />
+        </ElTabPane>
+        <ElTabPane name="service" :label="t('asset.service')">
+          <Service />
+        </ElTabPane>
+        <ElTabPane
+          name="vulns"
+          :label="
+            counts
+              ? `${t('assetOverview.vulnerability')} (${fmtNum(counts.vulCount)})`
+              : t('assetOverview.vulnerability')
+          "
+        >
+          <Vulns />
+        </ElTabPane>
+        <ElTabPane name="tasks" :label="`${tp('tasksTab')} (${fmtNum(taskTotal)})`">
+          <Tasks ref="tasksRef" @updated="refresh" />
+        </ElTabPane>
+      </ElTabs>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.project-detail-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .project-head {
-  padding: 16px 20px 14px;
-  margin-bottom: 12px;
+  padding: 16px 20px;
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 10px;
 }
-/* 标题与操作同一行、基线对齐：按钮不再被挤到下面单独一行 */
 .head-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
 }
 .head-title {
   display: flex;
@@ -235,11 +288,58 @@ onMounted(refresh)
   min-width: 0;
   flex-wrap: wrap;
 }
-.pname {
-  font-size: 19px;
+.btn-back {
+  padding: 2px 4px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.btn-back:hover {
+  color: var(--el-color-primary);
+}
+.head-sep {
+  color: var(--el-border-color);
+  font-size: 13px;
+}
+.head-monogram {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.2px;
-  max-width: 640px;
+  flex: none;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  border: 1px solid var(--el-color-primary-light-7);
+}
+.head-monogram.tone-success {
+  background: var(--el-color-success-light-9);
+  color: var(--el-color-success);
+  border-color: var(--el-color-success-light-7);
+}
+.head-monogram.tone-warning {
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning);
+  border-color: var(--el-color-warning-light-7);
+}
+.head-monogram.tone-danger {
+  background: var(--el-color-danger-light-9);
+  color: var(--el-color-danger);
+  border-color: var(--el-color-danger-light-7);
+}
+.head-monogram.tone-info {
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-regular);
+  border-color: var(--el-border-color);
+}
+.pname {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  max-width: 520px;
+  color: var(--el-text-color-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -255,10 +355,9 @@ onMounted(refresh)
 .head-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex: none;
 }
-/* 删除是不可逆操作，用文字按钮，不做实心红框抢主视觉 */
 .btn-del {
   padding: 5px 8px;
 }
@@ -303,37 +402,56 @@ onMounted(refresh)
   color: var(--el-text-color-placeholder);
 }
 
-/* 数字条：一条分隔线 + 竖线分栏，横向读，别再竖排右对齐 */
 .head-stats {
   margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--el-border-color-lighter);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+.stat-tile {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
-.stat {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 0 20px;
-  border-left: 1px solid var(--el-border-color-lighter);
+.stat-tile:hover {
+  background: var(--el-fill-color-light);
+  border-color: var(--el-border-color);
 }
-.stat:first-child {
-  padding-left: 0;
-  border-left: none;
+.stat-tile__label {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
 }
-.stat b {
-  font-size: 17px;
+.stat-tile__val {
+  font-size: 18px;
   font-weight: 700;
+  color: var(--el-text-color-primary);
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: 1.25;
 }
-.stat b.hot {
+.stat-tile__val.hot {
   color: var(--el-color-danger);
 }
-.stat span {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
+
+.detail-body {
+  padding: 8px 20px 18px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+}
+.detail-tabs :deep(.el-tabs__header) {
+  margin-bottom: 14px;
+}
+.detail-tabs :deep(.el-tabs__item) {
+  font-size: 13.5px;
 }
 </style>

@@ -1788,7 +1788,18 @@ export default {
     msgProjectTag: '프로젝트 태그를 입력하세요.',
     aggregation: '집계',
     overview: '개요',
-    newScan: '새 스캔'
+    newScan: '새 스캔',
+    searchPlaceholder: '프로젝트 이름 또는 루트 도메인으로 검색',
+    sortBy: '정렬 기준',
+    sortAssets: '자산 많은 순',
+    sortTasks: '작업 많은 순',
+    sortRecent: '최근 스캔 순',
+    sortName: '이름 A-Z 순',
+    viewCard: '카드 보기',
+    viewTable: '목록 보기',
+    noScanYet: '스캔 이력 없음',
+    selectFirst: '먼저 프로젝트를 선택하세요',
+    deleteSelectedCount: '선택 삭제 ({n})'
   },
   poc: {
     importDone: '가져오기 완료: 총 {total}개, 업데이트 {update}, 변경 없음 {repeat}, 실패 {failed}',
@@ -2625,6 +2636,8 @@ export default {
     noData: '아직 데이터가 없습니다(로그인하면 자동으로 불러옵니다)'
   },
   projectDetail: {
+    pageTitle: '프로젝트 상세',
+    backToProjects: '프로젝트 목록',
     totalAggregateSuffix: ' (집계)',
     totalAggregateHint: '서브도메인/URL 포함',
     noVulnYet: '이 프로젝트에 아직 취약점 기록이 없습니다',
@@ -2650,6 +2663,7 @@ export default {
     statUrl: 'URL',
     statVuln: '취약점',
     statSensitive: '민감 정보',
+    statTasks: '작업',
     tasksTab: '작업',
     statusPending: '대기 중',
     statusRunning: '실행 중',

@@ -1,159 +1,117 @@
 <script setup lang="tsx">
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from '@/hooks/web/useI18n'
-import { computed, reactive, ref } from 'vue'
-import { onMounted } from 'vue'
+import { ElAlert, ElButton, ElDatePicker, ElInput, ElMessage, ElTag, ElText } from 'element-plus'
 import { useTable } from '@/hooks/web/useTable'
-import {
-  ElCard,
-  ElRow,
-  ElCol,
-  ElInput,
-  ElMessage,
-  ElButton,
-  ElDatePicker,
-  ElAlert,
-  ElText
-} from 'element-plus'
-import { Table } from '@/components/Table'
+import { Table, TableColumn } from '@/components/Table'
 import { CrudSchema, useCrudSchemas } from '@/hooks/web/useCrudSchemas'
 import { useRoute } from 'vue-router'
 import { getProjectServiceDataApi } from '@/api/ProjectAggregation'
+
 const { t } = useI18n()
 const { query } = useRoute()
+
+const maxHeight = ref(560)
+const setMaxHeight = () => {
+  const screenHeight = window.innerHeight || document.documentElement.clientHeight
+  maxHeight.value = Math.max(360, Math.round(screenHeight * 0.65))
+}
 onMounted(() => {
   setMaxHeight()
   window.addEventListener('resize', setMaxHeight)
 })
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', setMaxHeight)
+})
 
-const maxHeight = ref(0)
-
-const setMaxHeight = () => {
-  const screenHeight = window.innerHeight || document.documentElement.clientHeight
-  maxHeight.value = screenHeight * 0.8
-}
-
-// 时间范围（可选）：后端按 asset.time 字符串边界过滤
 const timeRange = ref<[string, string] | null>(null)
 const loadError = ref(false)
+const serviceValue = ref('')
+const domainValue = ref('')
+const ipValue = ref('')
+const portValue = ref('')
 
-const filter = reactive<{ [key: string]: any }>({})
-filter.project = [query.id as string]
+const filter = reactive<{ [key: string]: any }>({
+  project: [query.id as string]
+})
+const fq = reactive<{ [key: string]: any }>({})
+
 const filterChange = async (newFilters: any) => {
   Object.assign(filter, newFilters)
   getList()
 }
+
 const crudSchemas = reactive<CrudSchema[]>([
-  {
-    field: 'selection',
-    type: 'selection',
-    minWidth: 55
-  },
   {
     field: 'index',
     label: t('tableDemo.index'),
     type: 'index',
-    minWidth: 30
+    width: 60
   },
   {
     field: 'service',
     label: t('asset.service'),
-    minWidth: 100,
-    // 服务是聚合行：count = 该服务下资产数
-    formatter: (row, __: any, domainValue: string) => {
-      if (!row.count) {
-        return <ElText>{domainValue}</ElText>
-      }
-      return (
-        <>
-          <ElText>{domainValue}</ElText>
-          <ElText type="info">({row.count})</ElText>
-        </>
-      )
-    },
-    slots: {
-      header: () => {
-        return (
-          <div>
-            <span>{t('asset.service')}</span>
-            <ElInput
-              v-model={serviceValue.value}
-              placeholder={t('common.search')}
-              style="width: 80px; margin-left: 10px;"
-              size="small"
-              onChange={() => filterSearchChange('service_service')}
-            />
-          </div>
-        )
-      }
-    }
+    minWidth: 140,
+    formatter: (row, __: TableColumn, serviceVal: string) => (
+      <span style="display: inline-flex; align-items: center; gap: 6px">
+        {serviceVal ? (
+          <ElTag size="small" type="info" effect="light">
+            {serviceVal}
+          </ElTag>
+        ) : (
+          <span style="color: var(--el-text-color-placeholder)">—</span>
+        )}
+        {row.count ? <ElText type="info">({row.count})</ElText> : null}
+      </span>
+    )
   },
   {
     field: 'host',
     label: t('asset.domain'),
-    minWidth: 200,
-    slots: {
-      header: () => {
-        return (
-          <div>
-            <span>{t('asset.domain')}</span>
-            <ElInput
-              v-model={domainValue.value}
-              placeholder={t('common.search')}
-              style="width: 80px; margin-left: 10px;"
-              size="small"
-              onChange={() => filterSearchChange('service_domain')}
-            />
-          </div>
-        )
-      }
-    }
+    minWidth: 220,
+    formatter: (_row, _col: TableColumn, val: string) =>
+      val ? (
+        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px">
+          {val}
+        </span>
+      ) : (
+        <span style="color: var(--el-text-color-placeholder)">—</span>
+      )
   },
   {
     field: 'ip',
     label: t('asset.IP'),
-    minWidth: 250,
-    slots: {
-      header: () => {
-        return (
-          <div>
-            <span>IP</span>
-            <ElInput
-              v-model={ipValue.value}
-              placeholder={t('common.search')}
-              style="width: 200px; margin-left: 10px;"
-              size="small"
-              onChange={() => filterSearchChange('service_ip')}
-            />
-          </div>
-        )
-      }
-    }
+    minWidth: 180,
+    formatter: (_row, _col: TableColumn, val: string) =>
+      val ? (
+        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px">
+          {val}
+        </span>
+      ) : (
+        <span style="color: var(--el-text-color-placeholder)">—</span>
+      )
   },
   {
     field: 'port',
     label: t('asset.port'),
-    minWidth: 250,
-    slots: {
-      header: () => {
-        return (
-          <div>
-            <span>{t('asset.port')}</span>
-            <ElInput
-              v-model={portValue.value}
-              placeholder={t('common.search')}
-              style="width: 200px; margin-left: 10px;"
-              size="small"
-              onChange={() => filterSearchChange('service_port')}
-            />
-          </div>
-        )
-      }
-    }
+    width: 110,
+    formatter: (_row, _col: TableColumn, val: string | number) =>
+      val !== undefined && val !== '' ? (
+        <ElTag
+          size="small"
+          effect="plain"
+          style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace"
+        >
+          {val}
+        </ElTag>
+      ) : (
+        <span style="color: var(--el-text-color-placeholder)">—</span>
+      )
   },
   {
     field: 'time',
     label: t('asset.time'),
-    minWidth: 200
+    width: 175
   }
 ])
 
@@ -185,102 +143,152 @@ const listEmptyText = computed(() =>
   fetchError.value ? t('common.loadFailed') : t('common.noData')
 )
 const { getList } = tableMethods
+
 function tableHeaderColor() {
   return { background: 'var(--app-surface-2)' }
 }
 
-const portValue = ref('')
-const domainValue = ref('')
-const ipValue = ref('')
-const serviceValue = ref('')
-const fq = reactive<{ [key: string]: any }>({})
-const filterSearchChange = async (type: string) => {
-  let value = ''
-  if (type == 'service_port') {
-    value = portValue.value
-  }
-  if (type == 'service_domain') {
-    value = domainValue.value
-  }
-  if (type == 'service_ip') {
-    value = ipValue.value
-  }
-  if (type == 'service_service') {
-    value = serviceValue.value
-  }
-  fq[type] = value
-  getList()
-}
-const search = () => {
+const applyFilters = () => {
+  fq.service_service = serviceValue.value.trim()
+  fq.service_domain = domainValue.value.trim()
+  fq.service_ip = ipValue.value.trim()
+  fq.service_port = portValue.value.trim()
   currentPage.value = 1
   getList()
+}
+
+const resetFilters = () => {
+  serviceValue.value = ''
+  domainValue.value = ''
+  ipValue.value = ''
+  portValue.value = ''
+  timeRange.value = null
+  applyFilters()
 }
 </script>
 
 <template>
-  <ElRow>
-    <ElCol>
-      <ElCard style="height: min-content">
-        <div class="aggregation-toolbar">
-          <ElDatePicker
-            v-model="timeRange"
-            type="datetimerange"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            :start-placeholder="t('export.timeRangeStart')"
-            :end-placeholder="t('export.timeRangeEnd')"
-            clearable
-            @change="search"
-          />
-          <ElButton size="small" @click="search">{{ t('common.refresh') }}</ElButton>
-        </div>
-        <ElAlert
-          v-if="loadError"
-          class="mb-10px"
-          type="error"
-          :title="t('localization.requestFailed')"
-          :closable="false"
-          show-icon
+  <div>
+    <div class="detail-filter-bar">
+      <div class="detail-filter-bar__fields">
+        <ElInput
+          v-model="serviceValue"
+          size="small"
+          clearable
+          class="filter-w-sm"
+          :placeholder="t('asset.service')"
+          @keyup.enter="applyFilters"
+          @clear="applyFilters"
         />
-        <Table
-          v-model:currentPage="currentPage"
-          v-model:pageSize="pageSize"
-          :columns="allSchemas.tableColumns"
-          :data="dataList"
-          :max-height="maxHeight"
-          :border="true"
-          :loading="loading"
-          :empty-text="listEmptyText"
-          :pagination="{ total, pageSizes: [20, 50, 100] }"
-          rowKey="id"
-          :resizable="true"
-          @register="tableRegister"
-          @filter-change="filterChange"
-          :headerCellStyle="tableHeaderColor"
-          :style="{
-            fontFamily:
-              '-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica Neue,Arial,Noto Sans,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol,Noto Color Emoji'
-          }"
+        <ElInput
+          v-model="domainValue"
+          size="small"
+          clearable
+          class="filter-w-md"
+          :placeholder="t('asset.domain')"
+          @keyup.enter="applyFilters"
+          @clear="applyFilters"
         />
-      </ElCard>
-    </ElCol>
-  </ElRow>
+        <ElInput
+          v-model="ipValue"
+          size="small"
+          clearable
+          class="filter-w-ip"
+          :placeholder="t('asset.IP')"
+          @keyup.enter="applyFilters"
+          @clear="applyFilters"
+        />
+        <ElInput
+          v-model="portValue"
+          size="small"
+          clearable
+          class="filter-w-xs"
+          :placeholder="t('asset.port')"
+          @keyup.enter="applyFilters"
+          @clear="applyFilters"
+        />
+        <ElDatePicker
+          v-model="timeRange"
+          size="small"
+          type="datetimerange"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          :start-placeholder="t('export.timeRangeStart')"
+          :end-placeholder="t('export.timeRangeEnd')"
+          clearable
+          style="width: 280px; flex: 0 0 280px"
+          @change="applyFilters"
+        />
+      </div>
+      <div class="detail-filter-bar__actions">
+        <ElButton size="small" type="primary" @click="applyFilters">{{
+          t('common.search')
+        }}</ElButton>
+        <ElButton size="small" @click="resetFilters">{{ t('common.reset') }}</ElButton>
+        <ElButton size="small" @click="getList">{{ t('common.refresh') }}</ElButton>
+      </div>
+    </div>
+
+    <ElAlert
+      v-if="loadError"
+      class="mb-10px"
+      type="error"
+      :title="t('localization.requestFailed')"
+      :closable="false"
+      show-icon
+    />
+
+    <Table
+      v-model:currentPage="currentPage"
+      v-model:pageSize="pageSize"
+      :columns="allSchemas.tableColumns"
+      :data="dataList"
+      stripe
+      :max-height="maxHeight"
+      :border="true"
+      :loading="loading"
+      :empty-text="listEmptyText"
+      :pagination="{ total, pageSizes: [20, 50, 100] }"
+      rowKey="id"
+      :resizable="true"
+      @register="tableRegister"
+      @filter-change="filterChange"
+      :headerCellStyle="tableHeaderColor"
+    />
+  </div>
 </template>
 
-<style lang="less" scoped>
-.el-button {
-  margin-top: 10px;
-}
-.aggregation-toolbar {
+<style scoped>
+.detail-filter-bar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
-.aggregation-toolbar .el-button {
-  margin-top: 0;
+.detail-filter-bar__fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
-:deep(.el-table .cell.el-tooltip) {
-  white-space: pre-line;
+.detail-filter-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.filter-w-xs {
+  width: 100px;
+}
+.filter-w-sm {
+  width: 130px;
+}
+.filter-w-ip {
+  width: 145px;
+}
+.filter-w-md {
+  width: 170px;
 }
 </style>

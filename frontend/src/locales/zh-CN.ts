@@ -1744,7 +1744,18 @@ export default {
     msgProjectTag: '请输入项目TAG',
     aggregation: '聚合',
     overview: '概况',
-    newScan: '新建扫描'
+    newScan: '新建扫描',
+    searchPlaceholder: '按项目名或根域名搜索',
+    sortBy: '排序方式',
+    sortAssets: '按资产数降序',
+    sortTasks: '按任务数降序',
+    sortRecent: '按最近扫描',
+    sortName: '按名称 A-Z',
+    viewCard: '卡片视图',
+    viewTable: '列表视图',
+    noScanYet: '暂无扫描',
+    selectFirst: '请先选择项目',
+    deleteSelectedCount: '删除所选（{n}）'
   },
   poc: {
     importDone: '导入完成：共 {total} 个，更新 {update}，无变化 {repeat}，失败 {failed}',
@@ -2574,6 +2585,8 @@ export default {
     noData: '暂无数据（需要登录后自动加载）'
   },
   projectDetail: {
+    pageTitle: '项目详情',
+    backToProjects: '项目管理',
     totalAggregateSuffix: '（聚合）',
     totalAggregateHint: '含子域/URL',
     noVulnYet: '该项目暂无漏洞记录',
@@ -2598,6 +2611,7 @@ export default {
     statUrl: 'URL',
     statVuln: '漏洞',
     statSensitive: '敏感信息',
+    statTasks: '任务',
     tasksTab: '任务',
     statusPending: '待开始',
     statusRunning: '运行中',

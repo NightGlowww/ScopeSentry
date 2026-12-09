@@ -63,3 +63,53 @@ export function buildInitialProjectState(
     name: projectName ? `${projectName}-${formatTaskTimestamp(now)}` : ''
   }
 }
+
+export type ProjectSortKey = 'asset_desc' | 'task_desc' | 'recent_desc' | 'name_asc'
+
+export interface ProjectListItem {
+  id: string
+  name: string
+  AssetCount?: number
+  taskCount?: number
+  lastTaskAt?: string
+  [key: string]: any
+}
+
+/**
+ * Sorts a slice of project cards/rows for client-side display without mutating the source array.
+ */
+export function sortProjectItems<T extends ProjectListItem>(
+  items: T[],
+  sortKey: ProjectSortKey
+): T[] {
+  const copy = [...(items || [])]
+  switch (sortKey) {
+    case 'task_desc':
+      return copy.sort(
+        (a, b) =>
+          (b.taskCount ?? 0) - (a.taskCount ?? 0) || (b.AssetCount ?? 0) - (a.AssetCount ?? 0)
+      )
+    case 'recent_desc':
+      return copy.sort((a, b) =>
+        String(b.lastTaskAt || '').localeCompare(String(a.lastTaskAt || ''))
+      )
+    case 'name_asc':
+      return copy.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+    case 'asset_desc':
+    default:
+      return copy.sort(
+        (a, b) =>
+          (b.AssetCount ?? 0) - (a.AssetCount ?? 0) || (b.taskCount ?? 0) - (a.taskCount ?? 0)
+      )
+  }
+}
+
+/**
+ * Orders non-`All` project tag tabs by project count descending, then alphabetically.
+ */
+export function sortedProjectTags(tagCounts: Record<string, number> | null | undefined): string[] {
+  if (!tagCounts) return []
+  return Object.keys(tagCounts)
+    .filter((k) => k !== 'All')
+    .sort((a, b) => (tagCounts[b] ?? 0) - (tagCounts[a] ?? 0) || a.localeCompare(b))
+}

@@ -31,6 +31,7 @@ import {
 // 项目页点进去像个摆设（2026-11-27 反馈）。这个页签按 bindProject 拉任务，
 // 让「一个项目 = 一串任务」这件事在界面上成立。
 const { t } = useI18n('projectDetail')
+const emit = defineEmits<{ (event: 'updated'): void }>()
 const { query } = useRoute()
 const projectId = String(query.id || '')
 
@@ -136,6 +137,7 @@ const submitAdd = async () => {
     addVisible.value = false
     addTargets.value = ''
     await load()
+    emit('updated')
   } catch (e: any) {
     // 建任务失败要说清楚原因（比如模板 id 不对、节点离线），不要静默
     ElMessage.error(e?.message || t('createTaskFailed'))
@@ -175,6 +177,7 @@ const submitLink = async () => {
     ElMessage.success(t('linkSuccess', { n: res.data?.updated ?? linkSelected.value.length }))
     linkVisible.value = false
     await load()
+    emit('updated')
   } catch (e: any) {
     ElMessage.error(e?.message || t('linkFailed'))
   }
@@ -185,6 +188,7 @@ const unlinkTask = async (id: string) => {
     await assignTaskProjectApi([id], '')
     ElMessage.success(t('unlinkSuccess'))
     await load()
+    emit('updated')
   } catch (e: any) {
     ElMessage.error(e?.message || t('unlinkFailed'))
   }
@@ -250,17 +254,34 @@ const columns: TableColumn[] = [
       :title="t('tasksEmptyHint')"
       style="margin-bottom: 12px"
     />
-    <div style="margin-bottom: 8px; display: flex; align-items: center; gap: 8px">
-      <span style="color: var(--el-text-color-secondary); font-size: 12px">
+    <div
+      style="
+        margin-bottom: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      "
+    >
+      <span
+        style="
+          color: var(--el-text-color-secondary);
+          font-size: 12px;
+          font-variant-numeric: tabular-nums;
+        "
+      >
         {{ t('totalTasks', { n: total }) }}
       </span>
-      <ElButton link type="primary" @click="load">{{ t('refresh') }}</ElButton>
-      <ElButton type="primary" size="small" @click="addVisible = true">{{
-        t('addTargetsScan')
-      }}</ElButton>
-      <ElButton size="small" @click="((linkVisible = true), searchTasks())">{{
-        t('linkExisting')
-      }}</ElButton>
+      <div style="display: flex; align-items: center; gap: 8px">
+        <ElButton type="primary" size="small" @click="addVisible = true">{{
+          t('addTargetsScan')
+        }}</ElButton>
+        <ElButton size="small" @click="((linkVisible = true), searchTasks())">{{
+          t('linkExisting')
+        }}</ElButton>
+        <ElButton size="small" @click="load">{{ t('refresh') }}</ElButton>
+      </div>
     </div>
     <Table
       :columns="columns"

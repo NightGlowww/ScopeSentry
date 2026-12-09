@@ -4,6 +4,8 @@ import {
   buildProjectNameMap,
   flattenProjectOptions,
   formatTaskTimestamp,
+  sortedProjectTags,
+  sortProjectItems,
   type ProjectTreeNode
 } from './projectTask'
 
@@ -54,5 +56,30 @@ describe('projectTask helpers', () => {
       name: 'acme-corp-20260102-1407'
     })
     expect(buildInitialProjectState('6b1000000000000000000001', '', d).name).toBe('')
+  })
+
+  it('sorts projects by assets, tasks, recent scan, or name without mutating input', () => {
+    const items = [
+      { id: '1', name: 'zeta', AssetCount: 10, taskCount: 2, lastTaskAt: '2026-12-01 10:00:00' },
+      { id: '2', name: 'alpha', AssetCount: 50, taskCount: 1, lastTaskAt: '2026-12-03 08:00:00' },
+      { id: '3', name: 'beta', AssetCount: 5, taskCount: 9, lastTaskAt: '' }
+    ]
+    expect(sortProjectItems(items, 'asset_desc').map((x) => x.id)).toEqual(['2', '1', '3'])
+    expect(sortProjectItems(items, 'task_desc').map((x) => x.id)).toEqual(['3', '1', '2'])
+    expect(sortProjectItems(items, 'recent_desc').map((x) => x.id)).toEqual(['2', '1', '3'])
+    expect(sortProjectItems(items, 'name_asc').map((x) => x.id)).toEqual(['2', '3', '1'])
+    expect(items[0].id).toBe('1')
+  })
+
+  it('orders non-All tag tabs by count descending then alphabetically', () => {
+    const tags = sortedProjectTags({
+      All: 432,
+      artex: 2,
+      bugcrowd: 130,
+      hackerone: 160,
+      vulbox: 4,
+      extra: 4
+    })
+    expect(tags).toEqual(['hackerone', 'bugcrowd', 'extra', 'vulbox', 'artex'])
   })
 })
