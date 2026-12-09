@@ -1,1 +1,0 @@
-import{r as a}from"./index-BshA_qQD.js";const s=()=>a.get({url:"/api/console/info"}),t=()=>a.post({url:"/api/dashboard/stats",data:{}}),o=(s=7)=>a.post({url:"/api/dashboard/trend",data:{days:s}}),r=()=>a.get({url:"/api/system/mapping-status"});export{r as a,t as b,s as c,o as g};

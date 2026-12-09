@@ -4,7 +4,6 @@ import {
   ElAvatar,
   ElButton,
   ElCheckbox,
-  ElCheckboxGroup,
   ElDropdown,
   ElDropdownItem,
   ElDropdownMenu,
@@ -206,6 +205,16 @@ const toggleAllSelection = () => {
   }
 }
 
+const toggleRowSelection = (id: string, checked: boolean) => {
+  if (checked) {
+    if (!localSelectedRows.value.includes(id)) {
+      localSelectedRows.value = [...localSelectedRows.value, id]
+    }
+  } else {
+    localSelectedRows.value = localSelectedRows.value.filter((item) => item !== id)
+  }
+}
+
 const onTableSelectionChange = (rows: Recordable[]) => {
   localSelectedRows.value = rows.map((r) => r.id)
 }
@@ -247,11 +256,7 @@ const statusType = (s?: number): any => {
 
     <ElEmpty v-if="!loading && sortedItems.length === 0" :description="t('common.noData')" />
 
-    <ElCheckboxGroup
-      v-else-if="viewMode === 'card'"
-      v-model="localSelectedRows"
-      class="project-grid"
-    >
+    <div v-else-if="viewMode === 'card'" class="project-grid">
       <div
         v-for="row in sortedItems"
         :key="row.id"
@@ -262,8 +267,9 @@ const statusType = (s?: number): any => {
         <div class="project-card__head">
           <ElCheckbox
             v-if="multipleSelection"
-            :value="row.id"
+            :model-value="localSelectedRows.includes(row.id)"
             class="project-card__check"
+            @change="(val) => toggleRowSelection(row.id, Boolean(val))"
             @click.stop
           />
           <ElAvatar v-if="row.logo" :src="row.logo" :size="36" shape="square" fit="cover" />
@@ -336,7 +342,7 @@ const statusType = (s?: number): any => {
           <span v-else class="project-card__empty">{{ t('project.noScanYet') }}</span>
         </div>
       </div>
-    </ElCheckboxGroup>
+    </div>
 
     <ElTable
       v-else
@@ -469,15 +475,15 @@ const statusType = (s?: number): any => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 14px;
-  font-size: inherit;
 }
 .project-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px 12px;
+  gap: 14px;
+  padding: 16px;
+  line-height: 1.45;
   background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-lighter);
+  border: 1px solid var(--el-border-color-light);
   border-radius: 10px;
   cursor: pointer;
   transition:
@@ -555,17 +561,18 @@ const statusType = (s?: number): any => {
 }
 .project-card__name {
   width: 100%;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
   color: var(--el-text-color-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .project-card__tag {
-  height: 18px;
-  line-height: 16px;
+  height: 20px;
+  line-height: 18px;
+  padding: 0 6px;
   font-size: 11px;
 }
 .project-card__ops {
@@ -573,8 +580,18 @@ const statusType = (s?: number): any => {
   align-items: center;
   gap: 2px;
   flex: none;
-  opacity: 0.78;
+  opacity: 0.85;
   transition: opacity 0.15s ease;
+}
+.project-card__ops :deep(.el-button) {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.project-card__ops :deep(.el-button:hover) {
+  background: var(--el-fill-color-light);
 }
 .project-card:hover .project-card__ops {
   opacity: 1;
@@ -590,23 +607,26 @@ const statusType = (s?: number): any => {
 .project-kpi {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: var(--el-fill-color-lighter);
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--el-fill-color-light);
 }
 .project-kpi__label {
-  font-size: 11px;
+  font-size: 11.5px;
+  line-height: 1.3;
   color: var(--el-text-color-secondary);
 }
 .project-kpi__val {
-  font-size: 15px;
+  font-size: 16px;
+  line-height: 1.25;
   font-weight: 700;
   color: var(--el-text-color-primary);
   font-variant-numeric: tabular-nums;
 }
 .project-kpi__run {
   font-size: 11px;
+  line-height: 1.3;
   font-weight: 500;
   color: var(--el-color-primary);
 }
@@ -615,18 +635,20 @@ const statusType = (s?: number): any => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 8px;
+  padding-top: 10px;
   border-top: 1px solid var(--el-border-color-extra-light);
-  min-height: 26px;
+  min-height: 28px;
 }
 .project-card__time {
   font-size: 12px;
+  line-height: 1.4;
   color: var(--el-text-color-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .project-card__empty {
   font-size: 12px;
+  line-height: 1.4;
   color: var(--el-text-color-placeholder);
 }
 .proj-table-name {
