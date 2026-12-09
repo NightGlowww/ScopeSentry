@@ -353,13 +353,13 @@ const statusType = (s?: number): any => {
       @selection-change="onTableSelectionChange"
     >
       <ElTableColumn v-if="multipleSelection" type="selection" width="48" />
-      <ElTableColumn :label="t('project.projectName')" min-width="260" show-overflow-tooltip>
+      <ElTableColumn :label="t('project.projectName')" min-width="260">
         <template #default="{ row }">
           <div class="proj-table-name" @click="action(row.id)">
             <span class="proj-monogram is-sm" :class="toneClass(row.tag, row.name)">
               {{ monogramChar(row.name) }}
             </span>
-            <ElButton link type="primary" class="proj-table-link">{{ row.name }}</ElButton>
+            <span class="proj-table-link" :title="row.name">{{ row.name }}</span>
           </div>
         </template>
       </ElTableColumn>
@@ -374,7 +374,7 @@ const statusType = (s?: number): any => {
           <span class="num-cell">{{ fmtNum(row.AssetCount) }}</span>
         </template>
       </ElTableColumn>
-      <ElTableColumn :label="t('project.taskCount')" width="130" align="right">
+      <ElTableColumn :label="t('project.taskCount')" width="105" align="right">
         <template #default="{ row }">
           <span class="num-cell">{{ fmtNum(row.taskCount) }}</span>
           <ElTag
@@ -388,7 +388,7 @@ const statusType = (s?: number): any => {
           </ElTag>
         </template>
       </ElTableColumn>
-      <ElTableColumn :label="t('project.lastScan')" width="210">
+      <ElTableColumn :label="t('project.lastScan')" width="195">
         <template #default="{ row }">
           <div v-if="row.lastTaskAt" class="last-scan-cell">
             <span class="num-cell">{{ String(row.lastTaskAt).slice(5, 16) }}</span>
@@ -399,20 +399,22 @@ const statusType = (s?: number): any => {
           <span v-else class="muted-dash">{{ t('project.noScanYet') }}</span>
         </template>
       </ElTableColumn>
-      <ElTableColumn :label="t('projectDetail.action')" width="210" fixed="right">
+      <ElTableColumn :label="t('projectDetail.action')" width="250" fixed="right">
         <template #default="{ row }">
-          <ElButton link type="primary" size="small" @click="openScan(row.id, row.name)">
-            {{ t('project.newScan') }}
-          </ElButton>
-          <ElButton link type="primary" size="small" @click="action(row.id)">
-            {{ t('common.view') }}
-          </ElButton>
-          <ElButton link size="small" @click="edit(row.id)">
-            {{ t('common.edit') }}
-          </ElButton>
-          <ElButton link type="danger" size="small" @click="del(row.id)">
-            {{ t('common.delete') }}
-          </ElButton>
+          <div class="proj-table-ops">
+            <ElButton link type="primary" size="small" @click="openScan(row.id, row.name)">
+              {{ t('project.newScan') }}
+            </ElButton>
+            <ElButton link type="primary" size="small" @click="action(row.id)">
+              {{ t('common.view') }}
+            </ElButton>
+            <ElButton link size="small" @click="edit(row.id)">
+              {{ t('common.edit') }}
+            </ElButton>
+            <ElButton link type="danger" size="small" @click="del(row.id)">
+              {{ t('common.delete') }}
+            </ElButton>
+          </div>
         </template>
       </ElTableColumn>
     </ElTable>
@@ -652,14 +654,33 @@ const statusType = (s?: number): any => {
   color: var(--el-text-color-placeholder);
 }
 .proj-table-name {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
   align-items: center;
   gap: 8px;
   cursor: pointer;
   min-width: 0;
 }
 .proj-table-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
+  color: var(--el-color-primary);
+}
+.proj-table-name:hover .proj-table-link {
+  text-decoration: underline;
+}
+.proj-table-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.proj-table-ops :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 .num-cell {
   font-variant-numeric: tabular-nums;

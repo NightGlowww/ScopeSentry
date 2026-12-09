@@ -283,13 +283,7 @@ const columns: TableColumn[] = [
         <ElButton size="small" @click="load">{{ t('refresh') }}</ElButton>
       </div>
     </div>
-    <Table
-      :columns="columns"
-      :data="rows"
-      :loading="loading"
-      :pagination="{ total, pageSize, currentPage }"
-      :show-pagination="false"
-    />
+    <Table :columns="columns" :data="rows" :loading="loading" />
     <ElPagination
       v-if="total > 0"
       layout="total, sizes, prev, pager, next"

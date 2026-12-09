@@ -123,12 +123,6 @@ const columns: TableColumn[] = [
       >
       <ElButton size="small" @click="load">{{ t('refresh') }}</ElButton>
     </div>
-    <Table
-      :columns="columns"
-      :data="rows"
-      :loading="loading"
-      :pagination="{ total, pageSize: 200, currentPage: 1 }"
-      :show-pagination="false"
-    />
+    <Table :columns="columns" :data="rows" :loading="loading" />
   </div>
 </template>
